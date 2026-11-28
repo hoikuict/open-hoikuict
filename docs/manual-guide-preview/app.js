@@ -2667,111 +2667,125 @@ const healthGuides = [
   {title:'健診を記録する・測定値を訂正する', href:'health/checks/', summary:'測定日と身長・体重を入れます。入力を間違えたときの訂正と履歴も見られます。', keywords:'健康管理 健診記録とグラフ 身体測定 体重 身長 修正 間違い'},
 ];
 const recentGuides = [
-{
-  "chapter": 1,
-  "title": "配信前に確認すること",
-  "href": "communications-20261128/before-send.html",
-  "summary": "お知らせとアンケートの対象、公開のタイミング、保存後の変更範囲を確認する。",
-  "keywords": "配信 ガイドライン 対象 公開 確認"
-},
-{
-  "chapter": 1,
-  "title": "お知らせの下書きを作成・修正する",
-  "href": "communications-20261128/notice-create.html",
-  "summary": "本文・添付・期間・配信対象を入力し、保存後に見直す。",
-  "keywords": "お知らせ 下書き 作成 添付 対象 修正"
-},
-{
-  "chapter": 1,
-  "title": "お知らせを承認申請・公開・公開停止する",
-  "href": "communications-20261128/notice-publish.html",
-  "summary": "申請取消、差戻し、承認、公開停止と再申請を確認する。",
-  "keywords": "お知らせ 承認 申請 取消 公開 停止 差戻し"
-},
-{
-  "chapter": 1,
-  "title": "アンケートを作成する",
-  "href": "communications-20261128/survey-create.html",
-  "summary": "回答単位と配信対象、質問・選択肢・必須設定を決める。",
-  "keywords": "アンケート 作成 世帯 園児 職員 質問 選択肢"
-},
-{
-  "chapter": 1,
-  "title": "アンケートを公開し、回答・CSVを確認する",
-  "href": "communications-20261128/survey-results.html",
-  "summary": "結果の閲覧者、公開と受付終了、回答数とCSV出力を確認する。",
-  "keywords": "アンケート 公開 結果 閲覧者 CSV 集計 終了"
-},
-{
-  "chapter": 1,
-  "title": "職員向けアンケートに回答・再回答する",
-  "href": "communications-20261128/staff-answer.html",
-  "summary": "自分宛てのアンケートに回答し、保存結果と再回答を確認する。",
-  "keywords": "職員 アンケート 回答 再回答 必須 期限"
-},
-{
-  "chapter": 4,
-  "title": "職員ホームの見方",
-  "href": "staff-records-20261123/home.html",
-  "summary": "日付・担当クラス、出欠、予定、文書の通知を確かめる。",
-  "keywords": "職員 ホーム 在園中 通知 承認"
-},
-{
-  "chapter": 1,
-  "title": "要確認一覧の見方",
-  "href": "staff-records-20261123/attention.html",
-  "summary": "件数の内訳、出欠とアンケートへの移動、0件の見方を確かめる。",
-  "keywords": "要確認 出欠 アンケート 全クラス 取得不可"
-},
-{
-  "chapter": 2,
-  "title": "児童票作成状況の見方",
-  "href": "staff-records-20261123/progress.html",
-  "summary": "対象月と期間、未作成・下書きの探し方、担当による違いを確かめる。",
-  "keywords": "児童票 作成状況 対象月 期間 未作成 下書き"
-},
-{
-  "chapter": 2,
-  "title": "児童票を入力する",
-  "href": "staff-records-20261123/entry.html",
-  "summary": "5つの入力欄、参考記録、下書き保存、保存前の移動を確かめる。",
-  "keywords": "児童票 入力 記録 下書き 保存 修正"
-},
-{
-  "chapter": 2,
-  "title": "児童票のレビューを依頼する",
-  "href": "staff-records-20261123/review-request.html",
-  "summary": "依頼、取り下げ、差戻し後の修正と再依頼を確かめる。",
-  "keywords": "児童票 レビュー 依頼 取り下げ 差戻し 再依頼"
-},
-{
-  "chapter": 1,
-  "title": "朝の出欠を確認する・電話連絡を記録する",
-  "href": "daily-20261123/attendance-checks.html",
-  "summary": "初回確認、理由付き変更、電話受付と受付取消を確認する。",
-  "keywords": "出欠 朝 電話 口頭 取消 欠席 アラーム"
-},
-{
-  "chapter": 1,
-  "title": "登降園の時刻を補記・修正・取消する",
-  "href": "daily-20261123/attendance-times.html",
-  "summary": "時刻の補記・修正から、保存後の確認と誤打刻の取消まで。",
-  "keywords": "登降園 打刻 時刻 修正 補記 取消 理由"
-},
-{
-  "chapter": 2,
-  "title": "いつもの緊急連絡順を登録する・その日だけ変える",
-  "href": "daily-20261123/emergency-parent.html",
-  "summary": "保護者が通常の順番を登録し、その日だけの変更と戻し方を確認する。",
-  "keywords": "保護者 緊急連絡先 順番 通常 その日 兄弟"
-},
-{
-  "chapter": 2,
-  "title": "緊急連絡先の変更を口頭で受け付ける",
-  "href": "daily-20261123/emergency-staff.html",
-  "summary": "職員が対象日・伝えた方を記録し、通常と当日の使い分けと履歴を確かめる。",
-  "keywords": "緊急連絡先 職員 口頭 受付 履歴 通常 当日"
-},
+  {
+    "chapter": 4,
+    "title": "連絡タイムラインに投稿・返信する",
+    "href": "staff-updates-20261129/timeline.html",
+    "summary": "新しい連絡、返信先の指定、添付、送信結果の確認を行う。",
+    "keywords": "職員 連絡 タイムライン 投稿 返信 添付 解除 失敗"
+  },
+  {
+    "chapter": 4,
+    "title": "業務画面からマニュアルを開く",
+    "href": "staff-updates-20261129/manual-entry.html",
+    "summary": "文章版とスクショ版を別タブで開き、業務画面へ戻る。",
+    "keywords": "使い方 マニュアル スクショ 別タブ メニュー 入口"
+  },
+  {
+    "chapter": 1,
+    "title": "配信前に確認すること",
+    "href": "communications-20261128/before-send.html",
+    "summary": "お知らせとアンケートの対象、公開のタイミング、保存後の変更範囲を確認する。",
+    "keywords": "配信 ガイドライン 対象 公開 確認"
+  },
+  {
+    "chapter": 1,
+    "title": "お知らせの下書きを作成・修正する",
+    "href": "communications-20261128/notice-create.html",
+    "summary": "本文・添付・期間・配信対象を入力し、保存後に見直す。",
+    "keywords": "お知らせ 下書き 作成 添付 対象 修正"
+  },
+  {
+    "chapter": 1,
+    "title": "お知らせを承認申請・公開・公開停止する",
+    "href": "communications-20261128/notice-publish.html",
+    "summary": "申請取消、差戻し、承認、公開停止と再申請を確認する。",
+    "keywords": "お知らせ 承認 申請 取消 公開 停止 差戻し"
+  },
+  {
+    "chapter": 1,
+    "title": "アンケートを作成する",
+    "href": "communications-20261128/survey-create.html",
+    "summary": "回答単位と配信対象、質問・選択肢・必須設定を決める。",
+    "keywords": "アンケート 作成 世帯 園児 職員 質問 選択肢"
+  },
+  {
+    "chapter": 1,
+    "title": "アンケートを公開し、回答・CSVを確認する",
+    "href": "communications-20261128/survey-results.html",
+    "summary": "結果の閲覧者、公開と受付終了、回答数とCSV出力を確認する。",
+    "keywords": "アンケート 公開 結果 閲覧者 CSV 集計 終了"
+  },
+  {
+    "chapter": 1,
+    "title": "職員向けアンケートに回答・再回答する",
+    "href": "communications-20261128/staff-answer.html",
+    "summary": "自分宛てのアンケートに回答し、保存結果と再回答を確認する。",
+    "keywords": "職員 アンケート 回答 再回答 必須 期限"
+  },
+  {
+    "chapter": 4,
+    "title": "職員ホームの見方",
+    "href": "staff-records-20261123/home.html",
+    "summary": "出欠・予定・通知と、返信順に並ぶ職員からの連絡を確かめる。",
+    "keywords": "職員 ホーム 在園中 通知 承認 返信 最大5件"
+  },
+  {
+    "chapter": 1,
+    "title": "要確認一覧の見方",
+    "href": "staff-records-20261123/attention.html",
+    "summary": "件数の内訳、出欠とアンケートへの移動、0件の見方を確かめる。",
+    "keywords": "要確認 出欠 アンケート 全クラス 取得不可"
+  },
+  {
+    "chapter": 2,
+    "title": "児童票作成状況の見方",
+    "href": "staff-records-20261123/progress.html",
+    "summary": "対象月と期間、未作成・下書きの探し方、担当による違いを確かめる。",
+    "keywords": "児童票 作成状況 対象月 期間 未作成 下書き"
+  },
+  {
+    "chapter": 2,
+    "title": "児童票を入力する",
+    "href": "staff-records-20261123/entry.html",
+    "summary": "5つの入力欄、参考記録、下書き保存、保存前の移動を確かめる。",
+    "keywords": "児童票 入力 記録 下書き 保存 修正"
+  },
+  {
+    "chapter": 2,
+    "title": "児童票のレビューを依頼する",
+    "href": "staff-records-20261123/review-request.html",
+    "summary": "依頼、取り下げ、差戻し後の修正と再依頼を確かめる。",
+    "keywords": "児童票 レビュー 依頼 取り下げ 差戻し 再依頼"
+  },
+  {
+    "chapter": 1,
+    "title": "朝の出欠を確認する・電話連絡を記録する",
+    "href": "daily-20261123/attendance-checks.html",
+    "summary": "初回確認、理由付き変更、電話受付と受付取消を確認する。",
+    "keywords": "出欠 朝 電話 口頭 取消 欠席 アラーム"
+  },
+  {
+    "chapter": 1,
+    "title": "登降園の時刻を補記・修正・取消する",
+    "href": "daily-20261123/attendance-times.html",
+    "summary": "時刻の補記・修正から、保存後の確認と誤打刻の取消まで。",
+    "keywords": "登降園 打刻 時刻 修正 補記 取消 理由"
+  },
+  {
+    "chapter": 2,
+    "title": "いつもの緊急連絡順を登録する・その日だけ変える",
+    "href": "daily-20261123/emergency-parent.html",
+    "summary": "保護者が通常の順番を登録し、その日だけの変更と戻し方を確認する。",
+    "keywords": "保護者 緊急連絡先 順番 通常 その日 兄弟"
+  },
+  {
+    "chapter": 2,
+    "title": "緊急連絡先の変更を口頭で受け付ける",
+    "href": "daily-20261123/emergency-staff.html",
+    "summary": "職員が対象日・伝えた方を記録し、通常と当日の使い分けと履歴を確かめる。",
+    "keywords": "緊急連絡先 職員 口頭 受付 履歴 通常 当日"
+  },
   {
     "chapter": 3,
     "title": "日案の計画の承認・承認後修正・再承認",
@@ -2781,10 +2795,10 @@ const recentGuides = [
   },
   {
     "chapter": 4,
-    "title": "議事録の表・アーカイブ・ごみ箱",
+    "title": "議事録の表・列幅調整・アーカイブ",
     "href": "updates-20261123/meetings.html",
-    "summary": "表を作成・コピーし、保管と復元を行う。",
-    "keywords": "議事録 表 共同編集 コピー 貼り付け アーカイブ 削除 ごみ箱 復元"
+    "summary": "表の作成・列幅調整・保存、コピー、保管と復元を行う。",
+    "keywords": "議事録 表 列幅 ドラッグ 取消 保存 共同編集 コピー 貼り付け アーカイブ 削除 ごみ箱 復元"
   },
   {
     "chapter": 1,

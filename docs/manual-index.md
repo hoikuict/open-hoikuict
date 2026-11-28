@@ -15,6 +15,8 @@
 
 | 操作 | 読む方 |
 | --- | --- |
+| [連絡タイムラインに投稿・返信する](manual-guide-preview/staff-updates-20261129/timeline.html) | 職員 |
+| [業務画面からマニュアルを開く](manual-guide-preview/staff-updates-20261129/manual-entry.html) | 職員 |
 | [配信前に確認すること](manual-guide-preview/communications-20261128/before-send.html) | 職員 |
 | [お知らせの下書きを作成・修正する](manual-guide-preview/communications-20261128/notice-create.html) | 職員 |
 | [お知らせを承認申請・公開・公開停止する](manual-guide-preview/communications-20261128/notice-publish.html) | 職員 |
@@ -138,3 +140,5 @@
 リンク確認日：2026-11-01。資料が公開されていることと、すべての導入先で最新の操作確認が済んでいることは別です。
 
 2026年11月28日、お知らせ・アンケートの配信前ガイドラインと職員向け手順を追加しました。[手順一覧](manual-guide-preview/communications-20261128/index.html)
+
+2026年11月29日、職員ホームの返信順と議事録の列幅調整を更新し、投稿・返信と園内マニュアルの入口を追加しました。[関連手順](manual-guide-preview/staff-updates-20261129/index.html)
