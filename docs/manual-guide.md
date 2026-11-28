@@ -1,5 +1,7 @@
 # スクショ付きの使い方ガイド（試作版）
 
+[保育認定・クラス用スマホの画面付き手順](manual-guide-preview/care-kiosk-20261129/index.html)：共通／個別の認定、出欠の送信結果、端末の移行・登録・通知・解除を確認できます。
+
 [ホーム・連絡・議事録の画面付き手順](manual-guide-preview/staff-updates-20261129/index.html)：返信順、投稿・返信、列幅調整、業務画面からのマニュアル入口を確認できます。
 
 [お知らせ・アンケートの画面付き手順](manual-guide-preview/communications-20261128/index.html)：配信前の確認、下書き・承認・公開停止、アンケートの作成・公開・回答確認をまとめています。

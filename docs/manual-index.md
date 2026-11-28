@@ -15,6 +15,7 @@
 
 | 操作 | 読む方 |
 | --- | --- |
+| [保育認定・保育必要量を登録する](manual-guide-preview/care-kiosk-20261129/care-certification.html) | 園児台帳の管理権限を持つ職員 |
 | [連絡タイムラインに投稿・返信する](manual-guide-preview/staff-updates-20261129/timeline.html) | 職員 |
 | [業務画面からマニュアルを開く](manual-guide-preview/staff-updates-20261129/manual-entry.html) | 職員 |
 | [配信前に確認すること](manual-guide-preview/communications-20261128/before-send.html) | 職員 |
@@ -34,8 +35,8 @@
 | [緊急連絡先の変更を口頭で受け付ける](manual-guide-preview/daily-20261123/emergency-staff.html) | 職員 |
 | [日案の計画の承認・承認後修正・再承認](manual-guide-preview/updates-20261123/daily-approval.html) | 職員・管理者 |
 | [議事録の表・アーカイブ・ごみ箱](manual-guide-preview/updates-20261123/meetings.html) | 職員・管理者 |
-| [クラス用スマホで連絡を見る・出欠を送る](manual-guide-preview/updates-20261123/class-kiosk.html) | 職員・管理者 |
-| [クラス用スマホを登録・解除する](manual-guide-preview/updates-20261123/class-kiosk-admin.html) | 管理者 |
+| [クラス用スマホで連絡・出欠・投稿を確認する](manual-guide-preview/updates-20261123/class-kiosk.html) | 職員・管理者 |
+| [クラス用スマホを登録・移行・解除する](manual-guide-preview/updates-20261123/class-kiosk-admin.html) | 管理者 |
 | [保護者の連絡項目を設定する](manual-guide-preview/updates-20261123/contact-fields.html) | 管理者 |
 | [保護者の連絡を受け取り、返信する](manual-guide-preview/refresh-20261123/daily-contact.html) | 職員 |
 | [基本医療情報を依頼し、回答を確認する](manual-guide-preview/refresh-20261123/medical.html) | 職員・台帳管理担当 |
@@ -142,3 +143,5 @@
 2026年11月28日、お知らせ・アンケートの配信前ガイドラインと職員向け手順を追加しました。[手順一覧](manual-guide-preview/communications-20261128/index.html)
 
 2026年11月29日、職員ホームの返信順と議事録の列幅調整を更新し、投稿・返信と園内マニュアルの入口を追加しました。[関連手順](manual-guide-preview/staff-updates-20261129/index.html)
+
+2026年11月29日、保育認定の画面付き手順を追加し、クラス用スマホの通常HTTPS・出欠の送信結果・端末登録と通知の手順を更新しました。[関連手順](manual-guide-preview/care-kiosk-20261129/index.html)

@@ -2668,6 +2668,13 @@ const healthGuides = [
 ];
 const recentGuides = [
   {
+    "chapter": 5,
+    "title": "保育認定・保育必要量を登録する",
+    "href": "care-kiosk-20261129/care-certification.html",
+    "summary": "家族共通・園児個別、保存前確認、訂正・期間重複・無効化を確認する。",
+    "keywords": "保育認定 保育必要量 共通 個別 訂正 期間 重複 履歴 無効化"
+  },
+  {
     "chapter": 4,
     "title": "連絡タイムラインに投稿・返信する",
     "href": "staff-updates-20261129/timeline.html",
@@ -2802,17 +2809,17 @@ const recentGuides = [
   },
   {
     "chapter": 1,
-    "title": "クラス用スマホで連絡を見る・出欠を送る",
+    "title": "クラス用スマホで連絡・出欠・投稿を確認する",
     "href": "updates-20261123/class-kiosk.html",
-    "summary": "変更の確認、全クラス履歴、出欠一括送信と返信。",
-    "keywords": "クラス 連絡 キオスク スマホ 出欠 通知 タイムライン"
+    "summary": "返信順、連絡の確認、出欠の入力・確認・送信と結果照会、投稿・返信を行う。",
+    "keywords": "クラス スマホ 連絡 出欠 送信 結果 確認 返信 通知 タイムライン"
   },
   {
     "chapter": 0,
-    "title": "クラス用スマホを登録・解除する",
+    "title": "クラス用スマホを登録・移行・解除する",
     "href": "updates-20261123/class-kiosk-admin.html",
-    "summary": "管理者がQRを発行し、端末登録・通知・解除を確認する。",
-    "keywords": "クラス スマホ 端末 登録 QR 通知 解除 期限"
+    "summary": "新しいURLへの移行、QR登録、ホーム画面、通知の到着確認、端末解除を行う。",
+    "keywords": "クラス スマホ 端末 登録 QR 通知 解除 期限 移行 HTTPS ホーム画面"
   },
   {
     "chapter": 1,
