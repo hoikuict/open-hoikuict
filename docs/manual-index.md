@@ -147,3 +147,9 @@
 2026年11月29日、保育認定の画面付き手順を追加し、クラス用スマホの通常HTTPS・出欠の送信結果・端末登録と通知の手順を更新しました。[関連手順](manual-guide-preview/care-kiosk-20261129/index.html)
 
 2026年11月29日、お知らせの配信対象修正に合わせ、未選択からの選択・入力エラー・保存済み対象の照合・古い画面からの承認拒否を手順と画像に反映しました。[お知らせの作成](manual-guide-preview/communications-20261128/notice-create.html) · [承認と公開](manual-guide-preview/communications-20261128/notice-publish.html)
+
+## 子どもの観察記録の画面付き手順
+
+記録の追加、共有範囲、訂正・無効化、一覧の振り返りを画面付きで確認できます。
+
+[子どもの観察記録を追加する](manual-guide-preview/observations-20261129/record-create.html) · [観察記録の共有範囲を確認する](manual-guide-preview/observations-20261129/record-sharing.html) · [観察記録を訂正・無効化する](manual-guide-preview/observations-20261129/record-correct-void.html) · [観察記録を探して振り返る](manual-guide-preview/observations-20261129/record-review.html)

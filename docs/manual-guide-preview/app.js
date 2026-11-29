@@ -2668,6 +2668,34 @@ const healthGuides = [
 ];
 const recentGuides = [
   {
+    "chapter": 2,
+    "title": "子どもの観察記録を追加する",
+    "href": "observations-20261129/record-create.html",
+    "summary": "見たこと・聞いた言葉を記録し、保存後の内容と共有範囲を確かめます。",
+    "keywords": "観察記録 追加 入力 保存 未入力 エラー 取消"
+  },
+  {
+    "chapter": 2,
+    "title": "観察記録の共有範囲を確認する",
+    "href": "observations-20261129/record-sharing.html",
+    "summary": "「自分だけ」と職員への共有を使い分け、誰に見えるかを保存前後に確認します。",
+    "keywords": "観察記録 共有 自分だけ 取扱注意 職員 範囲"
+  },
+  {
+    "chapter": 2,
+    "title": "観察記録を訂正・無効化する",
+    "href": "observations-20261129/record-correct-void.html",
+    "summary": "内容の修正は訂正、誤登録は無効化で扱い、理由と変更前の内容を残します。",
+    "keywords": "観察記録 訂正 無効化 履歴 理由 古い画面"
+  },
+  {
+    "chapter": 2,
+    "title": "観察記録を探して振り返る",
+    "href": "observations-20261129/record-review.html",
+    "summary": "園児ごとの記録を絞り込み、本文・関わり・訂正履歴を読みます。",
+    "keywords": "観察記録 振り返り 探す 絞り込み 記録区分 一覧"
+  },
+  {
     "chapter": 5,
     "title": "保育認定・保育必要量を登録する",
     "href": "care-kiosk-20261129/care-certification.html",
