@@ -145,3 +145,5 @@
 2026年11月29日、職員ホームの返信順と議事録の列幅調整を更新し、投稿・返信と園内マニュアルの入口を追加しました。[関連手順](manual-guide-preview/staff-updates-20261129/index.html)
 
 2026年11月29日、保育認定の画面付き手順を追加し、クラス用スマホの通常HTTPS・出欠の送信結果・端末登録と通知の手順を更新しました。[関連手順](manual-guide-preview/care-kiosk-20261129/index.html)
+
+2026年11月29日、お知らせの配信対象修正に合わせ、未選択からの選択・入力エラー・保存済み対象の照合・古い画面からの承認拒否を手順と画像に反映しました。[お知らせの作成](manual-guide-preview/communications-20261128/notice-create.html) · [承認と公開](manual-guide-preview/communications-20261128/notice-publish.html)

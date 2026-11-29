@@ -97,3 +97,5 @@
 マニュアル内のQRは説明専用です。実際の申請には、園の「共通QR・申請受付」から配布したQRを使ってください。
 
 [現在公開しているマニュアルの目次](manual-index.md) · [試作・公開の方針記録](spec-decisions.md#sd-012)
+
+2026年11月29日、お知らせの配信対象修正に合わせ、未選択からの選択・入力エラー・保存済み対象の照合・古い画面からの承認拒否を手順と画像に反映しました。[お知らせの作成](manual-guide-preview/communications-20261128/notice-create.html) · [承認と公開](manual-guide-preview/communications-20261128/notice-publish.html)

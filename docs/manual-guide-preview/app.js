@@ -2692,22 +2692,22 @@ const recentGuides = [
     "chapter": 1,
     "title": "配信前に確認すること",
     "href": "communications-20261128/before-send.html",
-    "summary": "お知らせとアンケートの対象、公開のタイミング、保存後の変更範囲を確認する。",
-    "keywords": "配信 ガイドライン 対象 公開 確認"
+    "summary": "毎回の対象選択、保存済み対象の照合と、状態別の修正手順を確認する。",
+    "keywords": "配信 ガイドライン 対象 公開 確認 未選択 全保護者"
   },
   {
     "chapter": 1,
     "title": "お知らせの下書きを作成・修正する",
     "href": "communications-20261128/notice-create.html",
-    "summary": "本文・添付・期間・配信対象を入力し、保存後に見直す。",
-    "keywords": "お知らせ 下書き 作成 添付 対象 修正"
+    "summary": "本文・添付・日時・対象を入力し、対象不足や入力エラーを直して保存する。",
+    "keywords": "お知らせ 下書き 作成 添付 対象 修正 未選択 エラー 保存"
   },
   {
     "chapter": 1,
     "title": "お知らせを承認申請・公開・公開停止する",
     "href": "communications-20261128/notice-publish.html",
-    "summary": "申請取消、差戻し、承認、公開停止と再申請を確認する。",
-    "keywords": "お知らせ 承認 申請 取消 公開 停止 差戻し"
+    "summary": "保存済み対象と最新内容を確認し、申請・承認・差戻し・公開停止を行う。",
+    "keywords": "お知らせ 承認 申請 取消 公開 停止 差戻し 対象 最新 古い画面"
   },
   {
     "chapter": 1,
