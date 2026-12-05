@@ -120,3 +120,12 @@
 記録の追加、共有範囲、訂正・無効化、一覧の振り返りを画面付きで確認できます。
 
 [子どもの観察記録を追加する](manual-guide-preview/observations-20261129/record-create.html) · [観察記録の共有範囲を確認する](manual-guide-preview/observations-20261129/record-sharing.html) · [観察記録を訂正・無効化する](manual-guide-preview/observations-20261129/record-correct-void.html) · [観察記録を探して振り返る](manual-guide-preview/observations-20261129/record-review.html)
+
+## 文書の確認依頼の画面付き手順
+
+提出から管理者の判定、差し戻し後の再提出までを確認できます。
+
+- [文書を添付して確認を依頼する](manual-guide-preview/document-reviews-20261206/request-create.html)
+- [依頼した文書と確認結果を見る](manual-guide-preview/document-reviews-20261206/request-results.html)
+- [管理者が確認済み・差し戻しを登録する](manual-guide-preview/document-reviews-20261206/request-decide.html)
+- [差し戻しを確認して修正版を提出する](manual-guide-preview/document-reviews-20261206/request-resubmit.html)

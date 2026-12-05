@@ -2668,6 +2668,34 @@ const healthGuides = [
 ];
 const recentGuides = [
   {
+    "chapter": 4,
+    "title": "文書を添付して確認を依頼する",
+    "href": "document-reviews-20261206/request-create.html",
+    "summary": "件名・確認してほしい内容・添付をそろえ、管理者へ依頼します。提出ボタンを押すと、そのまま確認待ちになります。",
+    "keywords": "文書 確認依頼 添付 提出 件名 本文 ファイル エラー"
+  },
+  {
+    "chapter": 4,
+    "title": "依頼した文書と確認結果を見る",
+    "href": "document-reviews-20261206/request-results.html",
+    "summary": "一覧から提出済みの文書を開き、本文・添付と管理者の判定を確認します。",
+    "keywords": "文書 確認依頼 結果 閲覧 ダウンロード 権限"
+  },
+  {
+    "chapter": 4,
+    "title": "管理者が確認済み・差し戻しを登録する",
+    "href": "document-reviews-20261206/request-decide.html",
+    "summary": "職員が提出した文書を開いて内容を確認し、必要なコメントを添えて判定します。判定後に変更・取り消すボタンはありません。",
+    "keywords": "文書 確認依頼 管理者 判定 コメント 差し戻し"
+  },
+  {
+    "chapter": 4,
+    "title": "差し戻しを確認して修正版を提出する",
+    "href": "document-reviews-20261206/request-resubmit.html",
+    "summary": "差し戻し理由を確認し、修正版を別の依頼として提出します。ホームの通知を消す操作は、再提出や管理者の確認済み登録とは別です。",
+    "keywords": "文書 確認依頼 再提出 修正版 通知 解除"
+  },
+  {
     "chapter": 3,
     "title": "週案を書く・反省を保存して承認依頼する",
     "href": "plans/weekly/index.html",
