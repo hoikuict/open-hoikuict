@@ -1,5 +1,20 @@
 # マニュアル目次
 
+## 2026年12月6日に更新した手順 {#updates-20261206}
+
+- [週案を書く・反省を保存して承認依頼する](manual-guide-preview/plans/weekly/index.html)
+- [月案を書く・退園したお子さんの記録を確認する](manual-guide-preview/plans/monthly/index.html)
+- [日案を書く・全体を確認して振り返りを承認する](manual-guide-preview/plans/daily/index.html)
+- [児童票のレビュー・承認取り消し・アーカイブ取り消し](manual-guide-preview/staff-records-20261123/review-request.html)
+- [連絡タイムラインを検索する](manual-guide-preview/updates-20261206/timeline-search.html)
+- [連絡タイムラインに投稿・返信する・写真を見る](manual-guide-preview/staff-updates-20261129/timeline.html)
+- [クラス用スマホで連絡・出欠・写真を確認する](manual-guide-preview/updates-20261123/class-kiosk.html)
+- [自分のサイドメニューを並べ替える・非表示にする](manual-guide-preview/updates-20261206/sidebar.html)
+- [職員ホームの見方](manual-guide-preview/staff-records-20261123/home.html)
+- [業務画面からマニュアルを開く](manual-guide-preview/staff-updates-20261129/manual-entry.html)
+- [議事録の表・列幅調整・印刷・アーカイブ](manual-guide-preview/updates-20261123/meetings.html)
+
+
 **保護者の方へ：** [保護者アプリの使い方](manual-guide-preview/index.html#parent-app) · [登園・降園の画面付きマニュアル](manual-guide-preview/index.html#parents) · [文字で読む手順](parent-attendance-manual.md)
 
 やりたい業務から、公開中の手順や関連資料を探せます。管理者・職員・保護者それぞれの操作に合う資料を選んでください。

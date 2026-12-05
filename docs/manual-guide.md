@@ -1,5 +1,20 @@
 # スクショ付きの使い方ガイド（試作版）
 
+## 2026年12月6日に更新した手順 {#updates-20261206}
+
+- [週案を書く・反省を保存して承認依頼する](manual-guide-preview/plans/weekly/index.html)
+- [月案を書く・退園したお子さんの記録を確認する](manual-guide-preview/plans/monthly/index.html)
+- [日案を書く・全体を確認して振り返りを承認する](manual-guide-preview/plans/daily/index.html)
+- [児童票のレビュー・承認取り消し・アーカイブ取り消し](manual-guide-preview/staff-records-20261123/review-request.html)
+- [連絡タイムラインを検索する](manual-guide-preview/updates-20261206/timeline-search.html)
+- [連絡タイムラインに投稿・返信する・写真を見る](manual-guide-preview/staff-updates-20261129/timeline.html)
+- [クラス用スマホで連絡・出欠・写真を確認する](manual-guide-preview/updates-20261123/class-kiosk.html)
+- [自分のサイドメニューを並べ替える・非表示にする](manual-guide-preview/updates-20261206/sidebar.html)
+- [職員ホームの見方](manual-guide-preview/staff-records-20261123/home.html)
+- [業務画面からマニュアルを開く](manual-guide-preview/staff-updates-20261129/manual-entry.html)
+- [議事録の表・列幅調整・印刷・アーカイブ](manual-guide-preview/updates-20261123/meetings.html)
+
+
 [保育認定・クラス用スマホの画面付き手順](manual-guide-preview/care-kiosk-20261129/index.html)：共通／個別の認定、出欠の送信結果、端末の移行・登録・通知・解除を確認できます。
 
 [ホーム・連絡・議事録の画面付き手順](manual-guide-preview/staff-updates-20261129/index.html)：返信順、投稿・返信、列幅調整、業務画面からのマニュアル入口を確認できます。

@@ -2668,6 +2668,83 @@ const healthGuides = [
 ];
 const recentGuides = [
   {
+    "chapter": 3,
+    "title": "週案を書く・反省を保存して承認依頼する",
+    "href": "plans/weekly/index.html",
+    "summary": "計画と反省をそれぞれ保存し、確認・承認依頼・取り下げ・修正を行います。",
+    "keywords": "週案を書く・反省を保存して承認依頼する 乳児・幼児の反省の保存、確認、承認、取り下げ、承認後修正を追加し、計画の操作と区別しました。"
+  },
+  {
+    "chapter": 3,
+    "title": "月案を書く・退園したお子さんの記録を確認する",
+    "href": "plans/monthly/index.html",
+    "summary": "月案を入力し、退園後の対象変更と過去の記録を確認します。",
+    "keywords": "月案を書く・退園したお子さんの記録を確認する 退園翌月からの入力対象・必須確認・通常出力の変更と、以前の文章の閲覧方法を追加しました。"
+  },
+  {
+    "chapter": 3,
+    "title": "日案を書く・全体を確認して振り返りを承認する",
+    "href": "plans/daily/index.html",
+    "summary": "日案と実施内容を入力し、全体を参照して振り返りを確認・承認します。",
+    "keywords": "日案を書く・全体を確認して振り返りを承認する 振り返り承認画面の日案全体表示と参照する時点、管理者の確認・修正操作を更新しました。"
+  },
+  {
+    "chapter": 2,
+    "title": "児童票のレビュー・承認取り消し・アーカイブ取り消し",
+    "href": "staff-records-20261123/review-request.html",
+    "summary": "レビュー依頼、理由付き承認取り消し、再承認、アーカイブ取り消しを行います。",
+    "keywords": "児童票のレビュー・承認取り消し・アーカイブ取り消し 依頼の最後の確認操作を訂正し、理由付き承認取り消し、再承認、アーカイブ取り消しと履歴を追加しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "連絡タイムラインを検索する",
+    "href": "updates-20261206/timeline-search.html",
+    "summary": "本文・返信・投稿者を検索し、該当する連絡を開きます。",
+    "keywords": "連絡タイムラインを検索する 本文・返信・投稿者を検索する新しい手順です。"
+  },
+  {
+    "chapter": 4,
+    "title": "連絡タイムラインに投稿・返信する・写真を見る",
+    "href": "staff-updates-20261129/timeline.html",
+    "summary": "投稿・返信・添付を送信し、写真の拡大や検索を使います。",
+    "keywords": "連絡タイムラインに投稿・返信する・写真を見る 検索への入口、写真の拡大、返信の写真と読み込み時の確認を追加しました。"
+  },
+  {
+    "chapter": 1,
+    "title": "クラス用スマホで連絡・出欠・写真を確認する",
+    "href": "updates-20261123/class-kiosk.html",
+    "summary": "クラスの連絡・写真・出欠を確認し、検索や投稿・返信を行います。",
+    "keywords": "クラス用スマホで連絡・出欠・写真を確認する 検索と写真表示を追加し、従来の出欠・確認・送信結果の手順も残しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "自分のサイドメニューを並べ替える・非表示にする",
+    "href": "updates-20261206/sidebar.html",
+    "summary": "自分のメニューを並べ替え・非表示にし、保存・取消・標準復帰を行います。",
+    "keywords": "自分のサイドメニューを並べ替える・非表示にする 職員ごとのメニュー編集、保存・取消・標準復帰の新しい手順です。"
+  },
+  {
+    "chapter": 4,
+    "title": "職員ホームの見方",
+    "href": "staff-records-20261123/home.html",
+    "summary": "出欠・予定・通知・連絡を確認し、自分のメニューを使います。",
+    "keywords": "職員ホームの見方 個人メニューの編集と、隠した項目・マニュアルを探す方法を追加しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "業務画面からマニュアルを開く",
+    "href": "staff-updates-20261129/manual-entry.html",
+    "summary": "文章版とスクショ版を開き、非表示にした入口も探します。",
+    "keywords": "業務画面からマニュアルを開く 個人メニューで位置を変えたり非表示にした場合の探し方を更新しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "議事録の表・列幅調整・印刷・アーカイブ",
+    "href": "updates-20261123/meetings.html",
+    "summary": "表の作成・列幅調整・保存・印刷、保管と復元を行います。",
+    "keywords": "議事録の表・列幅調整・印刷・アーカイブ 印刷前の保存確認と、末尾まで確認する手順を追加しました。既存の表・コピー・アーカイブの操作を引き継いでいます。"
+  },
+  {
     "chapter": 2,
     "title": "子どもの観察記録を追加する",
     "href": "observations-20261129/record-create.html",
@@ -2701,20 +2778,6 @@ const recentGuides = [
     "href": "care-kiosk-20261129/care-certification.html",
     "summary": "家族共通・園児個別、保存前確認、訂正・期間重複・無効化を確認する。",
     "keywords": "保育認定 保育必要量 共通 個別 訂正 期間 重複 履歴 無効化"
-  },
-  {
-    "chapter": 4,
-    "title": "連絡タイムラインに投稿・返信する",
-    "href": "staff-updates-20261129/timeline.html",
-    "summary": "新しい連絡、返信先の指定、添付、送信結果の確認を行う。",
-    "keywords": "職員 連絡 タイムライン 投稿 返信 添付 解除 失敗"
-  },
-  {
-    "chapter": 4,
-    "title": "業務画面からマニュアルを開く",
-    "href": "staff-updates-20261129/manual-entry.html",
-    "summary": "文章版とスクショ版を別タブで開き、業務画面へ戻る。",
-    "keywords": "使い方 マニュアル スクショ 別タブ メニュー 入口"
   },
   {
     "chapter": 1,
@@ -2759,13 +2822,6 @@ const recentGuides = [
     "keywords": "職員 アンケート 回答 再回答 必須 期限"
   },
   {
-    "chapter": 4,
-    "title": "職員ホームの見方",
-    "href": "staff-records-20261123/home.html",
-    "summary": "出欠・予定・通知と、返信順に並ぶ職員からの連絡を確かめる。",
-    "keywords": "職員 ホーム 在園中 通知 承認 返信 最大5件"
-  },
-  {
     "chapter": 1,
     "title": "要確認一覧の見方",
     "href": "staff-records-20261123/attention.html",
@@ -2785,13 +2841,6 @@ const recentGuides = [
     "href": "staff-records-20261123/entry.html",
     "summary": "5つの入力欄、参考記録、下書き保存、保存前の移動を確かめる。",
     "keywords": "児童票 入力 記録 下書き 保存 修正"
-  },
-  {
-    "chapter": 2,
-    "title": "児童票のレビューを依頼する",
-    "href": "staff-records-20261123/review-request.html",
-    "summary": "依頼、取り下げ、差戻し後の修正と再依頼を確かめる。",
-    "keywords": "児童票 レビュー 依頼 取り下げ 差戻し 再依頼"
   },
   {
     "chapter": 1,
@@ -2827,20 +2876,6 @@ const recentGuides = [
     "href": "updates-20261123/daily-approval.html",
     "summary": "理由付きの修正、行追加、再依頼、差分と履歴を確かめる。",
     "keywords": "日案 承認取消 再承認 修正 取り下げ"
-  },
-  {
-    "chapter": 4,
-    "title": "議事録の表・列幅調整・アーカイブ",
-    "href": "updates-20261123/meetings.html",
-    "summary": "表の作成・列幅調整・保存、コピー、保管と復元を行う。",
-    "keywords": "議事録 表 列幅 ドラッグ 取消 保存 共同編集 コピー 貼り付け アーカイブ 削除 ごみ箱 復元"
-  },
-  {
-    "chapter": 1,
-    "title": "クラス用スマホで連絡・出欠・投稿を確認する",
-    "href": "updates-20261123/class-kiosk.html",
-    "summary": "返信順、連絡の確認、出欠の入力・確認・送信と結果照会、投稿・返信を行う。",
-    "keywords": "クラス スマホ 連絡 出欠 送信 結果 確認 返信 通知 タイムライン"
   },
   {
     "chapter": 0,
