@@ -2668,6 +2668,41 @@ const healthGuides = [
 ];
 const recentGuides = [
   {
+    "chapter": 5,
+    "title": "標準時間・短時間の料金ルールを設定する",
+    "href": "extended-care-20261206/fee-settings.html",
+    "summary": "通常保育の時間、前後の延長時間帯、金額と適用期間をそろえ、区分ごとに保存します。掲載する時間・料金はすべて説明用の架空の例です。",
+    "keywords": "延長保育 料金 設定 標準 短時間 時間帯 期間 上限 保存"
+  },
+  {
+    "chapter": 5,
+    "title": "料金を試算し、計算モードを適用する",
+    "href": "extended-care-20261206/fee-simulation.html",
+    "summary": "保存前の入力で料金を試し、区分別計算の開始日を確認します。試算は園児への請求を作る操作ではありません。",
+    "keywords": "延長保育 料金 試算 適用 切替 計算モード 従来 連携"
+  },
+  {
+    "chapter": 5,
+    "title": "月次一覧・日別明細・CSVを確認する",
+    "href": "extended-care-20261206/fee-monthly.html",
+    "summary": "対象月と園児を選び、日別料金の合計と未確認・未計算を確認します。「確定額合計」の名称だけで確認完了と判断しないようにします。",
+    "keywords": "延長保育 月次 一覧 日別 CSV 未確認 未計算"
+  },
+  {
+    "chapter": 5,
+    "title": "対象月の料金を再計算する",
+    "href": "extended-care-20261206/fee-recalculate.html",
+    "summary": "打刻・認定・料金ルールの修正後に、その月の料金を計算し直します。表示の絞り込みにかかわらず月全体が対象です。",
+    "keywords": "延長保育 料金 再計算 月全体 確認済み リセット"
+  },
+  {
+    "chapter": 5,
+    "title": "日別料金を確認・調整・対象外にする",
+    "href": "extended-care-20261206/fee-confirm.html",
+    "summary": "日別の自動計算額を点検し、正しければ確認します。金額を直す場合は最終金額ではなく差額と理由を入力します。",
+    "keywords": "延長保育 確認 調整 対象外 理由 減額 集計"
+  },
+  {
     "chapter": 4,
     "title": "文書を添付して確認を依頼する",
     "href": "document-reviews-20261206/request-create.html",

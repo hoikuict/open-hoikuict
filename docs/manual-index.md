@@ -137,7 +137,7 @@
 | やりたいこと | 主に読む方 | 資料の種類 |
 | --- | --- | --- |
 | [保育認定・保育必要量](care-need-certification-spec.md) | 台帳担当・料金担当 | 仕様 |
-| [延長保育料金の設定・月次確認](extended-care-fee-spec.md) | 料金担当 | 仕様 |
+| [延長保育料金の設定・月次確認](manual-guide-preview/extended-care-20261206/index.html) | 料金担当 | 設定・試算・月次・再計算・確認と調整の画面付き5手順 |
 | [請求への転送・口座情報](extended-care-billing-transfer-spec.md) | 請求担当 | 仕様 |
 | [銀行提出前の取消・修正・再出力と口座管理](manual-guide-preview/refresh-20261123/billing.html) | 管理者・請求担当 | 画面付きの手順 |
 
@@ -177,3 +177,13 @@
 - [依頼した文書と確認結果を見る](manual-guide-preview/document-reviews-20261206/request-results.html)
 - [管理者が確認済み・差し戻しを登録する](manual-guide-preview/document-reviews-20261206/request-decide.html)
 - [差し戻しを確認して修正版を提出する](manual-guide-preview/document-reviews-20261206/request-resubmit.html)
+
+## 延長保育料金の画面付き手順
+
+料金設定から月次確認、再計算、調整までを確認できます。
+
+- [標準時間・短時間の料金ルールを設定する](manual-guide-preview/extended-care-20261206/fee-settings.html)
+- [料金を試算し、計算モードを適用する](manual-guide-preview/extended-care-20261206/fee-simulation.html)
+- [月次一覧・日別明細・CSVを確認する](manual-guide-preview/extended-care-20261206/fee-monthly.html)
+- [対象月の料金を再計算する](manual-guide-preview/extended-care-20261206/fee-recalculate.html)
+- [日別料金を確認・調整・対象外にする](manual-guide-preview/extended-care-20261206/fee-confirm.html)

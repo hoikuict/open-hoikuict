@@ -129,3 +129,13 @@
 - [依頼した文書と確認結果を見る](manual-guide-preview/document-reviews-20261206/request-results.html)
 - [管理者が確認済み・差し戻しを登録する](manual-guide-preview/document-reviews-20261206/request-decide.html)
 - [差し戻しを確認して修正版を提出する](manual-guide-preview/document-reviews-20261206/request-resubmit.html)
+
+## 延長保育料金の画面付き手順
+
+料金設定から月次確認、再計算、調整までを確認できます。
+
+- [標準時間・短時間の料金ルールを設定する](manual-guide-preview/extended-care-20261206/fee-settings.html)
+- [料金を試算し、計算モードを適用する](manual-guide-preview/extended-care-20261206/fee-simulation.html)
+- [月次一覧・日別明細・CSVを確認する](manual-guide-preview/extended-care-20261206/fee-monthly.html)
+- [対象月の料金を再計算する](manual-guide-preview/extended-care-20261206/fee-recalculate.html)
+- [日別料金を確認・調整・対象外にする](manual-guide-preview/extended-care-20261206/fee-confirm.html)

@@ -113,7 +113,7 @@
   {% endif %}
 </div>
 
-<div class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
+<div id="extended-care-monthly-totals" class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
   <div class="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
     <p class="text-xs text-gray-500">対象園児</p>
     <p class="text-2xl font-semibold text-gray-800">{{ overview.summaries|length }} 名</p>
@@ -379,7 +379,7 @@
           ["extended-care-review-queue", "extended-care-review-queue"],
           [summaryId, summaryId],
           [detailsId, detailsId],
-          ["extended-care-total-unconfirmed", "extended-care-total-unconfirmed"],
+          ["extended-care-monthly-totals", "extended-care-monthly-totals"],
           ["extended-care-billing-transfer-card", "extended-care-billing-transfer-card"],
           ["extended-care-review-link", "extended-care-review-link"],
         ];
