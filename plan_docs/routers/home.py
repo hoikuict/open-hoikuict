@@ -5,15 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from time_utils import local_now
 from url_utils import safe_internal_redirect
 
 from ..auth_adapter import CurrentUser, require_actor
-from ..contracts import DocumentType
-from ..services.daily_reflections import (
-    list_reflection_reminders,
-    reflections_by_document_id,
-)
+from ..services.reflection_reminders import panel_context
 from ..services.review_notifications import (
     REVIEW_OUTCOME,
     dismiss_review_notification,
@@ -33,20 +28,7 @@ def home(request: Request, user: CurrentUser, repository: DocumentRepositoryDep)
     classroom_refs = None if user.is_admin else user.classroom_refs
     documents = repository.list(nursery_ref=user.nursery_ref, classroom_refs=classroom_refs)
     documents = [d for d in documents if (d.monthly_sheet is None and d.annual_sheet is None) or user.actor_ref]
-    daily_documents = [
-        document for document in documents if document.document_type == DocumentType.DAILY_PLAN
-    ]
-    daily_reflections = reflections_by_document_id(
-        repository.session,
-        [document.id for document in daily_documents if document.id is not None],
-    )
-    reflection_reminders = list_reflection_reminders(
-        documents=daily_documents,
-        reflections=daily_reflections,
-        actor_ref=user.actor_ref,
-        is_admin=user.is_admin,
-        now=local_now(),
-    )
+    reminder_context = panel_context(repository.session, user.staff_id, nursery_ref=user.nursery_ref)
     review_notifications = list_review_notifications(
         repository.session,
         recipient_user_id=user.staff_id,
@@ -61,7 +43,7 @@ def home(request: Request, user: CurrentUser, repository: DocumentRepositoryDep)
         unread_review_notification_count=sum(
             1 for notification in review_notifications if notification.read_at is None
         ),
-        reflection_reminders=reflection_reminders,
+        **reminder_context,
     )
 
 

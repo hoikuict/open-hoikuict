@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from child_records.access import can_create_progress_record, can_view_progress_records
 from child_records.settings import effective_config
 from models import Child, User
+from plan_docs.services.reflection_reminders import document_deadline
 from time_utils import ensure_utc_from_local, local_naive_now, parse_local_datetime_input
 
 from ..auth_adapter import CurrentUser, StaffUser, require_actor, require_admin, require_can_edit
@@ -20,7 +21,6 @@ from ..services.daily_reflections import (
     reflection_for_document,
     reflection_state,
     reflection_state_label,
-    reminder_time,
 )
 from ..services import daily_plan_revisions, reflection_reviews
 from .reflections import router as reflection_router
@@ -359,7 +359,7 @@ def _document_detail_response(document_id, request, user, repository, *, review_
         reflection_review=reflection_reviews.state(repository.session, document, -1) if document.document_type == DocumentType.DAILY_PLAN else None,
         reflection_state=reflection_state(reflection),
         reflection_state_label=reflection_state_label(reflection),
-        reflection_reminder_time=reminder_time().strftime("%H:%M"),
+        reflection_reminder_time=document_deadline(repository.session, document.nursery_ref, document.target_date),
         can_edit_document=_can_edit_document(document, user, repository),
         daily_plan_can_edit=_can_write_daily_plan(document, user),
         daily_revision=(

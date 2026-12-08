@@ -14,9 +14,52 @@ import parent_contact_fields as contact_fields
 from parent_contact_preview import render_preview
 from fastapi import HTTPException
 from models import ParentContactFieldAudit
+from plan_docs.auth_adapter import _nursery_ref
+from plan_docs.services import reflection_reminders
+import logging
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 templates = create_templates()
+
+
+def _reflection_deadline_page(request, session, current_user, *, value=None, error="", saved=False, status_code=200):
+    context = reflection_reminders.settings_context(session)
+    if value is not None:
+        context["deadline_time"] = value
+    return templates.TemplateResponse(request, "settings/daily_reflection_deadline.html",
+        {"current_user": current_user, **context, "error": error, "saved": saved},
+        status_code=status_code, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/daily-reflection-deadline", response_class=HTMLResponse)
+def reflection_deadline_settings(request: Request, saved: bool = False,
+        session: Session = Depends(get_session), current_user=Depends(get_current_staff_user)):
+    require_live_admin(session, current_user)
+    return _reflection_deadline_page(request, session, current_user, saved=saved)
+
+
+@router.post("/daily-reflection-deadline", response_class=HTMLResponse)
+async def save_reflection_deadline(request: Request, session: Session = Depends(get_session),
+        current_user=Depends(get_current_staff_user)):
+    actor = require_live_admin(session, current_user)
+    form = await request.form()
+    value = str(form.get("deadline_time", ""))
+    try:
+        revision = int(str(form.get("revision", "")))
+        reflection_reminders.save_deadline(session, nursery_ref=_nursery_ref(), value=value,
+            revision=revision, effective_date=str(form.get("effective_date", "")), actor_ref=f"staff:{actor.id}")
+    except (ValueError, HTTPException) as exc:
+        session.rollback()
+        return _reflection_deadline_page(request, session, current_user, value=value,
+            error=str(exc.detail) if isinstance(exc, HTTPException) else "提出締切時刻と設定を確認してください。",
+            status_code=exc.status_code if isinstance(exc, HTTPException) else 400)
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("daily reflection deadline save failed")
+        return _reflection_deadline_page(request, session, current_user, value=value,
+            error="保存できませんでした。入力内容を確認して、もう一度保存してください。", status_code=503)
+    return RedirectResponse("/settings/daily-reflection-deadline?saved=true", status_code=303,
+        headers={"Cache-Control": "private, no-store"})
 
 
 def _contact_fields_page(request, session, current_user, *, policy=None, revision=None,

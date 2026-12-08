@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from uuid import UUID, uuid4
 
@@ -102,6 +102,20 @@ class PlanReviewNotificationRow(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now, index=True)
     read_at: Optional[datetime] = Field(default=None, index=True)
     resolved_at: Optional[datetime] = Field(default=None, index=True)
+
+
+class PlanDailyReflectionDeadlineRow(SQLModel, table=True):
+    """Append-only nursery deadline history; changes take effect the next JST day."""
+    __tablename__ = "plan_daily_reflection_deadlines"
+    __table_args__ = (UniqueConstraint("nursery_ref", "revision", name="uq_reflection_deadline_revision"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nursery_ref: str = Field(index=True)
+    effective_date: date
+    deadline_time: str
+    revision: int
+    updated_by: str
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class PlanDailyReflectionRow(SQLModel, table=True):

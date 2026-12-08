@@ -22,6 +22,7 @@ from models import (
 from plan_docs.auth_adapter import DEFAULT_NURSERY_REF
 from parent_auth import list_pending_parent_registrations
 from plan_docs.contracts import DOCUMENT_TYPE_LABELS, DocumentType
+from plan_docs.services.reflection_reminders import panel_context as reflection_reminder_context
 from plan_docs.services.daily_plan_revisions import reopened_daily_ids
 from plan_docs.services.reflection_reviews import portal_items as reflection_portal_items
 from plan_docs.services.review_notifications import (
@@ -388,6 +389,7 @@ def _render_staff_home(
         {
             "request": request,
             "current_user": current_user,
+            **reflection_reminder_context(session, staff_user.id),
             "staff_record": staff_user,
             "greeting": greeting_for(local_current),
             "terminal_alerts": terminal_alerts,
@@ -565,3 +567,14 @@ def staff_attention(
         session=session,
         scope=scope,
     )
+
+
+@router.get("/staff/reflection-reminders", response_class=HTMLResponse)
+def reflection_reminder_partial(request: Request,
+        current_user=Depends(get_optional_current_staff_user), session: Session = Depends(get_session)):
+    staff = session.get(User, current_user.user_id) if current_user and current_user.user_id else None
+    if staff is None or not staff.is_active:
+        return _no_store(HTMLResponse("ログインしてください。", status_code=401))
+    context = reflection_reminder_context(session, staff.id)
+    return _no_store(templates.TemplateResponse(request, "plan_docs/_reflection_reminders.html",
+        {"current_user": current_user, **context}))

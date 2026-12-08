@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ document.title }} | hoiku-plan-docs{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1">
   {{ super() }}
   <link rel="stylesheet" href="{{ static_asset_url('css/document-search.css') }}">
   <script defer src="{{ static_asset_url('js/document-search.js') }}"></script>

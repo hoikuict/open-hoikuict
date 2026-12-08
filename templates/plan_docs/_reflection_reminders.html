@@ -1,0 +1,17 @@
+<div id="reflection-reminder-region" data-reflection-reminders-url="/staff/reflection-reminders">
+{% if reflection_reminders or reflection_reminder_error %}
+<section class="rem-panel" aria-labelledby="reflection-reminders-heading">
+  <div class="rem-heading"><div><p class="rem-eyebrow">{% if current_user.is_admin %}提出状況の確認{% else %}提出忘れ防止{% endif %}</p><h2 id="reflection-reminders-heading">日案の反省が未提出です</h2></div>{% if not reflection_reminder_error %}<strong class="rem-count">{{ reflection_reminders|length }}件</strong>{% endif %}</div>
+  {% if reflection_reminder_error %}
+  <p role="alert">{{ reflection_reminder_error }}</p><button type="button" class="rem-open" data-reminder-retry>再読み込み</button>
+  {% else %}
+  <p class="rem-explain">{% if current_user.is_admin %}各クラス{% else %}担当クラス{% endif %}の未提出です。下書き保存後も、承認依頼が完了するまで表示されます。</p>
+  {% macro row(item) %}
+  <li><div class="rem-info"><div class="rem-meta"><strong>{{ item.date_label }}</strong><span>{{ item.classroom_ref }}</span></div><p><span class="rem-state{% if item.resubmit %} rem-returned{% endif %}">{{ item.label }}</span><span class="rem-deadline">締切 {{ item.target_date }} {{ item.deadline }}</span></p>{% if item.comment %}<p class="rem-reason">差戻し理由：{{ item.comment }}</p>{% endif %}</div><a class="rem-open" href="/plans/documents/{{ item.document_id }}#daily-reflection-heading">反省を入力する <span aria-hidden="true">›</span></a></li>
+  {% endmacro %}
+  <ul class="rem-list">{% for item in reflection_reminders[:3] %}{{ row(item) }}{% endfor %}</ul>
+  {% if reflection_reminders|length > 3 %}<details class="rem-expanded"><summary class="rem-more">未提出{{ reflection_reminders|length }}件をすべて見る</summary><ul class="rem-list">{% for item in reflection_reminders[3:] %}{{ row(item) }}{% endfor %}</ul></details>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+</div>

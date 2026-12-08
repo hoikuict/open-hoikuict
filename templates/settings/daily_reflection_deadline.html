@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}日案の反省の提出締切 | open-hoikuict{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1">{% endblock %}
+{% block content %}
+<div class="rem-settings">
+  <a class="rem-link" href="/settings">‹ 設定に戻る</a>
+  <h1>日案の反省の提出締切</h1><p class="rem-lead">園全体で共通の締切時刻を設定します。土日・祝日も同じ時刻です。</p>
+  <section class="rem-card"><h2>現在の設定</h2><p class="rem-current-deadline">毎日 <strong>{{ current_deadline }}</strong><span>日本時間</span></p>{% if pending_deadline %}<p class="rem-pending-setting">{{ pending_deadline.effective_date }}から {{ pending_deadline.deadline_time }} に変更予定</p>{% endif %}</section>
+  {% if saved %}<p class="rem-feedback" role="status">設定を保存しました。翌日の日案から適用されます。</p>{% endif %}
+  <form id="deadline-form" class="rem-card" method="post" action="/settings/daily-reflection-deadline">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="effective_date" value="{{ effective_date }}">
+    <h2>締切時刻を変更</h2><label for="deadline-time">提出締切時刻<span class="rem-required">必須</span></label><input id="deadline-time" name="deadline_time" type="time" step="60" required value="{{ deadline_time }}" aria-describedby="deadline-help{% if error %} deadline-error{% endif %}"{% if error %} aria-invalid="true"{% endif %}>
+    <p id="deadline-help" class="rem-help">保存すると、{{ effective_date }}の日案から適用されます。それより前の日案の締切は変更しません。</p><p class="rem-help">締切を過ぎて反省が未提出の場合、対象クラスの担任の職員ホームに表示されます。</p>
+    {% if error %}<p id="deadline-error" class="rem-feedback is-error" role="alert">{{ error }}</p>{% endif %}
+    <div class="rem-actions"><a class="rem-button" href="/settings">取消</a><button type="submit" class="rem-primary">保存</button></div>
+  </form>
+</div>
+{% endblock %}

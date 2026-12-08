@@ -1,5 +1,7 @@
 # open-hoikuict 日案作成機能 仕様書 v1.0
 
+2026-12-08最新追記：モックr1を利用者が了承し、実機反映を依頼した。日案の対象日の主担当全員へ締切後から提出まで表示し、管理者は全クラスを確認する。土日祝日も対象。締切は園共通・初期16:30 JSTで、管理者の変更は翌日の日案から適用する。下書き保存では解除せず承認依頼成功で解除し、差戻し・取下げ・修正開始で再表示する。職員ホームの部分更新は表示中60秒ごとと画面復帰時。合意の経緯は [SD-103](spec-decisions.md#sd-103) を参照。2026-12-08 13:02:41 JSTに本番反映・配備後検証を完了。
+
 - 作成日: 2026-08-09
 - 対象: `open-hoikuict`（FastAPI / SQLModel / SQLite / Jinja2 / HTMX）
 - 対象読者: プロダクトオーナー、保育実務者、実装者、レビュー担当者
@@ -697,7 +699,7 @@ POST  /plans/api/daily/{document_ref}/execution-changes/{change_id}/corrections
 
 - 「ねらい」「内容」＋横4列の作成フォーム。作成中の行追加・挿入・削除と自由な時刻表記。
 - `/plans/daily-plans/` のカレンダーと作成・振り返り状況。
-- `PlanDailyReflectionRow` による振り返り下書き・提出と未提出の案内。基準時刻は `HOIKU_DAILY_REFLECTION_REMINDER_TIME`（既定16:30）。
+- `PlanDailyReflectionRow` による振り返り下書き・提出と未提出の案内。2026-12-08の [SD-103](spec-decisions.md#sd-103) で職員ホームと指導計画トップの案内を共通化。日案の対象日の主担当と管理者へ、曜日を問わず提出まで表示する。基準時刻の初期値は `HOIKU_DAILY_REFLECTION_REMINDER_TIME`（既定16:30）で、管理者が「設定 → 日案の反省の提出締切」から変更できる。履歴表 `PlanDailyReflectionDeadlineRow` に保存し、翌日の日案から適用する。
 - `PlanReviewNotificationRow` による管理者への確認依頼・提出者への結果通知。職員ホームの承認待ちと連携。
 - `PlanDocumentAction` への判定者名・コメントの保存と、文書詳細への承認・差戻し情報表示。
 

@@ -1,0 +1,15 @@
+{
+  "commit": "84575ec3711fe99a0b5e125c2015f0f8c4013b88",
+  "status": "running",
+  "health": "healthy",
+  "hashes": {
+    "templates/base.html": "e24098b3a1e650966c0e8661c1701a0888abe0cde56bfa041b26e90e45373630",
+    "templates/portal/index.html": "6f43ad2698b6ae07d2164f322a9077eac7e8b0b13174c025bbab9e93722c4368",
+    "templates/settings/index.html": "64a5ee15b46cf3c10e35730fe8fba4f8f6f677e43e19ba10f3436495cda50333",
+    "templates/plan_docs/documents/detail.html": "ea07696f5629d96123d2b96e34951d12366eeecdaf5cc7d29b7d86eff0810707",
+    "templates/plan_docs/reflections/review.html": "2e8c1f86dc3b696be632cd15f599dfbed9be41bed40d5a8829e250348cf50ffe",
+    "templates/plan_docs/reflections/_daily_plan.html": "56b28a2f134a5a98051d2cab5ab8286658f718114a4112247ad0ffe6869d0aa0",
+    "templates/staff_rooms/_home_timeline.html": "3a3944bf0ef0cb52af6c170eb120950431e07d969fb74c2db54e2bb2e8ba9732",
+    "plan_docs/services/daily_reflections.py": "ecc430e1504a10560b744dad02d610bc6212c58375d3463c1deeb407d2d14ccc"
+  }
+}
