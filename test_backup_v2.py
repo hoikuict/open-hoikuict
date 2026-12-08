@@ -175,13 +175,32 @@ def test_backup_before_class_kiosk_keeps_recorded_contract(runtime):
     assert result["verification"]["schema"]["contract_id"] == previous_contract
 
 
+def test_backup_before_reflection_deadlines_keeps_recorded_contract(runtime):
+    execute(runtime.main, "DROP TABLE plan_daily_reflection_deadlines")
+    result = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
+    assert result["status"] == "failed"
+    assert result["missing"] == ["main.plan_daily_reflection_deadlines"]
+
+    previous_contract = "class-kiosk-workflows-20261123"
+    backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
+    result = verify_backup_set(backup)
+    assert result["verification"]["schema"]["status"] == "ok"
+    assert result["verification"]["schema"]["contract_id"] == previous_contract
+
+
 def test_full_roundtrip_preserves_photos_history_and_disables_schedule(runtime):
+    from plan_docs.db_models import PlanDailyReflectionDeadlineRow
+
     add_photos(runtime)
     engine = create_engine(f"sqlite:///{runtime.main}")
     with Session(engine) as session:
         session.add(models.AttendanceContactConfirmation(
             child_id=1, target_date=utc_now().date(), status=models.AttendanceVerificationStatus.private_absent,
             method="phone", note="架空の電話連絡", recorded_by_name="検証職員",
+        ))
+        session.add(PlanDailyReflectionDeadlineRow(
+            nursery_ref="synthetic", effective_date=utc_now().date(), deadline_time="17:00",
+            revision=1, updated_by="test-operator",
         ))
         session.commit()
     engine.dispose()
@@ -206,6 +225,7 @@ def test_full_roundtrip_preserves_photos_history_and_disables_schedule(runtime):
     receipt = prepare_restore(backup, destination, incident_ref="test-restore", isolated=True)
     assert receipt["status"] == "prepared" and receipt["stages"]["restored"] == "unconfirmed"
     restored = destination / "runtime/data/hoikuict.db"
+    assert rows(restored, "SELECT * FROM plan_daily_reflection_deadlines") == rows(runtime.main, "SELECT * FROM plan_daily_reflection_deadlines")
     assert rows(restored, "SELECT * FROM attendance_contact_confirmations") == rows(runtime.main, "SELECT * FROM attendance_contact_confirmations")
     assert rows(restored, "SELECT sex, photo_id FROM children") == [("female", "child-photo")]
     assert rows(restored, "SELECT id, content FROM profile_photos ORDER BY id") == rows(runtime.main, "SELECT id, content FROM profile_photos ORDER BY id")

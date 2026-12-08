@@ -59,6 +59,7 @@ markdown_extensions:
       custom_checkbox: true
 # Local review notes are not part of the published guide. Keep their files intact.
 exclude_docs: |
+  /deployment-daily-reflection-reminders-2026-12-08.md
   /beta-implementation-policy-review-2026-09-05.md
   /competitive-differentiation-analysis-2026-09-05.md
   /comprehensive-project-review-2026-09-05.md

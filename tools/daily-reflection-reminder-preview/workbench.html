@@ -1,0 +1,19 @@
+<aside id="workbench" aria-label="モックの試用設定">
+  <div class="mock-topline"><strong>確認用モック r1</strong><span>日案の反省・提出忘れ防止</span><span class="mock-isolated">架空データ・本番への保存／送信なし</span></div>
+  <div class="mock-controls">
+    <label>操作する人<select id="mock-role"><option value="a">はなこ先生｜さくら組担任</option><option value="b">あおい先生｜さくら組担任</option><option value="c">たろう先生｜ひまわり組担任</option><option value="support">さき先生｜さくら組補助</option><option value="admin">みどり先生｜管理者</option></select></label>
+    <label>試す場面<select id="mock-scenario"><option value="due">当日・締切後（未入力と下書き）</option><option value="before">締切の1分前</option><option value="next">翌日も未提出</option><option value="saturday">土曜日・締切後</option><option value="sunday">日曜日・締切後</option><option value="filled">記入済み・未提出</option><option value="pending">承認依頼済み</option><option value="returned">差戻し</option><option value="approved">承認済み</option><option value="error">一覧の取得エラー</option><option value="many">未提出が多い</option></select></label>
+    <button type="button" id="mock-home">職員ホーム</button><button type="button" id="mock-settings">締切設定を試す</button><button type="button" id="mock-reset">最初から</button>
+  </div>
+  <details id="mock-options"><summary>確認用の時刻・未確定の条件・エラーを切り替える</summary>
+    <div class="mock-controls">
+      <label>見本の日付<input type="date" id="mock-date" value="2026-12-08"></label><label>見本の時刻<input type="time" id="mock-time" value="16:40"></label><button id="mock-clock" type="button">時刻を反映</button>
+      <label>担任に含める範囲（仮）<select id="mock-assignment"><option value="primary">主担当のみ</option><option value="all">主担当・補助・臨時</option></select></label>
+      <label>担当の判定日（仮）<select id="mock-assignment-date"><option value="document">日案の対象日</option><option value="current">現在の日付</option></select></label>
+      <label>締切変更の適用（仮）<select id="mock-effective"><option value="tomorrow">翌日の日案から</option><option value="today">当日の日案から</option></select></label>
+      <label class="mock-checkbox"><input type="checkbox" id="mock-fail">保存・提出を失敗させる</label>
+    </div>
+    <p class="mock-help">この帯は確認専用です。表示の継続・解除、担任の範囲、設定の適用日は試用する案です。あおい先生は12/8まで担当する見本。保存済みの日案を対象とし、未作成・保管済みは対象外、過去分の開始日は未確定です。入力状態はこのタブ内で共有し、職員切替で複数担任への反映を試せます。</p>
+  </details>
+  <p id="mock-context" aria-live="polite"></p>
+</aside>

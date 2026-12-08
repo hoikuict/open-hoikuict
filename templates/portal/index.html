@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}職員ホーム | open-hoikuict{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1"><script defer src="/static/js/reflection-reminders.js?v=20261208-r1"></script>{% endblock %}
 
 {% block content %}
 <div class="mx-auto max-w-7xl space-y-6">
@@ -57,6 +58,8 @@
       <a href="/" class="rounded-lg border border-white/15 px-3 py-2 text-slate-200 hover:bg-white/10">更新</a>
     </div>
   </section>
+
+  {% include "plan_docs/_reflection_reminders.html" %}
 
   {% include "portal/_returned_documents.html" %}
 

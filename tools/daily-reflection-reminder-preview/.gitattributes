@@ -1,0 +1,2 @@
+# Preserve the approved, generated snapshot byte-for-byte (including whitespace).
+dist/** -whitespace linguist-generated=true

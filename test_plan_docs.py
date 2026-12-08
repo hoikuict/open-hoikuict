@@ -450,6 +450,13 @@ class PlanDocsIntegrationTests(unittest.TestCase):
 
     def test_daily_reflection_submission_calendar_status_and_reminders(self):
         editor_id = uuid4()
+        admin_id = uuid4()
+        with Session(self.engine) as session:
+            session.add_all([User(id=editor_id, email='reminder-teacher@example.invalid', display_name='担任', staff_role='can_edit'),
+                             User(id=admin_id, email='reminder-admin@example.invalid', display_name='管理者', staff_role='admin')])
+            room = session.exec(select(Classroom).where(Classroom.name == 'ひよこ組')).one()
+            session.add(StaffClassroomAssignment(staff_user_id=editor_id, classroom_id=room.id, starts_on=date(2026,4,1)))
+            session.commit()
         editor_cookies = self.staff_cookies(
             role="can_edit",
             staff_id=editor_id,
@@ -481,18 +488,18 @@ class PlanDocsIntegrationTests(unittest.TestCase):
 
         jst = timezone(timedelta(hours=9))
         reminder_at = datetime(2026, 8, 10, 16, 30, tzinfo=jst)
-        with patch("plan_docs.routers.home.local_now", return_value=reminder_at):
+        with patch("plan_docs.services.reflection_reminders.utc_now", return_value=reminder_at):
             owner_home = self.client.get("/plans/")
-        self.assertIn("振り返りが未提出です", owner_home.text)
-        self.assertIn("本日16:30締切", owner_home.text)
+        self.assertIn("日案の反省が未提出です", owner_home.text)
+        self.assertIn("締切 2026-08-10 16:30", owner_home.text)
 
         self.client.cookies.update(
-            self.staff_cookies(role="admin", staff_id=uuid4(), name="Principal")
+            self.staff_cookies(role="admin", staff_id=admin_id, name="Principal")
         )
         next_day = datetime(2026, 8, 11, 9, 0, tzinfo=jst)
-        with patch("plan_docs.routers.home.local_now", return_value=next_day):
+        with patch("plan_docs.services.reflection_reminders.utc_now", return_value=next_day):
             admin_home = self.client.get("/plans/")
-        self.assertIn("Test Staffさんの振り返りが未提出", admin_home.text)
+        self.assertIn("日案の反省が未提出です", admin_home.text)
 
         self.client.cookies.update(editor_cookies)
         empty_submit = self.client.post(
@@ -517,6 +524,7 @@ class PlanDocsIntegrationTests(unittest.TestCase):
         requested = self.client.post(f"/plans/documents/{document_id}/reflections/-1/request",
                                      data={"version": 1}, follow_redirects=False)
         self.assertEqual(requested.status_code, 303, requested.text)
+        self.assertNotIn("日案の反省が未提出です", self.client.get('/plans/').text)
         self.assertIn(
             "振り返り提出済み",
             self.client.get("/plans/daily-plans/?year=2026&month=8").text,
@@ -527,6 +535,7 @@ class PlanDocsIntegrationTests(unittest.TestCase):
         self.assertEqual(locked.status_code, 409)
         withdrawn = self.client.post(requested.headers["location"], data={"action": "withdraw"}, follow_redirects=False)
         self.assertEqual(withdrawn.status_code, 303, withdrawn.text)
+        self.assertIn("取下げ・再提出が必要", self.client.get('/plans/').text)
         edited_after_submit = self.client.post(
             f"/plans/documents/{document_id}/reflection/draft",
             data={"reflection_body": "水遊びの時間配分を明日は短くする。", "reflection_version": 3},

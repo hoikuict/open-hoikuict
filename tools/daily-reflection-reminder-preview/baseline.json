@@ -1,0 +1,748 @@
+{
+  "revision": "r1",
+  "production_commit": "84575ec3711fe99a0b5e125c2015f0f8c4013b88",
+  "live_verified_files": {
+    "templates/base.html": "e24098b3a1e650966c0e8661c1701a0888abe0cde56bfa041b26e90e45373630",
+    "templates/portal/index.html": "6f43ad2698b6ae07d2164f322a9077eac7e8b0b13174c025bbab9e93722c4368",
+    "templates/settings/index.html": "64a5ee15b46cf3c10e35730fe8fba4f8f6f677e43e19ba10f3436495cda50333",
+    "templates/plan_docs/documents/detail.html": "ea07696f5629d96123d2b96e34951d12366eeecdaf5cc7d29b7d86eff0810707",
+    "templates/plan_docs/reflections/review.html": "2e8c1f86dc3b696be632cd15f599dfbed9be41bed40d5a8829e250348cf50ffe",
+    "templates/plan_docs/reflections/_daily_plan.html": "56b28a2f134a5a98051d2cab5ab8286658f718114a4112247ad0ffe6869d0aa0",
+    "templates/staff_rooms/_home_timeline.html": "3a3944bf0ef0cb52af6c170eb120950431e07d969fb74c2db54e2bb2e8ba9732",
+    "plan_docs/services/daily_reflections.py": "ecc430e1504a10560b744dad02d610bc6212c58375d3463c1deeb407d2d14ccc"
+  },
+  "source_sha256": {
+    "templates/plan_docs/reflections/review.html": "2e8c1f86dc3b696be632cd15f599dfbed9be41bed40d5a8829e250348cf50ffe",
+    "templates/plan_docs/reflections/_weekly_plan.html": "8ddb20be01dd738abf00b00e9c308a8e325c525cfb1a0ccb3f022467c7678078",
+    "templates/plan_docs/reflections/_daily_plan.html": "56b28a2f134a5a98051d2cab5ab8286658f718114a4112247ad0ffe6869d0aa0",
+    "templates/base.html": "e24098b3a1e650966c0e8661c1701a0888abe0cde56bfa041b26e90e45373630",
+    "templates/_sidebar_preferences.html": "29ed90b8cbf70b0f0328f78fe650f8cd459e32dd36e81aaea9ab4d7883576324",
+    "templates/plan_docs/_breadcrumb.html": "d3b6b77203ac81dbe75c9a8ffd37be0101926fc27fb63aa3b900fbebf671faf8",
+    "templates/plan_docs/documents/detail.html": "ea07696f5629d96123d2b96e34951d12366eeecdaf5cc7d29b7d86eff0810707",
+    "templates/plan_docs/documents/_child_history.html": "5752017db9639a9bae9b517267e7808a9de312ed18549ce124e62bc62f272603",
+    "templates/plan_docs/weekly_library/_report.html": "22f3e1d2c74b6038338409de41f7c1fd79e82ec1cbde3e39f558600c0775cfdf",
+    "templates/plan_docs/documents/_child_review.html": "82ef8becf0efa26b9824dbed411ef91527ef69a28694501d44ca5f04b7b9eaf6",
+    "templates/plan_docs/documents/_daily_review.html": "f7187c075043d2d5aad132fe5960355b5d92cb6a2b50f03cad776f01259296fd",
+    "templates/plan_docs/documents/_daily_repair_reason.html": "0c9ff5852719105c16f0202e51e2e39a3d6e48d3945ea61e80813c11ae4651a1",
+    "templates/plan_docs/annual_library/_sheet.html": "3b051445b183c4691ab730d6742a38226920a295ae2838c732dfcf648e9813bc",
+    "templates/plan_docs/monthly_library/_sheet.html": "c1eab50b8ac2df7f7a70c4cf9d3ba882161e9c65e265ccdc3cf69040ec076736",
+    "templates/settings/index.html": "64a5ee15b46cf3c10e35730fe8fba4f8f6f677e43e19ba10f3436495cda50333",
+    "templates/portal/index.html": "6f43ad2698b6ae07d2164f322a9077eac7e8b0b13174c025bbab9e93722c4368",
+    "templates/staff_rooms/_home_timeline.html": "3a3944bf0ef0cb52af6c170eb120950431e07d969fb74c2db54e2bb2e8ba9732",
+    "templates/plan_docs/_review_notifications.html": "c1b162757dbe8d0a2db5f8e99e9a078e55fb6434f64615c7d638912a8850f0a3",
+    "templates/portal/_returned_documents.html": "a472ed6eaf96ede7bc6f2bea21fca46f97a15ba4d9eb3ef4820967cb2685ccc7",
+    "templates/guardian/_monitor_alert.html": "e33a554aa2ffd60ba04b074b36581f351314e7b34761965d4cabf1231573c604",
+    "static/css/sidebar-preferences.css": "e9de6104b98d5cf18e89ef0d99897423005a3b23f43293f311f741bf3fe2669f",
+    "static/css/timeline-home.css": "e65e730b25680a0d833ce65d0027c16a0ed5809a7cccd32ddcfb7af8d101e1f2",
+    "static/css/reflection-review.css": "d069a615b445919695703e811cf3d230e5cd999fcfedb89b641942fabfd3deae",
+    "static/css/daily-reflection-whole.css": "3a445eb2cdf8afda5e80c367d20086abc1f0bed4221f0bc48a8b42a26dae3500",
+    "static/css/daily-plan-review.css": "40d1c488aa0f22f380e23a487dc3fe6b31147fbaed50bb823a74437f42ffd9c5",
+    "static/css/daily-plan-print.css": "20cb0a78a4831683e6a3e478618dd5431b82db4b93c580ff6893e8f509708739",
+    "static/css/document-search.css": "358210bdff9676be4a7f6ba41b0461dba3d58b7e046e8bb475b112622099a8d1"
+  },
+  "synthetic_data_only": true,
+  "application_or_database_imports": false,
+  "schedule_rows": 22,
+  "field_contracts": {
+    "home-a": [],
+    "home-b": [],
+    "home-c": [],
+    "home-support": [],
+    "home-admin": [],
+    "settings-a": [],
+    "detail-a-draft": [
+      {
+        "tag": "input",
+        "name": "reflection_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reflection_body",
+        "maxlength": "20000",
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-a-pending": [
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-a-approved": [
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-a-returned": [
+      {
+        "tag": "input",
+        "name": "reflection_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reflection_body",
+        "maxlength": "20000",
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-a-withdrawn": [
+      {
+        "tag": "input",
+        "name": "reflection_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reflection_body",
+        "maxlength": "20000",
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "review-a-confirm": [
+      {
+        "tag": "input",
+        "name": "version",
+        "maxlength": null,
+        "type": "hidden"
+      }
+    ],
+    "review-a-pending": [],
+    "review-a-approved": [],
+    "review-a-returned": [],
+    "review-a-withdrawn": [],
+    "settings-admin": [],
+    "detail-admin-draft": [
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reason",
+        "maxlength": "500",
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "input",
+        "name": "reflection_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reflection_body",
+        "maxlength": "20000",
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-admin-pending": [
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reason",
+        "maxlength": "500",
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-admin-approved": [
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reason",
+        "maxlength": "500",
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-admin-returned": [
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reason",
+        "maxlength": "500",
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "input",
+        "name": "reflection_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reflection_body",
+        "maxlength": "20000",
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "detail-admin-withdrawn": [
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reason",
+        "maxlength": "500",
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "lock_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "input",
+        "name": "reflection_version",
+        "maxlength": null,
+        "type": "hidden"
+      },
+      {
+        "tag": "textarea",
+        "name": "reflection_body",
+        "maxlength": "20000",
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "affected_block_key",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "changed_at",
+        "maxlength": null,
+        "type": "datetime-local"
+      },
+      {
+        "tag": "select",
+        "name": "reason_code",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "select",
+        "name": "impact_level",
+        "maxlength": null,
+        "type": null
+      },
+      {
+        "tag": "input",
+        "name": "reason_note",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_heading",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "input",
+        "name": "after_time_label",
+        "maxlength": null,
+        "type": "text"
+      },
+      {
+        "tag": "textarea",
+        "name": "after_details",
+        "maxlength": null,
+        "type": null
+      }
+    ],
+    "review-admin-confirm": [
+      {
+        "tag": "input",
+        "name": "version",
+        "maxlength": null,
+        "type": "hidden"
+      }
+    ],
+    "review-admin-pending": [
+      {
+        "tag": "textarea",
+        "name": "comment",
+        "maxlength": "4000",
+        "type": null
+      }
+    ],
+    "review-admin-approved": [],
+    "review-admin-returned": [],
+    "review-admin-withdrawn": []
+  }
+}
