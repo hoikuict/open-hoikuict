@@ -79,7 +79,7 @@ def login(session, actor):
     return authenticate_staff(session, login_id="settings", password=PASSWORD, request=request)
 
 
-@pytest.mark.parametrize("role,count", [(Role.ADMIN, 11), (Role.CAN_EDIT, 2), (Role.VIEW_ONLY, 2)])
+@pytest.mark.parametrize("role,count", [(Role.ADMIN, 12), (Role.CAN_EDIT, 2), (Role.VIEW_ONLY, 2)])
 def test_hub_respects_roles_and_opening_does_not_save(setup, role, count):
     app, client, session, actor, principal = setup
     principal.role = role
@@ -92,12 +92,15 @@ def test_hub_respects_roles_and_opening_does_not_save(setup, role, count):
     assert session.exec(select(StaffSessionPolicyAudit)).all() == []
     if role != Role.ADMIN:
         assert 'href="/settings/staff-sessions"' not in response.text
+        assert 'href="/settings/daily-reflection-deadline"' not in response.text
+    else:
+        assert 'href="/settings/daily-reflection-deadline"' in response.text
 
 
 def test_disabled_parent_registration_link_hidden(setup, monkeypatch):
     monkeypatch.setenv("HOIKUICT_PARENT_AUTH_MODE", "disabled")
     response = setup[1].get("/settings")
-    assert response.text.count('class="settings-item ') == 10
+    assert response.text.count('class="settings-item ') == 11
     assert 'href="/parent-accounts/registration-qr"' not in response.text
 
 
