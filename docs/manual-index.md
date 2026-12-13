@@ -138,7 +138,7 @@
 | --- | --- | --- |
 | [保育認定・保育必要量](care-need-certification-spec.md) | 台帳担当・料金担当 | 仕様 |
 | [延長保育料金の設定・月次確認](manual-guide-preview/extended-care-20261206/index.html) | 料金担当 | 設定・試算・月次・再計算・確認と調整の画面付き5手順 |
-| [請求への転送・口座情報](extended-care-billing-transfer-spec.md) | 請求担当 | 仕様 |
+| [請求への転送・口座情報](manual-guide-preview/billing-transfer-20261213/index.html) | 請求担当 | 転送・再転送・競合・取消再出力・家族口座の画面付き6手順 |
 | [銀行提出前の取消・修正・再出力と口座管理](manual-guide-preview/refresh-20261123/billing.html) | 管理者・請求担当 | 画面付きの手順 |
 
 ## 運用・困ったとき
@@ -187,3 +187,15 @@
 - [月次一覧・日別明細・CSVを確認する](manual-guide-preview/extended-care-20261206/fee-monthly.html)
 - [対象月の料金を再計算する](manual-guide-preview/extended-care-20261206/fee-recalculate.html)
 - [日別料金を確認・調整・対象外にする](manual-guide-preview/extended-care-20261206/fee-confirm.html)
+
+
+## 請求転送・口座情報の画面付き手順 {#billing-manual-20261213}
+
+延長保育料金の確認後、同じ対象月の請求へ転送する流れです。設定・転送・訂正・口座の保存と、現在の操作上の注意を確認できます。
+
+- [請求連携と対象月を準備する](manual-guide-preview/billing-transfer-20261213/setup.html)
+- [確認済みの延長保育料金を請求へ転送する](manual-guide-preview/billing-transfer-20261213/transfer.html)
+- [転送できない理由と手入力の競合を確認する](manual-guide-preview/billing-transfer-20261213/trouble.html)
+- [追加分を再転送し、転送済み料金を訂正する](manual-guide-preview/billing-transfer-20261213/retransfer.html)
+- [銀行提出前の出力を取り消し、同じ月で作り直す](manual-guide-preview/billing-transfer-20261213/billing-reopen.html)
+- [家族口座情報を確認・保存する](manual-guide-preview/billing-transfer-20261213/accounts.html)

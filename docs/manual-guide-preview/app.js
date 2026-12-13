@@ -2669,6 +2669,48 @@ const healthGuides = [
 const recentGuides = [
   {
     "chapter": 5,
+    "title": "請求連携と対象月を準備する",
+    "href": "billing-transfer-20261213/setup.html",
+    "summary": "連携設定の最終保存、請求月の確認、現在の月作成の制約を説明します。",
+    "keywords": "延長保育 請求連携 設定 保存 対象月"
+  },
+  {
+    "chapter": 5,
+    "title": "確認済みの延長保育料金を請求へ転送する",
+    "href": "billing-transfer-20261213/transfer.html",
+    "summary": "プレビュー、月全体の転送、家族合計、自動転送明細の確認を扱います。",
+    "keywords": "延長保育 請求 転送 家族 合計"
+  },
+  {
+    "chapter": 5,
+    "title": "転送できない理由と手入力の競合を確認する",
+    "href": "billing-transfer-20261213/trouble.html",
+    "summary": "未確認・未計算・家庭未登録・0円・手入力競合・出力後の制約を区別します。",
+    "keywords": "請求 転送不可 競合 手入力 未計算 未確認"
+  },
+  {
+    "chapter": 5,
+    "title": "追加分を再転送し、転送済み料金を訂正する",
+    "href": "billing-transfer-20261213/retransfer.html",
+    "summary": "差分の再転送、対象月全体の解除、元の料金の訂正と転送し直しを扱います。",
+    "keywords": "延長保育 差分 再転送 解除 訂正"
+  },
+  {
+    "chapter": 5,
+    "title": "銀行提出前の出力を取り消し、同じ月で作り直す",
+    "href": "billing-transfer-20261213/billing-reopen.html",
+    "summary": "銀行未提出の確認、理由付き取消、元料金の訂正、古い出力を残した再出力を説明します。",
+    "keywords": "請求 銀行 未提出 取消 修正 再出力 Zengin"
+  },
+  {
+    "chapter": 5,
+    "title": "家族口座情報を確認・保存する",
+    "href": "billing-transfer-20261213/accounts.html",
+    "summary": "入力項目、保存時のエラー、きょうだいへの反映、既存出力との関係を確認します。",
+    "keywords": "家族 口座 登録 保存 エラー きょうだい"
+  },
+  {
+    "chapter": 5,
     "title": "標準時間・短時間の料金ルールを設定する",
     "href": "extended-care-20261206/fee-settings.html",
     "summary": "通常保育の時間、前後の延長時間帯、金額と適用期間をそろえ、区分ごとに保存します。掲載する時間・料金はすべて説明用の架空の例です。",

@@ -450,3 +450,15 @@ SQLiteでは既存の組み込みスキーマ更新方式に合わせて列を�
 - 二者承認や期限付き権限
 
 初期実装では汎用RBAC基盤の導入を優先せず、権限定義と判定処理をコード上で集約し、画面上の設定場所を一本化する。
+
+
+## 請求転送・口座情報の画面付き手順 {#billing-manual-20261213}
+
+延長保育料金の確認後、同じ対象月の請求へ転送する流れです。設定・転送・訂正・口座の保存と、現在の操作上の注意を確認できます。
+
+- [請求連携と対象月を準備する](manual-guide-preview/billing-transfer-20261213/setup.html)
+- [確認済みの延長保育料金を請求へ転送する](manual-guide-preview/billing-transfer-20261213/transfer.html)
+- [転送できない理由と手入力の競合を確認する](manual-guide-preview/billing-transfer-20261213/trouble.html)
+- [追加分を再転送し、転送済み料金を訂正する](manual-guide-preview/billing-transfer-20261213/retransfer.html)
+- [銀行提出前の出力を取り消し、同じ月で作り直す](manual-guide-preview/billing-transfer-20261213/billing-reopen.html)
+- [家族口座情報を確認・保存する](manual-guide-preview/billing-transfer-20261213/accounts.html)

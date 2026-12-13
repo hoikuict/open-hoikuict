@@ -97,7 +97,7 @@
 1. 園児別の保育認定と適用期間、標準時間・短時間の料金ルールを確認します。
 2. 延長料金の月次画面で「未計算の出欠記録があります」の理由や打刻不足を確認します。
 3. 必要な月を再計算し、確定・調整・対象外を整理します。設定変更だけでは過去の料金は再計算されません。
-4. [請求転送](extended-care-billing-transfer-spec.md)のプレビューで対象と競合を確認して転送します。
+4. [請求転送](manual-guide-preview/billing-transfer-20261213/transfer.html)のプレビューで対象と競合を確認して転送します。
 5. 請求担当者が園児別請求と口座情報を確認し、必要な出力を行います。
 
 口座情報の表示・編集には専用権限が必要です。詳細は[職員権限・請求口座](staff-permissions-and-billing-accounts-spec.md)を参照してください。
@@ -105,3 +105,15 @@
 文書の添付・提出・判定・再提出は[画面付きの文書確認マニュアル](manual-guide-preview/document-reviews-20261206/index.html)を参照してください。ホームの「確認済みにして消す」は通知だけを消す操作です。修正版は新しい依頼として提出します。
 
 延長保育の設定・月次確認は[画面付きの延長保育マニュアル](manual-guide-preview/extended-care-20261206/index.html)を参照してください。再計算は表示の絞り込みにかかわらず月全体です。「確認済みも含める」は調整済み・対象外も戻すため、操作前に影響を確認してください。
+
+
+## 請求転送・口座情報の画面付き手順 {#billing-manual-20261213}
+
+延長保育料金の確認後、同じ対象月の請求へ転送する流れです。設定・転送・訂正・口座の保存と、現在の操作上の注意を確認できます。
+
+- [請求連携と対象月を準備する](manual-guide-preview/billing-transfer-20261213/setup.html)
+- [確認済みの延長保育料金を請求へ転送する](manual-guide-preview/billing-transfer-20261213/transfer.html)
+- [転送できない理由と手入力の競合を確認する](manual-guide-preview/billing-transfer-20261213/trouble.html)
+- [追加分を再転送し、転送済み料金を訂正する](manual-guide-preview/billing-transfer-20261213/retransfer.html)
+- [銀行提出前の出力を取り消し、同じ月で作り直す](manual-guide-preview/billing-transfer-20261213/billing-reopen.html)
+- [家族口座情報を確認・保存する](manual-guide-preview/billing-transfer-20261213/accounts.html)
