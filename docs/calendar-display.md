@@ -1,5 +1,11 @@
 # カレンダーの表示とカレンダー作成
 
+## 関連する画面付き手順 {#manuals-20261220}
+
+- [12月更新の画面付きマニュアルを開く](manual-guide-preview/updates-20261220/index.html)
+- [カレンダーで園児の誕生日を確認する](manual-guide-preview/updates-20261220/birthdays.html)
+- [園日誌へ予定・伝達事項を転記する](manual-guide-preview/updates-20261220/diary-import.html)
+
 カレンダーは画面の横幅に合わせて広がります。上部の「カレンダー」で左側の一覧・作成・管理パネルを開閉でき、閉じると予定の表示部分が広がります。
 
 ## 表示の切り替え

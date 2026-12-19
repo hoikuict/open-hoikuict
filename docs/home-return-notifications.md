@@ -1,5 +1,11 @@
 # ホームの差し戻し表示
 
+## 関連する画面付き手順 {#manuals-20261220}
+
+- [12月更新の画面付きマニュアルを開く](manual-guide-preview/updates-20261220/index.html)
+- [通知を1件ずつ確認して消す](manual-guide-preview/updates-20261220/notifications.html)
+- [職員ホームで今日の仕事と未提出を確かめる](manual-guide-preview/staff-records-20261123/home.html)
+
 職員ホーム（`/`、`/staff/portal`）の上部に、本人宛ての未確認の差し戻しを表示します。
 
 - 文書の確認依頼で管理者が「差し戻す」を実行した依頼。

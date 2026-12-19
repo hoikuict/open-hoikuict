@@ -1,5 +1,16 @@
 # マニュアル目次
 
+## 12月に更新した手順 {#manuals-20261220}
+
+- [12月更新の画面付きマニュアルを開く](manual-guide-preview/updates-20261220/index.html)
+- [日案の日付を訂正・移動する](manual-guide-preview/updates-20261220/daily-date.html)
+- [日付変更中の振り返りを保存・提出する](manual-guide-preview/updates-20261220/draft.html)
+- [通知を1件ずつ確認して消す](manual-guide-preview/updates-20261220/notifications.html)
+- [クラス用スマホを登録・移行・解除する](manual-guide-preview/updates-20261123/class-kiosk-admin.html)
+- [保護者の打刻端末を有効にする](manual-guide-preview/updates-20261220/guardian-token.html)
+- [園日誌を作成し、出欠・勤務を記録する](manual-guide-preview/updates-20261220/diary-create.html)
+- [20本すべての手順と検索](manual-guide-preview/updates-20261220/index.html#manual-search)
+
 ## 2026年12月6日に更新した手順 {#updates-20261206}
 
 - [週案を書く・反省を保存して承認依頼する](manual-guide-preview/plans/weekly/index.html)

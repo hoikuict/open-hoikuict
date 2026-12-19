@@ -1,5 +1,16 @@
 # 職員ポータル（入口・個人ダッシュボード）機能仕様
 
+## 関連する画面付き手順 {#manuals-20261220}
+
+- [12月更新の画面付きマニュアルを開く](manual-guide-preview/updates-20261220/index.html)
+- [職員ホームで今日の仕事と未提出を確かめる](manual-guide-preview/staff-records-20261123/home.html)
+- [自分のサイドメニューを整える](manual-guide-preview/updates-20261206/sidebar.html)
+- [業務画面からマニュアルを開く](manual-guide-preview/staff-updates-20261129/manual-entry.html)
+- [通知を1件ずつ確認して消す](manual-guide-preview/updates-20261220/notifications.html)
+- [日案の反省の提出締切を設定する](manual-guide-preview/updates-20261220/deadline.html)
+- [連絡タイムラインを読み、投稿・返信する](manual-guide-preview/staff-updates-20261129/timeline.html)
+- [過去の連絡と返信を検索する](manual-guide-preview/updates-20261206/timeline-search.html)
+
 2026-12-08最新追記：モックr1を利用者が了承し、実機反映を依頼した。挨拶欄の直後に日案の反省の未提出を表示する。日案の対象日の主担当全員が対象で、管理者は全クラス分を確認する。締切後は提出まで継続し、承認依頼成功で解除、差戻し・取下げ・承認後の修正開始で再表示する。園共通の締切は管理者が設定し、変更は翌日の日案から適用。土日祝日も同じ扱い。先頭3件と全件展開、日案の反省欄へのリンク、取得失敗表示、表示中60秒ごとと画面復帰時の部分更新を追加した。2026-12-08 13:02:41 JSTに本番反映・配備後検証を完了。[SD-103](spec-decisions.md#sd-103) の末尾を参照。
 
 - 文書バージョン: 0.3（マニュアル導線を反映）

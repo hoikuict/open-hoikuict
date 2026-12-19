@@ -2668,6 +2668,146 @@ const healthGuides = [
 ];
 const recentGuides = [
   {
+    "chapter": 3,
+    "title": "日案を書く・振り返りを提出する",
+    "summary": "タイトルが自動で決まる仕組みと、日付変更中の提出条件を確認できます。",
+    "href": "plans/daily/index.html",
+    "keywords": "日案 自動 タイトル 修正 文例 振返り 日案を書く・全体を確認して振り返りを承認する 振り返り承認画面の日案全体表示と参照する時点、管理者の確認・修正操作を更新しました。"
+  },
+  {
+    "chapter": 3,
+    "title": "日案の日付を訂正・移動する",
+    "summary": "承認済みの日案を含むときの依頼先は管理者です。入れ替え、却下、取り下げの違いを説明します。",
+    "href": "updates-20261220/daily-date.html",
+    "keywords": "日案 日付変更 管理者 入れ替え 取り下げ 却下 "
+  },
+  {
+    "chapter": 3,
+    "title": "日付変更中の振り返りを保存・提出する",
+    "summary": "承認待ちは下書きだけ保存できます。確定した日付での提出と、別のタブで日付が変わったときの対処を確認します。",
+    "href": "updates-20261220/draft.html",
+    "keywords": "振り返り 下書き 未保存 別タブ 提出 変更予定日 反省 "
+  },
+  {
+    "chapter": 3,
+    "title": "日案の振り返りの承認を取り消し、再承認する",
+    "summary": "提出可能日を調べるときは、日付変更の承認待ちも確認します。",
+    "href": "updates-20261220/reflection-approval.html",
+    "keywords": "日案 振り返り 承認取消 再承認 取り消し "
+  },
+  {
+    "chapter": 4,
+    "title": "通知を1件ずつ確認して消す",
+    "summary": "職員ホームの通知と差し戻し、指導計画の帳票通知、保護者のプロフィール変更を扱います。",
+    "href": "updates-20261220/notifications.html",
+    "keywords": "通知 未読 差し戻し プロフィール変更 確認済みにして消す 失敗 再試行 "
+  },
+  {
+    "chapter": 4,
+    "title": "職員ホームで今日の仕事と未提出を確かめる",
+    "summary": "通知を消した後の件数と、日付変更中に未提出の案内が出ない理由を確認できます。",
+    "href": "staff-records-20261123/home.html",
+    "keywords": "職員ホーム 未提出 通知 差し戻し 締切 職員ホームの見方 個人メニューの編集と、隠した項目・マニュアルを探す方法を追加しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "日案の反省の提出締切を設定する",
+    "summary": "締切は未提出案内の基準です。日付変更後に、どの日の締切を使うかを確認できます。",
+    "href": "updates-20261220/deadline.html",
+    "keywords": "振り返り 反省 締切 設定 日付変更 "
+  },
+  {
+    "chapter": 0,
+    "title": "クラス用スマホを登録・移行・解除する",
+    "summary": "再登録の前に、Safariの「プライベート」やChromeのシークレット、園のHTTPS入口を確認します。",
+    "href": "updates-20261123/class-kiosk-admin.html",
+    "keywords": "クラス端末 登録画面 再登録 通常タブ Safari プライベート Chrome QR クラス スマホ 端末 登録 QR 通知 解除 期限 移行 HTTPS ホーム画面"
+  },
+  {
+    "chapter": 1,
+    "title": "クラス用スマホで連絡・出欠・投稿を確認する",
+    "summary": "いつものスマホで登録コードを求められたら、入力の前に通常タブで確認します。",
+    "href": "updates-20261123/class-kiosk.html",
+    "keywords": "クラス用スマホ Safari 通常タブ 連絡 出欠 クラス用スマホで連絡・出欠・写真を確認する 検索と写真表示を追加し、従来の出欠・確認・送信結果の手順も残しました。"
+  },
+  {
+    "chapter": 0,
+    "title": "保護者の打刻端末を有効にする",
+    "summary": "保護者端末の監視から本人確認、5分間の表示と延長、打刻端末の有効化までを説明します。",
+    "href": "updates-20261220/guardian-token.html",
+    "keywords": "保護者端末 打刻 パスワード デバイストークン 登録番号 5分 延長 "
+  },
+  {
+    "chapter": 2,
+    "title": "健診記録を追加・訂正し、成長グラフを見る",
+    "summary": "94％の参考帯、測定日の詳細、未登録・欠測・読込失敗時の見方を追加しました。",
+    "href": "health/checks/index.html",
+    "keywords": "健診 身体測定 成長グラフ 身長 体重 訂正 "
+  },
+  {
+    "chapter": 4,
+    "title": "自分のサイドメニューを整える",
+    "summary": "編集入口をメニュー末尾へ移した配置と、氏名・権限表示に合わせて画像を更新しました。",
+    "href": "updates-20261206/sidebar.html",
+    "keywords": "サイドメニュー 変更 並べ替え 非表示 自分のサイドメニューを並べ替える・非表示にする 職員ごとのメニュー編集、保存・取消・標準復帰の新しい手順です。"
+  },
+  {
+    "chapter": 4,
+    "title": "業務画面からマニュアルを開く",
+    "summary": "メニュー末尾の編集入口と、非表示にしたマニュアルの探し方を確認できます。",
+    "href": "staff-updates-20261129/manual-entry.html",
+    "keywords": "マニュアル 入口 スクショ 文章版 業務画面からマニュアルを開く 個人メニューで位置を変えたり非表示にした場合の探し方を更新しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "カレンダーで園児の誕生日を確認する",
+    "summary": "誕生日の詳細、職員別の表示設定、うるう日と読込失敗時の案内を追加しました。",
+    "href": "updates-20261220/birthdays.html",
+    "keywords": "園児 誕生日 カレンダー 在園児 "
+  },
+  {
+    "chapter": 4,
+    "title": "連絡タイムラインを読み、投稿・返信する",
+    "summary": "先頭から読む返信画面、最新へ移動、入力欄の分離、30件ずつの表示、期間指定を反映しました。",
+    "href": "staff-updates-20261129/timeline.html",
+    "keywords": "連絡 タイムライン 返信 投稿 連絡タイムラインに投稿・返信する・写真を見る 検索への入口、写真の拡大、返信の写真と読み込み時の確認を追加しました。"
+  },
+  {
+    "chapter": 4,
+    "title": "過去の連絡と返信を検索する",
+    "summary": "最新更新の期間、30件ずつの表示、返信の一致位置へ移る手順を更新しました。",
+    "href": "updates-20261206/timeline-search.html",
+    "keywords": "連絡 検索 期間 返信 30件 連絡タイムラインを検索する 本文・返信・投稿者を検索する新しい手順です。"
+  },
+  {
+    "chapter": 4,
+    "title": "園日誌を作成し、出欠・勤務を記録する",
+    "summary": "新しく追加された園日誌の入力と下書き保存を説明します。",
+    "href": "updates-20261220/diary-create.html",
+    "keywords": "園日誌 作成 出欠 勤務 保存 "
+  },
+  {
+    "chapter": 4,
+    "title": "園日誌へ予定・伝達事項を転記する",
+    "summary": "カレンダー転記、投稿・返信の選択、再取得、日誌内での修正を説明します。",
+    "href": "updates-20261220/diary-import.html",
+    "keywords": "園日誌 取り込み 予定 伝達事項 "
+  },
+  {
+    "chapter": 4,
+    "title": "園日誌を確認依頼・確定し、訂正する",
+    "summary": "確認前の不足案内、依頼・取り下げ・差戻し・確定、旧版を残す訂正と取消を説明します。",
+    "href": "updates-20261220/diary-review.html",
+    "keywords": "園日誌 確認依頼 確定 訂正 取消 差し戻し "
+  },
+  {
+    "chapter": 4,
+    "title": "園日誌を印刷し、天気の取得設定を行う",
+    "summary": "印刷プレビューと園日誌の設定を追加しました。",
+    "href": "updates-20261220/diary-print.html",
+    "keywords": "園日誌 印刷 天気 取得設定 "
+  },
+  {
     "chapter": 5,
     "title": "請求連携と対象月を準備する",
     "href": "billing-transfer-20261213/setup.html",
@@ -2787,60 +2927,11 @@ const recentGuides = [
     "keywords": "月案を書く・退園したお子さんの記録を確認する 退園翌月からの入力対象・必須確認・通常出力の変更と、以前の文章の閲覧方法を追加しました。"
   },
   {
-    "chapter": 3,
-    "title": "日案を書く・全体を確認して振り返りを承認する",
-    "href": "plans/daily/index.html",
-    "summary": "日案と実施内容を入力し、全体を参照して振り返りを確認・承認します。",
-    "keywords": "日案を書く・全体を確認して振り返りを承認する 振り返り承認画面の日案全体表示と参照する時点、管理者の確認・修正操作を更新しました。"
-  },
-  {
     "chapter": 2,
     "title": "児童票のレビュー・承認取り消し・アーカイブ取り消し",
     "href": "staff-records-20261123/review-request.html",
     "summary": "レビュー依頼、理由付き承認取り消し、再承認、アーカイブ取り消しを行います。",
     "keywords": "児童票のレビュー・承認取り消し・アーカイブ取り消し 依頼の最後の確認操作を訂正し、理由付き承認取り消し、再承認、アーカイブ取り消しと履歴を追加しました。"
-  },
-  {
-    "chapter": 4,
-    "title": "連絡タイムラインを検索する",
-    "href": "updates-20261206/timeline-search.html",
-    "summary": "本文・返信・投稿者を検索し、該当する連絡を開きます。",
-    "keywords": "連絡タイムラインを検索する 本文・返信・投稿者を検索する新しい手順です。"
-  },
-  {
-    "chapter": 4,
-    "title": "連絡タイムラインに投稿・返信する・写真を見る",
-    "href": "staff-updates-20261129/timeline.html",
-    "summary": "投稿・返信・添付を送信し、写真の拡大や検索を使います。",
-    "keywords": "連絡タイムラインに投稿・返信する・写真を見る 検索への入口、写真の拡大、返信の写真と読み込み時の確認を追加しました。"
-  },
-  {
-    "chapter": 1,
-    "title": "クラス用スマホで連絡・出欠・写真を確認する",
-    "href": "updates-20261123/class-kiosk.html",
-    "summary": "クラスの連絡・写真・出欠を確認し、検索や投稿・返信を行います。",
-    "keywords": "クラス用スマホで連絡・出欠・写真を確認する 検索と写真表示を追加し、従来の出欠・確認・送信結果の手順も残しました。"
-  },
-  {
-    "chapter": 4,
-    "title": "自分のサイドメニューを並べ替える・非表示にする",
-    "href": "updates-20261206/sidebar.html",
-    "summary": "自分のメニューを並べ替え・非表示にし、保存・取消・標準復帰を行います。",
-    "keywords": "自分のサイドメニューを並べ替える・非表示にする 職員ごとのメニュー編集、保存・取消・標準復帰の新しい手順です。"
-  },
-  {
-    "chapter": 4,
-    "title": "職員ホームの見方",
-    "href": "staff-records-20261123/home.html",
-    "summary": "出欠・予定・通知・連絡を確認し、自分のメニューを使います。",
-    "keywords": "職員ホームの見方 個人メニューの編集と、隠した項目・マニュアルを探す方法を追加しました。"
-  },
-  {
-    "chapter": 4,
-    "title": "業務画面からマニュアルを開く",
-    "href": "staff-updates-20261129/manual-entry.html",
-    "summary": "文章版とスクショ版を開き、非表示にした入口も探します。",
-    "keywords": "業務画面からマニュアルを開く 個人メニューで位置を変えたり非表示にした場合の探し方を更新しました。"
   },
   {
     "chapter": 4,
@@ -2983,13 +3074,6 @@ const recentGuides = [
     "keywords": "日案 承認取消 再承認 修正 取り下げ"
   },
   {
-    "chapter": 0,
-    "title": "クラス用スマホを登録・移行・解除する",
-    "href": "updates-20261123/class-kiosk-admin.html",
-    "summary": "新しいURLへの移行、QR登録、ホーム画面、通知の到着確認、端末解除を行う。",
-    "keywords": "クラス スマホ 端末 登録 QR 通知 解除 期限 移行 HTTPS ホーム画面"
-  },
-  {
     "chapter": 1,
     "title": "保護者の連絡項目を設定する",
     "href": "updates-20261123/contact-fields.html",
@@ -3018,7 +3102,7 @@ const recentGuides = [
     "keywords": "請求 口座 Zengin 取消 再出力 写真代"
   }
 ];
-function recentSection(chapter) { const items=recentGuides.filter(g=>chapter===undefined||g.chapter===chapter); return items.length?`<h2>追加・見直しした手順</h2><div class="topic-list">${items.map(screenGuideLink).join('')}</div>`:''; }
+function recentSection(chapter) { const items=recentGuides.filter(g=>chapter===undefined||g.chapter===chapter); return items.length?`<h2>追加・見直しした手順</h2><p><a href="updates-20261220/index.html">12月更新の20本をまとめて見る</a></p><div class="topic-list">${items.map(screenGuideLink).join('')}</div>`:''; }
 function screenGuideLink(guide) {
   return `<a class="topic" href="${guide.href}"><span><strong>${guide.title}</strong><small>${guide.summary}</small></span><span class="badge">画面付き →</span></a>`;
 }
@@ -3052,12 +3136,16 @@ function answer(id){const a=answers[id];return `<div class="diagnosis">${crumb('
 function normalize(s){return s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');}
 function search(q){const n=normalize(q), terms=q.normalize('NFKC').trim().split(/[\s　]+/).filter(Boolean);const expansions=[];if(/欠席|電話|でんわ|休み/.test(n))expansions.push('phone');if(/打刻|だこく|登園|降園|補完/.test(n))expansions.push('clock');if(/ログイン|パスワード|コード/.test(n))expansions.push('password');const matches=Object.entries(manualArticles).filter(([id,a])=>expansions.includes(id)||(terms.length&&terms.every(t=>normalize(a.title+a.keywords+a.summary).includes(normalize(t)))));const links = matches.map(([id]) => articleLink(id));
   if (terms.length) {
-    for (const guide of [...planningGuides, ...planningForms, ...healthGuides, ...recentGuides]) {
+    const seenGuides = new Set();
+    for (const guide of [...recentGuides, ...planningGuides, ...planningForms, ...healthGuides]) {
       const text = normalize(guide.title + guide.keywords + guide.summary);
-      if (terms.every(term => text.includes(normalize(term)))) links.push(screenGuideLink(guide));
+      const target = guide.href.replace(/index\.html$/, '');
+      if (!seenGuides.has(target) && terms.every(term => text.includes(normalize(term)))) {
+        links.push(screenGuideLink(guide)); seenGuides.add(target);
+      }
     }
   }
-  const refs=manualChapters.flatMap(c=>c.topics).filter(t=>terms.length&&terms.every(w=>normalize(t.title+t.role).includes(normalize(w))));return `${crumb('検索結果')}<h1>必要な手順を探す</h1>${searchBox()}<p class="search-status" role="status">${q?`「${esc(q)}」：画面付き ${links.length}件・既存資料 ${refs.length}件`:'困っていることや、やりたいことを入力してください。'}</p>${links.length?`<h2>画面を見ながら進める</h2><div class="topic-list">${links.join('')}</div>`:''}${refs.length?`<div class="section-head"><h2>現在の公開資料</h2></div><div class="topic-list">${refs.map(referenceLink).join('')}</div>`:''}${q&&!links.length&&!refs.length?`<div class="empty-result"><h2>ぴったりの手順が見つかりませんでした。</h2><p>「打刻忘れ」「職員登録」のような短い言葉で試してください。<br>この試作版で画面付きの手順があるのは職員向け21例・保護者向け11例です。</p><a href="#chapters">業務別の目次から探す →</a></div>`:''}`;}
+  const refs=manualChapters.flatMap(c=>c.topics).filter(t=>terms.length&&terms.every(w=>normalize(t.title+t.role).includes(normalize(w))));return `${crumb('検索結果')}<h1>必要な手順を探す</h1>${searchBox()}<p class="search-status" role="status">${q?`「${esc(q)}」：画面付き ${links.length}件・既存資料 ${refs.length}件`:'困っていることや、やりたいことを入力してください。'}</p>${links.length?`<h2>画面を見ながら進める</h2><div class="topic-list">${links.join('')}</div>`:''}${refs.length?`<div class="section-head"><h2>現在の公開資料</h2></div><div class="topic-list">${refs.map(referenceLink).join('')}</div>`:''}${q&&!links.length&&!refs.length?`<div class="empty-result"><h2>ぴったりの手順が見つかりませんでした。</h2><p>「打刻忘れ」「職員登録」のような短い言葉で試してください。<br>「日案」「誕生日」「打刻」など、画面にある言葉でも探せます。</p><a href="#chapters">業務別の目次から探す →</a></div>`:''}`;}
 function renderStep(a,i,print=false){
   const s=a.steps[i], prefix=s.imagePrefix||a.imagePrefix||(currentArticle==='phone'?'phone':'monthly');
   const selected=!print&&s.states?(imageState[i]||s.states[0][0]):'';

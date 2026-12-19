@@ -1,5 +1,14 @@
 # open-hoikuict 日案作成機能 仕様書 v1.0
 
+## 関連する画面付き手順 {#manuals-20261220}
+
+- [12月更新の画面付きマニュアルを開く](manual-guide-preview/updates-20261220/index.html)
+- [日案を書く・振り返りを提出する](manual-guide-preview/plans/daily/index.html)
+- [日案の日付を訂正・移動する](manual-guide-preview/updates-20261220/daily-date.html)
+- [日付変更中の振り返りを保存・提出する](manual-guide-preview/updates-20261220/draft.html)
+- [日案の振り返りの承認を取り消し、再承認する](manual-guide-preview/updates-20261220/reflection-approval.html)
+- [日案の反省の提出締切を設定する](manual-guide-preview/updates-20261220/deadline.html)
+
 2026-12-08最新追記：モックr1を利用者が了承し、実機反映を依頼した。日案の対象日の主担当全員へ締切後から提出まで表示し、管理者は全クラスを確認する。土日祝日も対象。締切は園共通・初期16:30 JSTで、管理者の変更は翌日の日案から適用する。下書き保存では解除せず承認依頼成功で解除し、差戻し・取下げ・修正開始で再表示する。職員ホームの部分更新は表示中60秒ごとと画面復帰時。合意の経緯は [SD-103](spec-decisions.md#sd-103) を参照。2026-12-08 13:02:41 JSTに本番反映・配備後検証を完了。
 
 - 作成日: 2026-08-09
