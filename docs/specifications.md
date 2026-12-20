@@ -40,6 +40,7 @@
 | [延長料金](extended-care-fee-spec.md) | 実装あり | 日別計算、月次、確定・調整・対象外、CSV、ルール |
 | [延長料金・請求転送](extended-care-billing-transfer-spec.md) | 実装あり | プレビュー、転送・再転送・解除、競合処理、監査 |
 | [職員ポータル](staff-personal-portal-spec.md) | 実装あり | ホーム、担当クラス、予定、要確認、タイムライン。追加変更は9月11日記録も参照 |
+| [手書き文書（SD-120）](spec-decisions.md#sd-120-implementation) | 実装あり | 散歩マップと手書きお便りの作成、個人の下書き、管理者への提出、散歩マップの職員向け共有。[操作手順](daily-work.md#handwriting) |
 | [職員権限・請求口座](staff-permissions-and-billing-accounts-spec.md) | 実装あり | 集約権限設定、園児台帳・請求口座の専用権限、口座情報保護、監査 |
 | [9月10日の画面改善](spec-improvements-2026-09-10.md) | 実装あり・履歴 | お迎え予定変更、料金表示・区分別設定、キオスク、日別予定 |
 | [9月11日の機能追加](spec-improvements-2026-09-11.md) | 実装あり・履歴 | 打刻取消、文書確認、端末監視、メール通知、家族検索・きょうだい選択など |
