@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}手書き文書 | open-hoikuict{% endblock %}
+{% block head %}
+  {% for sheet in ['editor', 'photo', 'map', 'review'] %}
+  <link rel="stylesheet" href="{{ static_asset_url('handwriting/' ~ sheet ~ '.css') }}">
+  {% endfor %}
+{% endblock %}
+{% block content %}
+<section id="pages" data-embed="{{ static_asset_url('handwriting/klecks/embed.js') }}"
+         data-user="{{ current_user.staff_id or '' }}">
+  <p role="status">手書き文書を読み込んでいます…</p>
+</section>
+<dialog id="modal"></dialog>
+<dialog id="inspect"></dialog>
+<input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif,.heic,.heif" hidden>
+<dialog id="photo-dialog" class="kg-dialog" aria-labelledby="photo-heading"></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="paper-output"></div>
+{% endblock %}
+{% block body_end %}
+  {% for script in ['map', 'paper', 'photo', 'review', 'desk', 'editor'] %}
+  <script src="{{ static_asset_url('handwriting/' ~ script ~ '.js') }}" defer></script>
+  {% endfor %}
+{% endblock %}

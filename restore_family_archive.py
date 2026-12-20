@@ -237,6 +237,12 @@ def _parent_contact_schema():
 
 
 def _project(rows):
+    expected_handwriting = _handwriting_schema()
+    tables = {key[2] for key in expected_handwriting}
+    handwriting = {row[:3]: _tokens(row[3]) for row in rows if row[2] in tables}
+    if handwriting and handwriting != expected_handwriting:
+        return None
+    rows = [row for row in rows if row[:3] not in expected_handwriting]
     expected_contacts = _parent_contact_schema()
     contact_rows = {row[:3]: _tokens(row[3]) for row in rows if row[:3] in expected_contacts}
     if contact_rows and contact_rows != expected_contacts:
@@ -306,13 +312,22 @@ def _project(rows):
     archive = _archive_project(normalized)
     if archive is None:
         return None
-    return archive[0], ({"parent_contact_fields"} if contact_rows else set()) | ({"weekly11"} if has_weekly else set()) | ({"reflections"} if reflection_rows else set()) | ({"family_care"} if has_care else set()) | ({"archive"} if archive[1] else set()) | ({"spec24"} if has_spec else set()) | ({"spec25"} if has_sharing else set()) | ({"monthly27"} if has_monthly else set()) | ({"annual28"} if has_annual else set()) | ({"fee_bands"} if has_fee else set())
+    return archive[0], ({"parent_contact_fields"} if contact_rows else set()) | ({"weekly11"} if has_weekly else set()) | ({"reflections"} if reflection_rows else set()) | ({"family_care"} if has_care else set()) | ({"archive"} if archive[1] else set()) | ({"spec24"} if has_spec else set()) | ({"spec25"} if has_sharing else set()) | ({"monthly27"} if has_monthly else set()) | ({"annual28"} if has_annual else set()) | ({"fee_bands"} if has_fee else set()) | ({"handwriting"} if handwriting else set())
+
+
+def _handwriting_schema():
+    from models import HandwritingDraft, HandwritingLayer, HandwritingSharedMap, HandwritingSubmission
+    return _indexed_schema((HandwritingDraft, HandwritingLayer, HandwritingSharedMap, HandwritingSubmission))
 
 
 def _reflection_schema():
     from plan_docs.db_models import PlanReflectionDraftRow, PlanReflectionReviewRow, PlanReflectionNotificationRow
+    return _indexed_schema((PlanReflectionDraftRow, PlanReflectionReviewRow, PlanReflectionNotificationRow))
+
+
+def _indexed_schema(models):
     with closing(sqlite3.connect(":memory:")) as connection:
-        for model in (PlanReflectionDraftRow, PlanReflectionReviewRow, PlanReflectionNotificationRow):
+        for model in models:
             table = model.__table__
             connection.execute(str(CreateTable(table).compile(dialect=dialect())))
             for index in table.indexes:
@@ -342,6 +357,8 @@ def upgrade_copy(database, current_rows):
         with connection:
             connection.execute("BEGIN")
             expected = {}
+            if "handwriting" in missing:
+                expected.update(_handwriting_schema())
             if "parent_contact_fields" in missing:
                 expected.update(_parent_contact_schema())
             if "reflections" in missing:

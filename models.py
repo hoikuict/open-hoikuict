@@ -1162,6 +1162,49 @@ class DocumentReviewRequest(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class HandwritingDraft(SQLModel, table=True):
+    __tablename__ = "handwriting_drafts"
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    owner_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    title: str = Field(max_length=60)
+    kind: str
+    mm: Optional[int] = None
+    style: Optional[str] = None
+    width: int
+    height: int
+    version: int = 1
+    updated_at: datetime = Field(default_factory=utc_now)
+    thumbnail: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+
+
+class HandwritingLayer(SQLModel, table=True):
+    __tablename__ = "handwriting_layers"
+    draft_id: uuid.UUID = Field(foreign_key="handwriting_drafts.id", primary_key=True)
+    position: int = Field(primary_key=True)
+    properties: dict = Field(sa_column=Column(JSON, nullable=False))
+    image: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+
+
+class HandwritingSharedMap(SQLModel, table=True):
+    __tablename__ = "handwriting_shared_maps"
+    draft_id: uuid.UUID = Field(foreign_key="handwriting_drafts.id", primary_key=True)
+    title: str
+    owner_name: str
+    version: int
+    style: str
+    shared_at: datetime = Field(default_factory=utc_now)
+    image: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+
+
+class HandwritingSubmission(SQLModel, table=True):
+    __tablename__ = "handwriting_submissions"
+    review_id: int = Field(foreign_key="document_review_requests.id", primary_key=True)
+    draft_id: uuid.UUID = Field(foreign_key="handwriting_drafts.id", index=True)
+    version: int
+    kind: str
+    style: Optional[str] = None
+
+
 class ParentEmailPreference(SQLModel, table=True):
     __tablename__ = "parent_email_preferences"
     parent_account_id: int = Field(primary_key=True, foreign_key="parent_accounts.id")
