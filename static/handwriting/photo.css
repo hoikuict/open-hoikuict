@@ -1,0 +1,64 @@
+/* Keep the movable image and its controls in view on tablets in both orientations. */
+#photo-dialog{width:min(1040px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:0}
+#photo-dialog *{box-sizing:border-box}
+#photo-dialog :is(button,input){font:inherit;cursor:pointer;touch-action:manipulation}
+#photo-dialog :is(button,input,canvas):focus-visible{outline:3px solid #0e9188;outline-offset:2px}
+#photo-dialog :is(h2,p){margin:0}
+#photo-dialog button:disabled{opacity:.5;cursor:default}
+#photo-dialog .kg-dhead{padding-block:10px}
+#photo-dialog .kg-dhead h2{font-size:19px}
+#photo-dialog .kg-dhead button{font-size:18px!important}
+.photo-main{display:grid;grid-template-columns:minmax(0,1fr) 265px}
+#photo-stage{min-width:0;background:#e6ecf1;display:grid;place-items:center;height:clamp(340px,calc(100dvh - 190px),740px);overflow:hidden}
+#photo-loading{color:#51677b;font-size:14px;text-align:center}
+#photo-placement{display:block;background:white;touch-action:none;user-select:none;cursor:move;box-shadow:0 2px 8px #17294321;max-width:100%;height:auto}
+.photo-controls{padding:20px;font-size:14px;min-width:0}
+#photo-name{overflow-wrap:anywhere;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#photo-dialog .photo-repick{color:var(--green);padding:6px 0;font-size:13px!important}
+#photo-tools{border-top:1px solid var(--border);padding-block:16px}
+#photo-tools label{display:flex;justify-content:space-between;font-weight:600}
+#photo-tools output{color:var(--green);font-variant-numeric:tabular-nums}
+#photo-tools input{width:100%;margin:0;accent-color:var(--green);height:42px}
+#photo-tools .photo-buttons{display:flex;gap:7px;margin-bottom:12px}
+#photo-tools .photo-buttons .kg-btn{flex:1;padding:8px 10px}
+#photo-dialog .photo-controls p,#photo-dialog .kg-dfoot>span{font-size:13px;line-height:1.6;color:#51677b}
+#photo-dialog .photo-note{background:#edf6f6;border-radius:10px;padding:12px}
+#photo-dialog .kg-dfoot>span{margin-right:auto}
+@media(max-width:890px){
+  .kg-edit-actions .kg-btn{padding-inline:9px}
+}
+@media(min-width:681px) and (max-width:745px),(max-width:355px){
+  .kg-tools .kg-add-label{display:none}
+}
+@media(max-width:720px){
+  #photo-dialog{max-height:calc(100dvh - 12px);width:calc(100% - 12px)}
+  #photo-dialog .kg-dhead,#photo-dialog .kg-dfoot{padding:6px 12px}
+  #photo-dialog .kg-dhead h2{font-size:16px}
+  .photo-main{grid-template-columns:minmax(0,1fr)}
+  #photo-stage{height:clamp(185px,calc(100dvh - 392px),62dvh)}
+  .photo-controls{padding:5px 14px 10px}
+  #photo-name{display:inline-block;width:calc(100% - 132px);white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}
+  #photo-dialog .photo-repick{min-height:34px;float:right}
+  #photo-tools{clear:both;padding-block:6px}
+  #photo-tools .photo-buttons{margin-bottom:6px}
+  #photo-dialog .photo-note{padding:6px 9px}
+  #photo-dialog .kg-dfoot>span{display:none}
+  #photo-dialog .kg-dfoot{position:sticky;bottom:0}
+}
+@media(max-width:460px){
+  .kg-edit-actions .kg-btn{padding-inline:6px}
+  .kg-edit-actions{gap:4px}
+  .kg-edit-actions .kg-btn svg{display:none}
+}
+@media(max-width:360px){
+  .kg-edit-actions .kg-btn{font-size:12px!important}
+  .kg-edit-actions .kg-checkbox{gap:3px;padding:0}
+}
+@media (max-height:540px) and (orientation:landscape){
+  .photo-main{grid-template-columns:minmax(0,1fr) 232px}
+  #photo-stage{height:max(224px,calc(100dvh - 146px))}
+  .photo-controls{padding:8px}
+  #photo-dialog .photo-note,#photo-tools p{display:none}
+  #photo-tools{padding-block:8px}
+  #photo-tools .photo-buttons .kg-btn{padding-inline:6px}
+}

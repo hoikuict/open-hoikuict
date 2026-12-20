@@ -1,0 +1,81 @@
+body:has(#drawing-review[open]){overflow:hidden}
+#drawing-review{width:min(1090px,calc(100% - 24px));overflow:hidden}
+#drawing-review *{box-sizing:border-box}
+#drawing-review form{display:flex;flex-direction:column;max-height:calc(100dvh - 30px);margin:0}
+#drawing-review :is(h2,h3,p){margin:0;overflow-wrap:anywhere}
+#drawing-review h2{font-size:19px;line-height:1.45}
+#drawing-review h3{font-size:19px;line-height:1.55}
+#drawing-review :is(button,input,textarea){font:inherit}
+#drawing-review :is(button,input[type=file],a){cursor:pointer;touch-action:manipulation}
+#drawing-review :is(button,input,textarea,a):focus-visible,.dr-picker:focus-within{outline:3px solid #38a99d;outline-offset:2px}
+#drawing-review form[aria-busy] :is(button,.dr-picker){cursor:wait;opacity:.55}
+#drawing-review .kg-dfoot{background:#f9fbfd}
+#drawing-review .kg-dfoot .dr-return{color:#ad3239;border-color:#e4a8a5}
+#drawing-review .kg-dfoot .dr-return:hover{background:#fff2f1}
+#drawing-review .kg-dfoot [data-review=cancel]:not(:last-child){margin-right:auto}
+#drawing-review .dr-body{overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:16px 22px 21px}
+#drawing-review .dr-info{padding:8px 12px;background:#fff9e8;border:1px solid #eedeb3;border-radius:10px;font-size:13px;color:#775423;margin-bottom:16px}
+#drawing-review .dr-layout{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(330px,1fr);gap:24px;align-items:start}
+#drawing-review .dr-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#drawing-review :is(small,.dr-muted){font-size:13px;color:var(--muted);font-weight:400;overflow-wrap:anywhere}
+#drawing-review .dr-proof{position:sticky;top:0;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#drawing-review .dr-proof .dr-line{margin-top:-6px}
+#drawing-review .dr-proof .dr-muted{font-size:12px}
+#drawing-review [data-review=zoom],#drawing-review [data-review=remove]{border:0;background:none;font-size:14px;color:var(--green);font-weight:600;min-height:40px;padding:4px 8px;border-radius:8px}
+#drawing-review [data-review=remove]{color:#ac3b31}
+#drawing-review :is([data-review=zoom],[data-review=remove]):hover{background:#f0f5fa}
+#drawing-review .dr-image{background:#eaf0f5;padding:12px;border-radius:12px;overflow:auto;overscroll-behavior:contain;max-height:max(170px,calc(100dvh - 360px))}
+#drawing-review .dr-image img{display:block;margin:auto;width:auto;max-width:100%;max-height:max(146px,calc(100dvh - 384px));object-fit:contain;background:white;box-shadow:0 2px 7px #1c36511c}
+#drawing-review .dr-image.dr-large img{max-width:none;max-height:none;min-width:100%}
+#drawing-review :is(.dr-download,.dr-file){display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:14px;padding:6px 0;min-height:40px}
+#drawing-review .dr-download{color:var(--green);text-decoration:none}
+#drawing-review .dr-download span{text-decoration:underline;text-underline-offset:3px}
+#drawing-review :is(.dr-download,.dr-file) span{overflow-wrap:anywhere;min-width:0;margin-right:auto}
+#drawing-review :is(.dr-download,.dr-file) small{white-space:nowrap}
+#drawing-review #dr-extra>*{border-bottom:1px solid var(--border)}
+#drawing-review #dr-extra:not(:empty){margin:5px 0 12px}
+#drawing-review .dr-fields{display:grid;align-content:start;gap:14px;grid-template-columns:minmax(0,1fr)}
+#drawing-review .dr-context{font-size:14px;color:#425a70}
+#drawing-review .dr-field{display:grid;align-items:center;gap:5px;grid-template-columns:minmax(0,1fr) auto}
+#drawing-review label{font-weight:650}
+#drawing-review .dr-required{color:#a73330;font-size:12px;margin-left:7px}
+#drawing-review :is(input:not([type=file]),textarea){
+  display:block;grid-column:1/-1;width:100%;font-size:16px;color:var(--ink);border:1px solid #bfcddc;
+  border-radius:9px;background:white;line-height:1.5;padding:10px 12px;resize:vertical;
+}
+#drawing-review [aria-invalid=true]{border-color:#ca4431!important}
+#drawing-review .dr-base{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#166256;background:#ebf8f4;margin:7px 0 9px;padding:8px 10px;font-size:14px;border-radius:8px}
+#drawing-review .dr-base small{color:inherit}
+#drawing-review .dr-picker{position:relative;overflow:hidden;min-height:44px}
+#drawing-review .dr-picker input{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#drawing-review #dr-limits{margin-top:7px}
+#drawing-review .dr-help{flex:1 1 315px;max-width:44em;font-size:13px;color:#3f586e}
+#drawing-review .dr-state{color:#087457;background:#dff6ec;border-radius:7px;padding:3px 9px;font-size:13px;font-weight:650}
+#drawing-review .dr-state.returned{color:#9f3a2f;background:#fff0e8}
+#drawing-review .dr-result{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding-top:16px;border-top:1px solid var(--border)}
+#drawing-review .dr-message{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;color:#314960}
+#drawing-review .dr-error{padding:9px 22px;font-size:14px;background:#fff1ed;color:#a1351e;overflow-wrap:anywhere;max-height:20dvh;overflow:auto}
+@media(max-width:860px){
+  #drawing-review .dr-body{padding:13px 15px 18px}
+  #drawing-review .dr-layout{gap:15px}
+  #drawing-review .kg-dfoot{padding:10px 14px;gap:7px}
+  #drawing-review .kg-dfoot .kg-btn{padding-inline:10px}
+}
+@media(max-width:700px){
+  #drawing-review .dr-layout{grid-template-columns:minmax(0,1fr);gap:17px}
+  #drawing-review .dr-proof{position:static;border-bottom:1px solid var(--border);padding-bottom:12px;gap:4px}
+  #drawing-review .dr-image{max-height:255px}
+  #drawing-review .dr-image img{max-height:231px}
+  #drawing-review .dr-body{padding:11px 12px 16px}
+  #drawing-review .dr-info{font-size:12px;margin-bottom:10px}
+  #drawing-review .dr-field,#drawing-review .dr-line{font-size:14px}
+  #drawing-review small,#drawing-review .dr-help{font-size:12px}
+  #drawing-review .dr-help{flex-basis:100%}
+  #drawing-review .kg-dfoot .kg-btn{flex:auto;font-size:13px!important;padding-inline:7px}
+  #drawing-review .kg-dfoot{padding:9px 10px;gap:5px}
+  #drawing-review .dr-error{padding:8px 12px}
+}
+@media(max-height:550px){
+  #drawing-review .dr-proof{position:static}
+  #drawing-review .kg-dhead,#drawing-review .kg-dfoot{padding-block:4px}
+}

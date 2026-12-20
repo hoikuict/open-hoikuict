@@ -1,0 +1,1240 @@
+--- a/src/languages/generate.js
++++ b/src/languages/generate.js
+@@ -240,7 +240,7 @@
+  */
+ export function cmdBuild(showMissing) {
+     const translations = [];
+-    const codes = getCodes();
++    const codes = ['ja'];
+     codes.forEach((code) => {
+         translations.push({
+             code,
+--- a/src/app/script/language/language.ts
++++ b/src/app/script/language/language.ts
+@@ -128,7 +128,7 @@
+     return result;
+ }
+
+-const activeLanguageCode = getLanguage(true);
++const activeLanguageCode = 'ja';
+ export const LANGUAGE_STRINGS = new LanguageStrings();
+
+ export const LANG = (code: TTranslationCode, replace?: { [key: string]: string }): string => {
+--- a/src/languages/ja.json5
++++ b/src/languages/ja.json5
+@@ -68,7 +68,7 @@
+   },
+   'tool-select': {
+     original: 'Select Tool',
+-    value: ''
++    value: '範囲選択'
+   },
+   'tool-zoom': {
+     original: 'Zoom',
+@@ -77,11 +77,11 @@
+   'tool-more-tools': {
+     hint: 'when hovering the caret on the tool button',
+     original: 'More Tools',
+-    value: ''
++    value: 'その他の道具'
+   },
+   'tool-more-tools-click-again': {
+     original: 'Click again for more tools',
+-    value: ''
++    value: 'もう一度押すと道具の一覧を表示'
+   },
+   undo: {
+     original: 'Undo',
+@@ -167,17 +167,17 @@
+   'brush-pixel-pattern-add': {
+     hint: 'Button tooltip. Creates a new pattern for the pixel brush.',
+     original: 'New Pattern',
+-    value: ''
++    value: 'パターンを追加'
+   },
+   'brush-pixel-pattern-delete': {
+     hint: 'Button. Deletes a pattern the user created for the pixel brush.',
+     original: 'Delete',
+-    value: ''
++    value: '削除'
+   },
+   'brush-pixel-pattern-edit-default-error': {
+     hint: 'Error message. Only patterns the user created can be edited, not the built-in ones.',
+     original: "Can't edit default patterns",
+-    value: ''
++    value: '標準パターンは編集できません。'
+   },
+   'brush-chemy-fill': {
+     hint: 'Like in MS Paint. A shape can have be outlined, and filled.',
+@@ -296,15 +296,15 @@
+   'layers-clear': {
+     hint: 'to make a layer empty',
+     original: 'Clear layer',
+-    value: ''
++    value: 'レイヤーを消去'
+   },
+   'layers-merge-advanced': {
+     original: 'Advanced merge',
+-    value: ''
++    value: '詳細を指定して結合'
+   },
+   'layers-merge-all': {
+     original: 'Merge all',
+-    value: ''
++    value: 'すべて結合'
+   },
+   'layers-rename': {
+     hint: 'action',
+@@ -326,7 +326,7 @@
+   'layers-clipping': {
+     hint: 'tooltip for toggling whether the active layer is clipped to the layer below',
+     original: 'Clipping Mask',
+-    value: ''
++    value: 'クリッピングマスク'
+   },
+   'layers-blend-normal': {
+     original: 'normal',
+@@ -656,7 +656,7 @@
+   },
+   'cleared-selected-area': {
+     original: 'Cleared selected area',
+-    value: ''
++    value: '選択範囲を消去しました。'
+   },
+   filled: {
+     hint: 'layer got filled with a color',
+@@ -665,7 +665,7 @@
+   },
+   'filled-selected-area': {
+     original: 'Filled selection',
+-    value: ''
++    value: '選択範囲を塗りつぶしました。'
+   },
+   'new-title': {
+     original: 'New Image',
+@@ -765,7 +765,7 @@
+   },
+   'upload-failed': {
+     original: 'Upload failed.',
+-    value: 'アップロードに失敗しました。'
++    value: '原稿を保存できませんでした。'
+   },
+   'upload-delete': {
+     original: 'To delete your image from Imgur visit:',
+@@ -782,7 +782,7 @@
+   },
+   'cropcopy-mask': {
+     original: 'Mask unselected',
+-    value: ''
++    value: '選択範囲外を隠す'
+   },
+   'cropcopy-click-hold': {
+     original: 'Right-click or press hold to copy.',
+@@ -968,7 +968,7 @@
+   'filter-transform-empty-selection': {
+     hint: 'nothing on the layer, in selected area (via select tool), just transparency',
+     original: 'Layer is empty in selected area.',
+-    value: ''
++    value: '選択した範囲に描画がありません。'
+   },
+   'filter-transform-title': {
+     hint: 'same as the button, but can be longer',
+@@ -1311,12 +1311,12 @@
+   'hand-flip': {
+     hint: 'mirrors the view horizontally. The image itself does not change.',
+     original: 'Flip View',
+-    value: ''
++    value: '表示を左右反転'
+   },
+   'hand-inertia-scrolling': {
+     hint: 'Canvas will continue to move even after releasing pointer.',
+     original: 'Inertia Scrolling',
+-    value: ''
++    value: '慣性スクロール'
+   },
+   'bucket-tolerance': {
+     hint: 'a common feature for paint bucket',
+@@ -1416,11 +1416,11 @@
+   },
+   'shape-auto-pan': {
+     original: 'Auto-pan',
+-    value: ''
++    value: '自動スクロール'
+   },
+   'shape-auto-pan-title': {
+     original: 'Automatically moves as you draw',
+-    value: ''
++    value: '描画中に自動で画面を移動します。'
+   },
+   'text-instruction': {
+     original: 'Click canvas to place text',
+@@ -1432,11 +1432,11 @@
+   },
+   'text-text': {
+     original: 'Text',
+-    value: ''
++    value: '文字'
+   },
+   'text-font': {
+     original: 'Font',
+-    value: ''
++    value: 'フォント'
+   },
+   'text-placeholder': {
+     hint: 'placeholder in text input.',
+@@ -1453,11 +1453,11 @@
+   },
+   'text-line-height': {
+     original: 'Line Height',
+-    value: ''
++    value: '行の高さ'
+   },
+   'text-letter-spacing': {
+     original: 'Letter Spacing',
+-    value: ''
++    value: '文字間隔'
+   },
+   'text-left': {
+     hint: 'left, center, right text formatting like in Word',
+@@ -1482,88 +1482,88 @@
+   },
+   'text-failed-import': {
+     original: 'Failed to import the following files:',
+-    value: ''
++    value: '読み込めなかったファイル'
+   },
+   'text-supported-formats': {
+     original: 'Supported formats:',
+-    value: ''
++    value: '対応形式'
+   },
+   'select-select': {
+     original: 'Select',
+-    value: ''
++    value: '選択'
+   },
+   'select-transform': {
+     original: 'Transform',
+-    value: ''
++    value: '変形'
+   },
+   'select-lasso': {
+     original: 'Lasso',
+-    value: ''
++    value: 'なげなわ'
+   },
+   'select-polygon': {
+     original: 'Polygon',
+-    value: ''
++    value: '多角形'
+   },
+   'select-boolean-replace': {
+     original: 'Replace',
+-    value: ''
++    value: '置換'
+   },
+   'select-boolean-add': {
+     original: 'Add',
+-    value: ''
++    value: '追加'
+   },
+   'select-boolean-subtract': {
+     original: 'Subtract',
+-    value: ''
++    value: '除外'
+   },
+   'select-all': {
+     original: 'All',
+-    value: ''
++    value: 'すべて'
+   },
+   'select-invert': {
+     original: 'Invert',
+-    value: ''
++    value: '反転'
+   },
+   'select-reset': {
+     original: 'Reset',
+-    value: ''
++    value: 'リセット'
+   },
+   'select-deselect': {
+     hint: 'More descriptive than "reset". Used as tooltip on the selection indicator.',
+     original: 'Deselect',
+-    value: ''
++    value: '選択解除'
+   },
+   'select-fill': {
+     original: 'Fill',
+-    value: ''
++    value: '塗りつぶす'
+   },
+   'select-erase': {
+     original: 'Erase',
+-    value: ''
++    value: '消去'
+   },
+   'select-transform-warp': {
+     original: 'Warp',
+-    value: ''
++    value: 'ゆがみ'
+   },
+   'select-transform-clone': {
+     original: 'Clone',
+-    value: ''
++    value: '複製'
+   },
+   'select-transform-clone-applied': {
+     original: 'Cloned',
+-    value: ''
++    value: '複製しました。'
+   },
+   'select-transform-move-to-layer': {
+     original: 'Move to layer:',
+-    value: ''
++    value: '移動先'
+   },
+   'select-transform-applied': {
+     original: 'Transformation applied',
+-    value: ''
++    value: '変形しました。'
+   },
+   'select-transform-empty': {
+     original: 'Selected area on active layer is empty.',
+-    value: ''
++    value: '現在のレイヤーの選択範囲に描画がありません。'
+   },
+   'save-reminder-title': {
+     hint: 'Save Reminder is a popup that shows up after 20 minutes of not saving. Allows user to save on the spot.',
+@@ -1590,27 +1590,27 @@
+   },
+   submit: {
+     original: 'Submit',
+-    value: '送信'
++    value: '保存'
+   },
+   'submit-title': {
+     hint: 'tooltip when hovering "Submit" button',
+     original: 'Submit Drawing',
+-    value: '画像を送信します。'
++    value: '原稿を保存'
+   },
+   'submit-prompt': {
+     hint: 'Dialog asking for confirmation',
+     original: 'Submit drawing?',
+-    value: '画像を送信しても宜しいですか?'
++    value: '自分の下書きに保存しますか？'
+   },
+   'submit-submitting': {
+     hint: 'in the process of uploading',
+     original: 'Submitting',
+-    value: '処理しています。'
++    value: '保存しています。'
+   },
+   'embed-init-loading': {
+     hint: 'when opening the app',
+     original: 'Loading app',
+-    value: 'Loading app'
++    value: '手書き画面を準備しています…'
+   },
+   'embed-init-waiting': {
+     hint: 'The app is loaded, but it’s still waiting for image',
+@@ -1641,7 +1641,7 @@
+   },
+   'settings-pixelated-zoom': {
+     original: 'Always pixelated zoom',
+-    value: ''
++    value: '拡大時にピクセルをくっきり表示'
+   },
+   'settings-save-reminder-label': {
+     original: 'Save Reminder',
+@@ -1725,7 +1725,7 @@
+   scatter: {
+     hint: 'for brush scatter',
+     original: 'Scatter',
+-    value: ''
++    value: '散布'
+   },
+   red: {
+     original: 'Red',
+@@ -1811,11 +1811,11 @@
+   },
+   loading: {
+     original: 'Loading',
+-    value: ''
++    value: '読み込み中'
+   },
+   more: {
+     original: 'More',
+-    value: ''
++    value: 'その他'
+   },
+   'x-minutes': {
+     original: '{x}min',
+@@ -1823,22 +1823,22 @@
+   },
+   wip: {
+     original: 'Work in progress',
+-    value: ''
++    value: '開発中'
+   },
+   'browser-zoom-help': {
+     original: 'Double-tap or pinch-out to reset browser zoom.',
+-    value: ''
++    value: '２回タップするか、２本指で広げて表示を戻してください。'
+   },
+   dismiss: {
+     original: 'Dismiss',
+-    value: ''
++    value: '閉じる'
+   },
+   error: {
+     original: 'Error',
+-    value: ''
++    value: 'エラー'
+   },
+   retry: {
+     original: 'Retry',
+-    value: ''
++    value: '再試行'
+   }
+ }
+--- a/src/app/style/embed.scss
++++ b/src/app/style/embed.scss
+@@ -2,7 +2,8 @@
+ @use 'style';
+
+ :root {
+-    --kl-color-hover: #0946e9;
++    --kl-color: #087f78;
++    --kl-color-hover: #066c66;
+ }
+
+ body {
+--- a/src/app/script/embed/bootstrap/get-embed-url.ts
++++ b/src/app/script/embed/bootstrap/get-embed-url.ts
+@@ -1,4 +1,5 @@
+-let embedUrl: string;
++const script = document.currentScript as HTMLScriptElement | null;
++let embedUrl = script?.src ? new URL('.', script.src).href : '';
+
+ function getBaseUrl(url: string): string {
+     return ('' + url).replace(/^((?:https?|file|ftp):\/\/.+)\/[^/]+$/, '$1') + '/';
+--- a/src/app/script/embed/bootstrap/embed-wrapper.ts
++++ b/src/app/script/embed/bootstrap/embed-wrapper.ts
+@@ -152,11 +152,57 @@
+         });
+     }
+
+-    getPNG = async (): Promise<Blob> => {
+-        if (!this.embed) {
+-            throw new Error('Embed not initialized');
+-        }
+-        return await this.embed.getPNG();
++    addImageLayer(image: HTMLCanvasElement, name: string): boolean {
++        return this.embed?.addImageLayer(image, name) ?? false;
++    }
++
++    setPaletteHidden(hidden: boolean): void {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        this.embed.setPaletteHidden(hidden);
++    }
++
++    setPaletteSide(side: 'left' | 'right'): void {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        return this.embed.setPaletteSide(side);
++    }
++
++    fitView(): void {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        return this.embed.fitView();
++    }
++
++    getRevision(): number {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        return this.embed.getRevision();
++    }
++
++    getProject(): TKlProject {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        return this.embed.getProject();
++    }
++
++    setLayerVisibility(index: number, visible: boolean): void {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        return this.embed.setLayerVisibility(index, visible);
++    }
++
++    getPNG = async (skipLayerIndex?: number, forcedVisibleIndex?: number): Promise<Blob> => {
++        if (!this.embed) {
++            throw new Error('Embed not initialized');
++        }
++        return await this.embed.getPNG(skipLayerIndex, forcedVisibleIndex);
+     };
+
+     getPSD = async (): Promise<Blob> => {
+--- a/src/app/script/main-embed.ts
++++ b/src/app/script/main-embed.ts
+@@ -13,6 +13,12 @@
+
+ export type TEmbedParams = {
+     project?: TKlEmbedProject;
++    paletteSide?: 'left' | 'right';
++    onPaletteSideChange?: (side: 'left' | 'right') => void;
++    onPaletteVisibility?: (hidden: boolean, hasEdgeControl: boolean) => void;
++    onReady?: () => void;
++    onHelp?: () => void;
++    protectedBottomLayers?: number;
+     onSubmit: (onSuccess: () => void, onError: () => void) => void;
+     embedUrl?: string;
+     logoImg?: string;
+@@ -63,10 +69,15 @@
+             const project = processEmbedProject(embedProject);
+             this.klApp = new KlApp({
+                 project,
++                protectedBottomLayers: this.p.protectedBottomLayers,
+                 bottomBar: this.p.bottomBar,
+                 aboutEl: this.p.aboutEl,
+                 embed: {
+                     url: this.p.embedUrl,
++                    paletteSide: this.p.paletteSide,
++                    onPaletteSideChange: this.p.onPaletteSideChange,
++                    onPaletteVisibility: this.p.onPaletteVisibility,
++                    onHelp: this.p.onHelp,
+                     enableImageDropperImport: !!this.p.enableImageDropperImport,
+                     onSubmit: this.p.onSubmit,
+                 },
+@@ -77,6 +88,10 @@
+             this.loadingScreenTextEl = null;
+
+             document.body.append(this.klApp.getElement());
++            this.klApp.fitView();
++            if (this.p.onReady) {
++                setTimeout(this.p.onReady);
++            }
+         } catch (e) {
+             this.initError('' + e);
+             console.error(e);
+@@ -112,11 +127,57 @@
+         }
+     }
+
+-    async getPNG(): Promise<Blob> {
+-        if (!this.klApp) {
+-            throw new Error('App not initialized');
+-        }
+-        return await this.klApp.getPNG();
++    addImageLayer(image: HTMLCanvasElement, name: string): boolean {
++        return this.klApp?.addImageLayer(image, name) ?? false;
++    }
++
++    setPaletteHidden(hidden: boolean): void {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        this.klApp.setPaletteHidden(hidden);
++    }
++
++    setPaletteSide(side: 'left' | 'right'): void {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        return this.klApp.setPaletteSide(side);
++    }
++
++    fitView(): void {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        return this.klApp.fitView();
++    }
++
++    getRevision(): number {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        return this.klApp.getRevision();
++    }
++
++    getProject(): TKlProject {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        return this.klApp.getProject();
++    }
++
++    setLayerVisibility(index: number, visible: boolean): void {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        return this.klApp.setLayerVisibility(index, visible);
++    }
++
++    async getPNG(skipLayerIndex?: number, forcedVisibleIndex?: number): Promise<Blob> {
++        if (!this.klApp) {
++            throw new Error('App not initialized');
++        }
++        return await this.klApp.getPNG(skipLayerIndex, forcedVisibleIndex);
+     }
+
+     async getPSD(): Promise<Blob> {
+--- a/src/app/script/app/kl-app.ts
++++ b/src/app/script/app/kl-app.ts
+@@ -2,6 +2,7 @@
+ import { KL } from '../klecks/kl';
+ import { TBrushId } from '../klecks/brushes-ui/brushes-ui';
+ import { BB } from '../bb/bb';
++import { drawProject } from '../klecks/canvas/draw-project';
+ import { showIframeModal } from '../klecks/ui/modals/show-iframe-modal';
+ import { EmbedToolspaceTopRow } from '../embed/embed-toolspace-top-row';
+ import {
+@@ -126,6 +127,10 @@
+ }
+
+ type TKlAppOptionsEmbed = {
++    paletteSide?: TUiLayout;
++    onPaletteSideChange?: (side: TUiLayout) => void;
++    onPaletteVisibility?: (hidden: boolean, hasEdgeControl: boolean) => void;
++    onHelp?: () => void;
+     url: string;
+     enableImageDropperImport?: boolean; // default false
+     onSubmit: (onSuccess: () => void, onError: () => void) => void;
+@@ -133,6 +138,7 @@
+
+ export type TKlAppParams = {
+     project?: TKlProject;
++    protectedBottomLayers?: number;
+     logoImg?: string; // app logo
+     bottomBar?: HTMLElement; // row at bottom of toolspace
+     helpPath?: string; // default help.html
+@@ -157,6 +163,8 @@
+     | 'zoom';
+
+ export class KlApp {
++    readonly addImageLayer: (image: HTMLCanvasElement, name: string) => boolean;
++
+     private readonly rootEl: HTMLElement;
+     private uiWidth: number;
+     private uiHeight: number;
+@@ -175,6 +183,7 @@
+     private readonly easelProjectUpdater: EaselProjectUpdater<TKlAppToolId>;
+     private readonly easelBrush: EaselBrush;
+     private readonly collapseThreshold: number = 820;
++    private readonly compactToolsThreshold: number = 575;
+     private readonly mobileUi: MobileUi;
+     private readonly mobileToolUi: MobileToolUi;
+     private readonly mobileColorUi: MobileColorUi;
+@@ -198,47 +207,18 @@
+     }
+
+     private updateCollapse(): void {
++        const narrow = this.uiWidth < this.collapseThreshold;
++        const open = (!this.embed && !narrow) || this.mobileUi.getToolspaceIsOpen();
++        // A tablet uses the host's restore tab. Phones retain the compact tool strip.
++        const showMobile = narrow && (open || !this.embed || this.uiWidth < this.compactToolsThreshold);
+         this.mobileUi.setOrientation(this.uiLayout);
+-        if (this.uiWidth < this.collapseThreshold) {
+-            this.mobileUi.setIsVisible(true);
+-            if (this.mobileUi.getToolspaceIsOpen()) {
+-                if (this.uiLayout === 'left') {
+-                    css(this.easel.getElement(), {
+-                        left: 271,
+-                    });
+-                } else {
+-                    css(this.easel.getElement(), {
+-                        left: 0,
+-                    });
+-                }
+-                this.toolspace.style.display = 'block';
+-                this.easel.setSize(Math.max(0, this.uiWidth - this.toolWidth), this.uiHeight);
+-                this.statusOverlay.setWide(false);
+-            } else {
+-                if (this.uiLayout === 'left') {
+-                    css(this.easel.getElement(), {
+-                        left: 0,
+-                    });
+-                } else {
+-                    css(this.easel.getElement(), {
+-                        left: 0,
+-                    });
+-                }
+-                this.toolspace.style.display = 'none';
+-                this.easel.setSize(Math.max(0, this.uiWidth), this.uiHeight);
+-                this.statusOverlay.setWide(true);
+-            }
+-        } else {
+-            this.mobileUi.setIsVisible(false);
+-            if (this.uiLayout === 'left') {
+-                css(this.easel.getElement(), {
+-                    left: 271,
+-                });
+-            }
+-            this.toolspace.style.display = 'block';
+-            this.easel.setSize(Math.max(0, this.uiWidth - this.toolWidth), this.uiHeight);
+-            this.statusOverlay.setWide(false);
+-        }
++        this.mobileUi.setIsVisible(showMobile);
++        const panelWidth = open ? this.toolWidth : 0;
++        css(this.easel.getElement(), { left: this.uiLayout === 'left' ? panelWidth : 0 });
++        this.toolspace.style.display = open ? 'block' : 'none';
++        this.easel.setSize(Math.max(0, this.uiWidth - panelWidth), this.uiHeight);
++        this.statusOverlay.setWide(!open);
++        this.embed?.onPaletteVisibility?.(!open, showMobile);
+     }
+
+     private updateUi(): void {
+@@ -281,7 +261,7 @@
+         );
+         this.uiLayout = (
+             this.embed
+-                ? 'left'
++                ? (this.embed.paletteSide === 'left' ? 'left' : 'right')
+                 : LocalStorage.getItem('uiState')
+                   ? LocalStorage.getItem('uiState')
+                   : 'right'
+@@ -542,6 +522,7 @@
+         this.statusOverlay = new KL.StatusOverlay();
+
+         const klAppSelect = new KlAppSelect({
++            protectedBottomLayers: p.protectedBottomLayers,
+             klCanvas: this.klCanvas,
+             onChangeMode: () => this.mobileToolUi.update(),
+             getCurrentLayerIndex: () => currentLayerIndex,
+@@ -1178,6 +1159,7 @@
+         });
+
+         this.mobileUi = new MobileUi({
++            initiallyOpen: this.embed ? this.uiWidth >= this.compactToolsThreshold : undefined,
+             orientation: this.uiLayout,
+             isVisible: this.uiWidth < this.collapseThreshold,
+             onShowToolspace: (b) => {
+@@ -1212,7 +1194,11 @@
+         if (this.embed) {
+             this.toolspaceTopRow = new EmbedToolspaceTopRow({
+                 onHelp: () => {
+-                    showIframeModal(this.embed!.url + this.helpPath, !!this.embed);
++                    if (this.embed!.onHelp) {
++                        this.embed!.onHelp();
++                    } else {
++                        showIframeModal(this.embed!.url + this.helpPath, true);
++                    }
+                 },
+                 onSubmit: () => {
+                     applyUncommitted();
+@@ -1277,10 +1263,7 @@
+                         },
+                     });
+                 },
+-                onLeftRight: () => {
+-                    this.uiLayout = this.uiLayout === 'left' ? 'right' : 'left';
+-                    this.updateUi();
+-                },
++                onLeftRight: () => this.swapUiLeftRight(),
+             });
+         } else {
+             this.toolspaceTopRow = new KL.ToolspaceTopRow({
+@@ -1428,6 +1411,43 @@
+         const setCurrentLayer = (index: number) => {
+             currentLayerIndex = index;
+             currentBrushUi.setLayer(this.klCanvas.getLayer(currentLayerIndex));
++        };
++
++        // The parent has already sized and placed the image. Do not flatten it onto
++        // another layer when the project is full, or commit pending transformations.
++        this.addImageLayer = (image, name) => {
++            if (
++                this.klCanvas.isLayerLimitReached() ||
++                this.klHistory.isPaused() ||
++                tempHistory.getIsActive() ||
++                this.isDrawing() ||
++                KL.DIALOG_COUNTER.get() > 0 ||
++                !image ||
++                image.width !== this.klCanvas.getWidth() ||
++                image.height !== this.klCanvas.getHeight()
++            ) {
++                return false;
++            }
++            // Accept canvases from the parent frame and refuse unreadable sources
++            // before KlCanvas captures the new layer in its undo history.
++            try {
++                const source = image.getContext('2d');
++                if (!source || source.canvas !== image) return false;
++                source.getImageData(0, 0, 1, 1);
++            } catch {
++                return false;
++            }
++            const index = this.klCanvas.addLayer(undefined, {
++                name: typeof name === 'string' && name.trim() ? name.trim() : '画像',
++                mixModeStr: 'source-over',
++                isVisible: true,
++                opacity: 1,
++                image,
++            });
++            if (index === false) return false;
++            setCurrentLayer(index);
++            this.layersUi.update(index);
++            return true;
+         };
+
+         const brushDiv = BB.el();
+@@ -1631,6 +1651,7 @@
+
+         this.floatingLayerPreview = new FloatingLayerPreview();
+         this.layersUi = new KL.LayersUi({
++            protectedBottomLayers: p.protectedBottomLayers,
+             klCanvas: this.klCanvas,
+             onSelect: (layerIndex, pushHistory) => {
+                 setCurrentLayer(layerIndex);
+@@ -1947,13 +1968,7 @@
+         }
+
+         const settingsUi = new KL.SettingsUi({
+-            onLeftRight: () => {
+-                this.uiLayout = this.uiLayout === 'left' ? 'right' : 'left';
+-                this.updateUi();
+-                if (!this.embed) {
+-                    LocalStorage.setItem('uiState', this.uiLayout);
+-                }
+-            },
++            onLeftRight: () => this.swapUiLeftRight(),
+             saveReminder: this.saveReminder,
+             customAbout: p.aboutEl,
+         });
+@@ -2249,10 +2264,13 @@
+             );
+         }
+
+-        this.unloadWarningTrigger = new UnloadWarningTrigger({
+-            klHistory: this.klHistory,
+-            getLastSavedHistoryIndex: () => this.lastSavedHistoryIndex,
+-        });
++        // In the preview, the parent tracks unsaved changes including title edits.
++        if (!this.embed) {
++            this.unloadWarningTrigger = new UnloadWarningTrigger({
++                klHistory: this.klHistory,
++                getLastSavedHistoryIndex: () => this.lastSavedHistoryIndex,
++            });
++        }
+
+         {
+             window.addEventListener('resize', () => {
+@@ -2327,6 +2345,11 @@
+             });
+         }
+         this.saveReminder?.init();
++        if (p.protectedBottomLayers === 1) {
++            // The route map starts with a vivid red 8 px line. Pen size is a radius.
++            brushSettingService.setColor(new BB.RGB(215, 23, 45));
++            brushSettingService.setSize(4);
++        }
+     }
+
+     // -------- interface --------
+@@ -2345,10 +2368,16 @@
+             return;
+         }
+
++        const enteringPhone = this.embed && this.uiWidth >= this.compactToolsThreshold &&
++            w < this.compactToolsThreshold && this.mobileUi.getToolspaceIsOpen();
+         this.uiWidth = Math.max(0, w);
+         this.uiHeight = Math.max(0, h);
+
+-        this.updateCollapse();
++        if (enteringPhone) {
++            this.setPaletteHidden(true);
++        } else {
++            this.updateCollapse();
++        }
+
+         const toolspaceLayout = getToolspaceLayout(this.uiHeight);
+         this.layerPreview.setIsVisible(toolspaceLayout.isLayerPreviewVisible);
+@@ -2361,8 +2390,30 @@
+         this.statusOverlay.out(msg);
+     }
+
+-    async getPNG(): Promise<Blob> {
+-        return await canvasToBlob(this.klCanvas.getCanvas(), 'image/png');
++    fitView(): void {
++        this.easel.fitTransform(true);
++    }
++
++    getRevision(): number {
++        return this.klHistory.getChangeCount();
++    }
++
++    setLayerVisibility(index: number, visible: boolean): void {
++        if (this.klCanvas.getLayer(index).isVisible !== visible) {
++            this.klCanvas.setLayerIsVisible(index, visible);
++            this.layersUi.update();
++        }
++    }
++
++    async getPNG(skipLayerIndex?: number, forcedVisibleIndex?: number): Promise<Blob> {
++        const project = this.getProject();
++        if (skipLayerIndex !== undefined && project.layers[skipLayerIndex]) {
++            project.layers[skipLayerIndex].isVisible = false;
++        }
++        if (forcedVisibleIndex !== undefined && project.layers[forcedVisibleIndex]) {
++            project.layers[forcedVisibleIndex].isVisible = true;
++        }
++        return await canvasToBlob(drawProject(project), 'image/png');
+     }
+
+     getPSD = async (): Promise<Blob> => {
+@@ -2373,12 +2424,24 @@
+         return this.klCanvas.getProject();
+     }
+
+-    swapUiLeftRight(): void {
+-        this.uiLayout = this.uiLayout === 'left' ? 'right' : 'left';
++    setPaletteHidden(hidden: boolean): void {
++        this.mobileUi.setToolspaceIsOpen(!hidden);
++    }
++
++    setPaletteSide(side: TUiLayout): void {
++        if ((side !== 'left' && side !== 'right') || side === this.uiLayout) {
++            return;
++        }
++        this.uiLayout = side;
+         if (!this.embed) {
+             LocalStorage.setItem('uiState', this.uiLayout);
+         }
+         this.updateUi();
++        this.embed?.onPaletteSideChange?.(side);
++    }
++
++    swapUiLeftRight(): void {
++        this.setPaletteSide(this.uiLayout === 'left' ? 'right' : 'left');
+     }
+
+     setLogo(logoImg: string, isPixelated?: boolean, keepOriginalColors?: boolean): void {
+--- a/src/app/script/klecks/canvas/kl-canvas.ts
++++ b/src/app/script/klecks/canvas/kl-canvas.ts
+@@ -501,7 +501,7 @@
+         );
+     }
+
+-    removeLayer(index: number): false | number {
++    removeLayer(index: number, minActive = 0): false | number {
+         const toDeleteLayer = this.layers[index];
+         if (!toDeleteLayer) {
+             return false;
+@@ -509,7 +509,7 @@
+         BB.freeCanvas(toDeleteLayer.canvas);
+         this.layers.splice(index, 1);
+         this.updateIndices();
+-        const activeLayerIndex = Math.max(0, index - 1);
++        const activeLayerIndex = Math.max(minActive, index - 1);
+         const activeLayerId = this.layers[activeLayerIndex].id;
+
+         if (!this.klHistory.isPaused()) {
+--- a/src/app/script/klecks/ui/tool-tabs/layers-ui/layers-ui.ts
++++ b/src/app/script/klecks/ui/tool-tabs/layers-ui/layers-ui.ts
+@@ -37,6 +37,7 @@
+ };
+
+ export type TLayersUiParams = {
++    protectedBottomLayers?: number;
+     klCanvas: KlCanvas;
+     onSelect: (layerIndex: number, pushHistory: boolean) => void;
+     parentEl: HTMLElement;
+@@ -50,6 +51,7 @@
+ export class LayersUi {
+     // from params
+     private klCanvas: KlCanvas;
++    private readonly protectedCount: number;
+     private readonly onSelect: (layerIndex: number, pushHistory: boolean) => void;
+     private readonly parentEl: HTMLElement;
+     private readonly floatingLayerPreview: FloatingLayerPreview;
+@@ -117,14 +119,14 @@
+         this.klCanvas.moveLayer(this.selectedSpotIndex, newSpotIndex - oldSpotIndex);
+         this.klCanvasLayerArr = this.klCanvas.getLayers();
+         this.selectedSpotIndex = newSpotIndex;
+-        this.mergeBtn.disabled = this.selectedSpotIndex === 0;
++        this.mergeBtn.disabled = this.selectedSpotIndex <= this.protectedCount;
+     }
+
+     private posToSpot(p: number): number {
+         let result = parseInt('' + (p / (this.layerHeight + this.layerSpacing) + 0.5));
+         result = Math.min(this.klCanvasLayerArr.length - 1, Math.max(0, result));
+         result = this.klCanvasLayerArr.length - result - 1;
+-        return result;
++        return Math.max(this.protectedCount, result);
+     }
+
+     /**
+@@ -305,6 +307,10 @@
+                 });
+                 layer.layerName = layerName;
+                 layer.label.append(layer.layerName);
++                if (index < this.protectedCount) {
++                    layer.label.prepend('🔒 ');
++                    layer.title = '背景レイヤーは書き込みできません。チェックで表示を切り替えられます。';
++                }
+
+                 css(layer.label, {
+                     position: 'absolute',
+@@ -319,6 +325,7 @@
+                 });
+
+                 layer.label.ondblclick = () => {
++                    if (index < this.protectedCount) return;
+                     this.applyUncommitted();
+                     this.renameLayer(layer.spot);
+                 };
+@@ -370,7 +377,7 @@
+                     }
+                     this.onUpdateProject();
+                 },
+-                getDoIgnore: () => this.isManipulating,
++                getDoIgnore: () => this.isManipulating || index < this.protectedCount,
+             });
+             css(opacitySlider.getElement(), {
+                 position: 'absolute',
+@@ -433,6 +440,7 @@
+             //events for moving layers up and down
+             let isDragging = false;
+             const dragEventHandler = (event: TPointerEvent) => {
++                if (index < this.protectedCount) return;
+                 if (
+                     event.type === 'pointerdown' &&
+                     event.button === 'left' &&
+@@ -519,14 +527,14 @@
+
+     private updateButtons(): void {
+         const maxReached = this.klCanvasLayerArr.length === MAX_LAYERS;
+-        const oneLayer = this.klCanvasLayerArr.length === 1;
++        const oneLayer = this.klCanvasLayerArr.length <= this.protectedCount + 1;
+
+         this.addBtn.disabled = maxReached;
+         this.removeBtn.disabled = oneLayer;
+         this.duplicateBtn.disabled = maxReached;
+-        this.mergeBtn.disabled = this.selectedSpotIndex === 0;
++        this.mergeBtn.disabled = this.selectedSpotIndex <= this.protectedCount;
+         this.moreDropdown.setEnabled('advanced-merge', !oneLayer);
+-        this.moreDropdown.setEnabled('merge-all', !oneLayer);
++        this.moreDropdown.setEnabled('merge-all', !oneLayer && !this.protectedCount);
+     }
+
+     private mergeLayer(mixModeStr?: TMixMode): void {
+@@ -541,6 +549,9 @@
+     // ----------------------------------- public -----------------------------------
+     constructor(p: TLayersUiParams) {
+         this.klCanvas = p.klCanvas;
++        this.protectedCount = Math.max(0, Math.min(
++            this.klCanvas.getLayerCount() - 1, Math.trunc(p.protectedBottomLayers ?? 0),
++        ));
+         this.onSelect = p.onSelect;
+         this.parentEl = p.parentEl;
+         this.floatingLayerPreview = p.floatingLayerPreview;
+@@ -632,7 +643,7 @@
+                 if (id === 'advanced-merge') {
+                     this.advancedMergeDialog();
+                 }
+-                if (id === 'merge-all') {
++                if (id === 'merge-all' && !this.protectedCount) {
+                     this.applyUncommitted();
+                     const newIndex = this.klCanvas.mergeAll();
+                     if (newIndex === false) {
+@@ -725,12 +736,12 @@
+                 };
+                 this.removeBtn.onclick = () => {
+                     this.applyUncommitted();
+-                    if (this.layerElArr.length <= 1) {
++                    if (this.klCanvas.getLayerCount() <= this.protectedCount + 1) {
+                         return;
+                     }
+
+-                    this.klCanvas.removeLayer(this.selectedSpotIndex);
+-                    if (this.selectedSpotIndex > 0) {
++                    this.klCanvas.removeLayer(this.selectedSpotIndex, this.protectedCount);
++                    if (this.selectedSpotIndex > this.protectedCount) {
+                         this.selectedSpotIndex--;
+                     }
+                     this.klCanvasLayerArr = this.klCanvas.getLayers();
+@@ -850,7 +861,7 @@
+             layer.opacitySlider.setActive(isSelected);
+             layer.isSelected = isSelected;
+         }
+-        this.mergeBtn.disabled = this.selectedSpotIndex === 0;
++        this.mergeBtn.disabled = this.selectedSpotIndex <= this.protectedCount;
+     }
+
+     getElement(): HTMLElement {
+@@ -859,7 +870,7 @@
+
+     advancedMergeDialog(): void {
+         this.applyUncommitted();
+-        if (this.selectedSpotIndex <= 0) {
++        if (this.selectedSpotIndex <= this.protectedCount) {
+             return;
+         }
+         mergeLayerDialog(this.parentEl, {
+--- a/src/app/script/app/kl-app-select.ts
++++ b/src/app/script/app/kl-app-select.ts
+@@ -87,6 +87,7 @@
+ }
+
+ export type TKlAppSelectParams = {
++    protectedBottomLayers?: number;
+     klCanvas: KlCanvas;
+     getCurrentLayerIndex: () => number;
+     klHistory: KlHistory;
+@@ -335,6 +336,7 @@
+         });
+
+         this.selectUi = new SelectUi({
++            protectedBottomLayers: p.protectedBottomLayers,
+             onChangeMode: (mode) => {
+                 if (mode === 'select') {
+                     const layerIndex = this.getCurrentLayerIndex();
+--- a/src/app/script/klecks/ui/tool-tabs/select-ui.ts
++++ b/src/app/script/klecks/ui/tool-tabs/select-ui.ts
+@@ -19,6 +19,7 @@
+ const warpImg = getIconUrl('select-transform-warp');
+
+ export type TSelectUiParams = {
++    protectedBottomLayers?: number;
+     // return false to reject mode-change
+     onChangeMode: (mode: TSelectToolMode) => boolean;
+     onChangeBooleanOperation: (operation: TBooleanOperation) => void;
+@@ -61,6 +62,7 @@
+     private selectResetBtn: HTMLButtonElement;
+     private positionOutput: HTMLElement;
+     private moveToLayerSelect: SelectCustom<string>;
++    private readonly protectedCount: number;
+     private transparentBackgroundToggle: Checkbox;
+     private algorithmOptions: InterpolationAlgorithmToggle;
+     private warpCheckbox: Checkbox;
+@@ -75,6 +77,7 @@
+     // ----------------------------------- public -----------------------------------
+
+     constructor(p: TSelectUiParams) {
++        this.protectedCount = p.protectedBottomLayers ?? 0;
+         this.onChangeMode = p.onChangeMode;
+         this.modeOptions = new Options<TSelectToolMode>({
+             optionArr: [
+@@ -565,6 +568,7 @@
+                 .map((layer, index) => {
+                     return ['' + index, layer] as [string, string];
+                 })
++                .slice(Math.min(this.protectedCount, layers.length - 1))
+                 .reverse(),
+         );
+     }
+--- a/src/app/script/klecks/filters/filters.ts
++++ b/src/app/script/klecks/filters/filters.ts
+@@ -87,7 +87,7 @@
+         updatePos: false,
+         getDialog: null,
+         apply: null,
+-        inEmbed: true,
++        inEmbed: false,
+     },
+     hueSaturation: {
+         lang: {
+--- a/src/app/script/klecks/ui/tool-tabs/settings-ui.ts
++++ b/src/app/script/klecks/ui/tool-tabs/settings-ui.ts
+@@ -95,6 +95,7 @@
+         });
+
+         langWrapper.append(languageSelect.getElement(), languageHint);
++        langWrapper.remove(); // Japanese-only build.
+
+         // ---- theme ----
+         function themeToLabel(theme: TTheme): string {
+@@ -233,7 +234,9 @@
+             });
+         }
+
+-        if (customAbout) {
++        if (!saveReminder) {
++            this.rootEl.append(c('', 'Klecks © 2026 bitbof'), makeLicenses());
++        } else if (customAbout) {
+             this.rootEl.append(customAbout);
+             if (!customAbout.innerHTML) {
+                 const minimalAbout = BB.el({
+--- a/src/app/script/klecks/ui/easel/easel.ts
++++ b/src/app/script/klecks/ui/easel/easel.ts
+@@ -691,7 +691,7 @@
+
+         // Carried over from old KlCanvasWorkspace. Prevent some default browser behavior. Todo what breaks if removed?
+         this.rootEl.addEventListener('touchend', (e) => {
+-            e.preventDefault();
++            if (e.cancelable) e.preventDefault();
+             return false;
+         });
+         // Carried over from old KlCanvasWorkspace. Prevent some default browser behavior. Todo what breaks if removed?
+--- a/src/app/script/klecks/ui/project-viewport/preview.ts
++++ b/src/app/script/klecks/ui/project-viewport/preview.ts
+@@ -289,7 +289,7 @@
+             touchAction: 'none',
+         });
+         this.viewport.getElement().addEventListener('touchend', (e) => {
+-            e.preventDefault();
++            if (e.cancelable) e.preventDefault();
+             return false;
+         });
+         this.viewport.getElement().addEventListener('contextmenu', (e) => {
+--- a/src/app/script/klecks/ui/mobile/mobile-ui.ts
++++ b/src/app/script/klecks/ui/mobile/mobile-ui.ts
+@@ -9,6 +9,7 @@
+ import { MobileUndoRedoUi } from './mobile-undo-redo-ui';
+
+ export type TMobileUiParams = {
++    initiallyOpen?: boolean; // Embedded editors keep visibility local to the document.
+     orientation: TUiLayout;
+     isVisible: boolean;
+     onShowToolspace: (b: boolean) => void;
+@@ -64,16 +65,16 @@
+     constructor(p: TMobileUiParams) {
+         this.orientation = p.orientation;
+         this.isVisible = p.isVisible;
+-        this.toolspaceIsOpen = !LocalStorage.getItem('uiShowMobile');
++        this.toolspaceIsOpen = p.initiallyOpen ?? !LocalStorage.getItem('uiShowMobile');
+         this.onShowToolspace = p.onShowToolspace;
+         this.colorUi = p.colorUi;
+         this.toolUi = p.toolUi;
+         this.toolspaceCollapser = new KL.ToolspaceCollapser({
+             onChange: () => {
+-                this.toolspaceIsOpen = this.toolspaceCollapser.isOpen();
+-                this.close();
+-                this.update();
+-                this.onShowToolspace(this.toolspaceIsOpen);
++                this.setToolspaceIsOpen(this.toolspaceCollapser.isOpen());
++                if (p.initiallyOpen !== undefined) {
++                    return;
++                }
+                 if (this.toolspaceIsOpen) {
+                     LocalStorage.removeItem('uiShowMobile');
+                 } else {
+@@ -154,6 +155,17 @@
+         this.undoRedoUi.updateUndoRedo(canUndo, canRedo);
+     }
+
++    setToolspaceIsOpen(open: boolean): void {
++        if (open === this.toolspaceIsOpen) {
++            return;
++        }
++        this.toolspaceIsOpen = open;
++        this.toolspaceCollapser.setIsOpen(open);
++        this.close();
++        this.update();
++        this.onShowToolspace(open);
++    }
++
+     getToolspaceIsOpen(): boolean {
+         return this.toolspaceIsOpen;
+     }
