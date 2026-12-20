@@ -12,3 +12,6 @@ storage export-ignore
 
 # Preserve PDF bytes and keep them out of text diffs.
 *.pdf binary
+
+# The backup manifest records the exact contract bytes across operating systems.
+/scripts/backup_contracts/handwriting-20261220.json text eol=lf

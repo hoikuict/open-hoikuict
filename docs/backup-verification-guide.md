@@ -10,7 +10,7 @@
 | --- | --- |
 | 対象版 | 新しい実装を含む確定Git SHA、app/worker image ID、実際のCompose hash |
 | バックアップ形式 | 新しい作成CLIは2。旧CLIは形式2を読めないため、作成・検査用imageも保管する |
-| schema契約 | 現行開発版は日案反省の締切履歴を含む`daily-reflection-deadlines-20261208`。直前の統合版は`class-kiosk-workflows-20261123`。過去の定義も保持し、復元元の記録に合う契約を使う。形式2は保存時の契約IDとハッシュで検証する。今回の変更範囲は[SD-103](spec-decisions.md#sd-103)を参照 |
+| schema契約 | 現行開発版の`handwriting-20261220`は、手書き文書の下書き・レイヤー・共有地図・提出履歴の4表を含む（[SD-120](spec-decisions.md#sd-120-main)）。直前の版は日案反省の締切履歴を含む`daily-reflection-deadlines-20261208`（[SD-103](spec-decisions.md#sd-103)）。過去の定義も保持し、形式2は保存時の契約IDとハッシュで検証する。 |
 | 実行方式 | 画面のworkerは稼働中の試験用。正式な取得はapp・worker・その他の書込みを止めたsnapshot/cloneを使用 |
 | 復元先 | 稼働runtimeと別の、未作成directory。公開経路・実メール・Pushから隔離 |
 | 秘密値 | 通常のbackup setへ入れず、別保管の暗号化recovery kitを使用 |
@@ -130,6 +130,8 @@ docker compose run --rm --no-deps \
 ## 5. 旧形式1を使う場合
 
 通常の`verify`は不足項目を`legacy_gaps`へ返します。対象アプリ版に対応する登録済みschema契約を指定して追加検査します。
+
+形式2の件数比較で形式1をそのまま比較元に指定すると、新規取得時の契約で検査されます。手書き文書の導入前に取得した形式1を導入後の比較元にする場合は、取得当時の契約で追加検査し、形式2に変換したものを指定してください。
 
 ```bash
 python -m scripts.backup_runtime verify /backup/<old-id> \

@@ -188,6 +188,64 @@ def test_backup_before_reflection_deadlines_keeps_recorded_contract(runtime):
     assert result["verification"]["schema"]["contract_id"] == previous_contract
 
 
+HANDWRITING_TABLES = (
+    "handwriting_submissions", "handwriting_shared_maps", "handwriting_layers", "handwriting_drafts",
+)
+
+
+def test_backup_before_handwriting_keeps_recorded_contract(runtime):
+    for table in HANDWRITING_TABLES:
+        execute(runtime.main, f'DROP TABLE "{table}"')
+    result = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
+    assert result["status"] == "failed"
+    assert sorted(result["missing"]) == sorted(f"main.{table}" for table in HANDWRITING_TABLES)
+
+    previous_contract = "daily-reflection-deadlines-20261208"
+    backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
+    result = verify_backup_set(backup)
+    assert result["verification"]["schema"]["status"] == "ok"
+    assert result["verification"]["schema"]["contract_id"] == previous_contract
+
+
+def test_handwriting_backup_restores_draft_layers_shared_map_and_review(runtime):
+    stream = BytesIO()
+    Image.new("RGB", (1600, 1132), "white").save(stream, "PNG")
+    image = stream.getvalue()
+    folder = runtime.storage / "document_reviews"
+    folder.mkdir()
+    (folder / "map.png").write_bytes(image)
+    document(runtime, [{"name": "散歩マップ.png", "path": "map.png", "size": len(image)}])
+
+    engine = create_engine(f"sqlite:///{runtime.main}")
+    with Session(engine) as session:
+        owner = models.User(email="author@example.invalid", display_name="架空職員")
+        session.add(owner)
+        session.flush()
+        draft = models.HandwritingDraft(owner_id=owner.id, title="公園まで", kind="map", style="pale",
+                                       width=1600, height=1132, thumbnail=image)
+        session.add(draft)
+        session.flush()
+        for position, name in enumerate(("地図", "経路")):
+            session.add(models.HandwritingLayer(draft_id=draft.id, position=position,
+                                                properties={"name": name}, image=image))
+        session.add(models.HandwritingSharedMap(draft_id=draft.id, title=draft.title, style=draft.style,
+                                                owner_name=owner.display_name, version=draft.version, image=image))
+        session.add(models.HandwritingSubmission(draft_id=draft.id, review_id=1, kind=draft.kind,
+                                                 version=draft.version, style=draft.style))
+        session.commit()
+    engine.dispose()
+
+    backup = create_backup(runtime.config)
+    destination = runtime.root / "restored"
+    prepare_restore(backup, destination, incident_ref="test-handwriting", isolated=True)
+    restored = destination / "runtime/data/hoikuict.db"
+    for table in (*HANDWRITING_TABLES, "document_review_requests"):
+        query = f'SELECT * FROM "{table}" ORDER BY rowid'
+        original = rows(runtime.main, query)
+        assert original and rows(restored, query) == original
+    assert (destination / "runtime/storage/document_reviews/map.png").read_bytes() == image
+
+
 def test_full_roundtrip_preserves_photos_history_and_disables_schedule(runtime):
     from plan_docs.db_models import PlanDailyReflectionDeadlineRow
 
