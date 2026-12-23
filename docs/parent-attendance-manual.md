@@ -4,6 +4,7 @@
 園にある受付用の画面で操作します。
 
 [画面を見ながら読む](manual-guide-preview/index.html#parents){ .md-button .md-button--primary }
+[まんがでわかる登園・降園の打刻](manual-guide-preview/parent-attendance-comic/index.html){ .md-button }
 
 ## 園に着いたとき（登園） {#arrival}
 
