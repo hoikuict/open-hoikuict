@@ -60,6 +60,7 @@
             <p>既存の設定を確認し、契約情報を追加してください。</p>
           {% else %}
             <p>{{ v.provider }}　{{ {'bank':'直接契約','agency':'収納代行'}.get(v.service,'') }}</p>
+            <p>新規コード　{{ {'standard':'初回 1 ／ 変更 2 ／ その他 0','zero':'常に 0'}.get(v.new_code_policy, '従来の区分を継続中・要照合') }}</p>
           {% endif %}
           <p>委託者 •••{{ v.collector_code[-4:] }}　入金先 {{ v.withdrawal_bank_name_kana or v.withdrawal_bank_code }} •••{{ v.collector_account_number[-4:] }}</p>
         </div>

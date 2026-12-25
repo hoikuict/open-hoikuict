@@ -100,6 +100,7 @@ def _contract_values(setting, month):
         **bank_values(setting),
         **{key: str(config.get(key) or "") for key in ("title", "provider", "service", "start", "end")},
         "format": str(config.get("format", "zengin")),
+        "new_code_policy": str(config.get("new_code_policy", "")),
         "target": ",".join(str(code) for code in target) if isinstance(target, list) else "",
         "year_month": month,
         "date": str(slot.get("date") or ""),

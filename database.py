@@ -65,6 +65,7 @@ def create_db_and_tables() -> None:
 
     _enable_sqlite_wal()
     SQLModel.metadata.create_all(engine)
+    _check_billing_retry_index()
     _migrate_family_archive()
     _migrate_add_child_columns()
     _migrate_add_child_health_profile_columns()
@@ -142,6 +143,16 @@ def _enable_sqlite_wal() -> None:
         mode = str(conn.execute(text("PRAGMA journal_mode=WAL")).scalar_one()).lower()
     if mode != "wal":
         raise RuntimeError(f"SQLite WALを有効化できませんでした: journal_mode={mode}")
+
+
+def _check_billing_retry_index() -> None:
+    # create_all creates the new table and its indexes together on upgrade, but
+    # does not verify constraints on a table that already exists.
+    from scripts.backup_validation import billing_retry_index_ok
+
+    with engine.connect() as conn:
+        if not billing_retry_index_ok(conn.connection.driver_connection):
+            raise RuntimeError("再請求の重複を防ぐ制約が正しくありません。")
 
 
 def _validate_sqlite_foreign_keys() -> None:

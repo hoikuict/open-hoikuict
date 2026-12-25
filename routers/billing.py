@@ -11,13 +11,16 @@ from sqlmodel import Session, select
 from auth import get_current_staff_user, require_admin, require_can_edit
 from billing_calculation_service import BillingCalculationError, recalculate_claim_total, validate_charge_amount
 from billing_bank_service import (
-    bank_values, family_test_issue, get_billing_setting, has_contracts, list_billing_settings, setting_issue,
+    bank_values, family_test_issue, get_billing_setting, has_contracts, kana_issue, list_billing_settings, setting_issue,
 )
 from billing_family_contracts import assignment_summary, contracts_by_id, family_form
 from routers.billing_family import router as billing_family_router
 from database import get_session
 from routers.billing_bank import BANK_PAGE_HEADERS, router as billing_bank_router
 from routers.billing_debits import router as debit_router
+from routers.billing_retry import router as billing_retry_router
+from routers.billing_trial import router as billing_trial_router
+from billing_trial import is_legacy_trial, is_voided_trial
 from models import (
     BillingChargeLine,
     BillingChargeSourceType,
@@ -45,6 +48,7 @@ from zengin_service import (
     cancel_zengin_export_for_edit,
     create_customer_number,
     create_zengin_export,
+    demo_result_enabled,
     import_result_file,
     lock_billing_cycle,
     mark_zengin_export_submitted,
@@ -58,6 +62,8 @@ router = APIRouter(prefix="/billing", tags=["billing"])
 router.include_router(billing_bank_router)
 router.include_router(debit_router)
 router.include_router(billing_family_router)
+router.include_router(billing_retry_router)
+router.include_router(billing_trial_router)
 templates = create_templates()
 
 TABLE_CHARGE_COLUMNS = [
@@ -523,6 +529,11 @@ def billing_dashboard(
             "cycle": cycle, "claim_count": len(cycle_claims),
             "total_amount": sum(claim.total_amount for claim in cycle_claims),
             "status_label": status_label, "historical": historical,
+            "has_failures": any(c.status == BillingClaimStatus.failed for c in cycle_claims),
+            "has_trial": any(
+                is_legacy_trial(e) and (e.status == ZenginExportStatus.submitted or is_voided_trial(e))
+                for e in cycle_exports
+            ),
             "reopen_export": reopenable_export(cycle, cycle_exports),
             "output_count": len(targets), "output_amount": sum(claim.total_amount for claim in targets),
             "block_reason": reason, "preview_token": token,
@@ -534,7 +545,9 @@ def billing_dashboard(
         cycle = cycles_by_id.get(export.billing_cycle_id)
         reason, token = export_checks.get(export.id, ("月次振替で確認してください。", ""))
         export_rows.append({
-            "export": export, "status_label": ZENGIN_EXPORT_STATUS_LABELS.get(export.status, export.status.value),
+            "trial_pending": is_legacy_trial(export) and export.status == ZenginExportStatus.submitted,
+            "export": export, "status_label": "試運転・無効" if is_voided_trial(export)
+            else ZENGIN_EXPORT_STATUS_LABELS.get(export.status, export.status.value),
             "can_reopen": export.id in reopen_ids, "year_month": cycle.year_month if cycle else "請求月不明",
             "block_reason": reason, "preview_token": token if current_user.is_admin else "",
             "setting_changed": current_user.is_admin and not reason and any(
@@ -552,6 +565,7 @@ def billing_dashboard(
             "setting": setting if current_user.is_admin else None,
             "setting_issue": issue,
             "contract_count": contract_count,
+            "demo_result_enabled": demo_result_enabled(),
             "can_manage_billing_accounts": can_manage_billing_accounts(session, current_user),
             "message": request.query_params.get("message", ""),
             "error": request.query_params.get("error", ""),
@@ -1017,6 +1031,10 @@ def update_child_billing_profile(
         status = DirectDebitStatus(direct_debit_status)
         if new_code not in {"0", "1", "2"}:
             raise BillingCalculationError("新規コードは0, 1, 2のいずれかで入力してください")
+        for label, value, size in (("銀行名", bank_name_kana, 15), ("支店名", branch_name_kana, 15),
+                                   ("口座名義", account_holder_kana, 30)):
+            if issue := kana_issue(value.strip(), size):
+                raise BillingCalculationError(f"{label}カナ　{issue}")
 
         profile = session.exec(
             select(FamilyBillingProfile).where(FamilyBillingProfile.family_id == child.family_id)
@@ -1332,6 +1350,8 @@ def import_paid_demo_result(
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
+    if not demo_result_enabled():
+        raise HTTPException(status_code=403, detail="この環境では模擬の振替結果を取り込めません。")
     try:
         file_bytes = build_demo_result_file(session, export_id)
         parsed = import_result_file(session, file_bytes, export_id)
@@ -1377,17 +1397,18 @@ def confirm_cycle(
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    from billing_retry_service import set_confirmation
+
     require_can_edit(current_user)
-    cycle = session.get(BillingCycle, cycle_id)
+    cycle = lock_billing_cycle(session, cycle_id)
     if not cycle:
         raise HTTPException(status_code=404, detail="請求月が見つかりません")
     if cycle.status != BillingCycleStatus.generated:
         raise HTTPException(status_code=400, detail="generated状態の請求月のみ確定できます")
-    cycle.status = BillingCycleStatus.confirmed
-    cycle.confirmed_at = utc_now()
-    cycle.confirmed_by = current_user.name
-    cycle.updated_at = utc_now()
-    session.add(cycle)
+    try:
+        set_confirmation(session, cycle, True, current_user.name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     session.commit()
     return {"id": cycle.id, "status": cycle.status.value}
 
@@ -1398,16 +1419,17 @@ def unconfirm_cycle(
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    from billing_retry_service import set_confirmation
+
     require_admin(current_user)
     cycle = lock_billing_cycle(session, cycle_id)
     if not cycle:
         raise HTTPException(status_code=404, detail="請求月が見つかりません")
     if cycle.status != BillingCycleStatus.confirmed:
         raise HTTPException(status_code=400, detail="confirmed状態の請求月のみ確定取消できます")
-    cycle.status = BillingCycleStatus.generated
-    cycle.confirmed_at = None
-    cycle.confirmed_by = None
-    cycle.updated_at = utc_now()
-    session.add(cycle)
+    try:
+        set_confirmation(session, cycle, False, current_user.name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     session.commit()
     return {"id": cycle.id, "status": cycle.status.value}

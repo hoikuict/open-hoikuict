@@ -13,7 +13,9 @@ from models import (
     BillingSetting, Family, FamilyBillingProfile, FamilyBillingProfileChangeLog, ZenginExport,
     ZenginExportStatus,
 )
-from zengin_service import ZenginError, import_result_file, mark_zengin_export_submitted
+from zengin_service import (
+    ZenginError, build_zengin_file, create_zengin_export, import_result_file, mark_zengin_export_submitted,
+)
 
 
 class FamilyMandateTests(TestCase):
@@ -194,14 +196,70 @@ class FamilyMandateTests(TestCase):
             self.assertEqual(profile.debit_contracts[0]["customer_number"], profile.customer_number)
             self.assertEqual(profile.debit_contracts[1]["contract_id"], self.contracts[2])
 
-    def test_expired_contract_switch_sets_first_use_but_migration_keeps_existing_code(self):
+    def test_paper_received_before_activation_preserves_first_use(self):
+        with Session(self.engine) as session:
+            profile = session.get(FamilyBillingProfile, self.fx.profile_id)
+            profile.new_code = "0"
+            session.commit()
+        for status in ("paper_received", "active"):
+            form = self.review(new_code="0", direct_debit_status=status)
+            self.assertEqual(form["new_code"], "1")
+            self.assertEqual(self.post("save", form).status_code, 303)
+        with Session(self.engine) as session:
+            export = create_zengin_export(session, self.fx.cycle_id, contract_id=self.contracts[0])
+            self.assertEqual(build_zengin_file(session, export.id).splitlines()[1][90:91], b"1")
+
+    def test_first_mandate_after_legacy_zero_is_reviewed_saved_and_written_to_byte_91(self):
+        with Session(self.engine) as session:
+            profile = session.get(FamilyBillingProfile, self.fx.profile_id)
+            self.assertIsNone(profile.debit_contracts)
+            profile.account_number = "1111222"
+            profile.account_holder_kana = "UPDATED HOLDER"
+            profile.new_code = "0"
+            session.commit()
+        form = self.review(new_code="0")
+        self.assertEqual(form["new_code"], "1")
+        with Session(self.engine) as session:
+            self.assertEqual(session.get(FamilyBillingProfile, self.fx.profile_id).new_code, "0")
+        self.assertEqual(self.post("save", form).status_code, 303)
+        with Session(self.engine) as session:
+            self.assertEqual(session.get(FamilyBillingProfile, self.fx.profile_id).new_code, "1")
+            export = create_zengin_export(session, self.fx.cycle_id, contract_id=self.contracts[0])
+            detail = build_zengin_file(session, export.id).splitlines()[1]
+            self.assertEqual(detail[:1], b"2")
+            self.assertEqual(detail[90:91], b"1")
+            self.assertEqual(detail[91:111], form["customer_number"].encode("ascii"))
+
+    def test_zero_policy_overrides_first_use_and_account_change_on_review_and_save(self):
+        contract_id = self.contracts[2]
+        with Session(self.engine) as session:
+            session.delete(session.get(FamilyBillingProfile, self.fx.profile_id))
+            setting = session.get(BillingSetting, contract_id)
+            setting.contract_config = dict(setting.contract_config, new_code_policy="zero")
+            verify_setting(setting, "管理者")
+            session.commit()
+        for source, account in (("1", "1111222"), ("2", "1111223")):
+            with self.subTest(source=source):
+                form = self.review(contract_id=str(contract_id), new_code=source, account_number=account)
+                self.assertEqual(form["new_code"], "0")
+                self.assertEqual(self.post("save", form).status_code, 303)
+                with Session(self.engine) as session:
+                    profile = session.exec(select(FamilyBillingProfile)).one()
+                    self.assertEqual((profile.new_code, profile.account_number), ("0", account))
+        with Session(self.engine) as session:
+            export = create_zengin_export(session, self.fx.cycle_id, contract_id=contract_id)
+            detail = build_zengin_file(session, export.id).splitlines()[1]
+            self.assertEqual(detail[43:50], b"1111223")
+            self.assertEqual(detail[90:91], b"0")
+
+    def test_migration_and_switch_start_at_one_but_existing_mandate_keeps_code(self):
         with Session(self.engine) as session:
             profile = session.get(FamilyBillingProfile, self.fx.profile_id)
             profile.account_number = "1111222"
             profile.account_holder_kana = "UPDATED HOLDER"
             profile.new_code = "0"
             session.commit()
-        self.assertEqual(self.review(new_code="0")["new_code"], "0")
+        self.assertEqual(self.review(new_code="0")["new_code"], "1")
         with Session(self.engine) as session:
             profile = session.get(FamilyBillingProfile, self.fx.profile_id)
             profile.debit_contracts = [dict(
@@ -298,14 +356,16 @@ class FamilyMandateTests(TestCase):
         self.assertIn("支払方法が異なる請求 1件", page.text)
         self.assertIn("現金　600円", page.text)
         self.assertIn(self.fx.page_url + "#account-profile", page.text)
-        self.assertIn("この月の請求は「現金」", self.client.get(self.fx.page_url).text)
+        account_page = self.client.get(self.fx.page_url)
+        self.assertIn("この月の請求は「現金」", account_page.text)
         self.assertIn("支払方法を確認して再保存", self.client.get("/billing/accounts").text)
         self.fx.current_user = StaffUser(role=Role.CAN_EDIT, name="担任", user_id=self.fx.teacher_id)
         staff = self.client.get(url)
         self.assertIn("担当者に", staff.text)
         self.assertNotIn("#account-profile", staff.text)
         self.fx.current_user = self.office
-        form = self.review()
+        # Reconfirm the payment method without changing the pending first-use code.
+        form = self.review(new_code=account_page.context["family_form"]["values"]["new_code"])
         self.assertTrue(self.client.get(url).context["plan"].blocked)
         self.assertEqual(self.post("save", form).status_code, 303)
         resolved = self.client.get(url).context

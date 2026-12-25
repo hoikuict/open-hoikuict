@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from sqlmodel import Session, select
 
-from billing_bank_service import ZENGIN_C_ALLOWED_RE, digest, family_test_issue, setting_issue, valid_month
+from billing_bank_service import digest, family_test_issue, kana_issue, setting_issue, valid_month
 from billing_debit_plan import active_assignment as assignment_for_export, payment_mismatch, results_complete
 from models import (
     BillingClaim, BillingClaimStatus, BillingCycle, BillingCycleStatus, BillingPaymentMethod,
@@ -136,6 +136,7 @@ def family_form(cycle, child, profile, claim, settings):
         "original": original, "values": values, "locked": locked, "history": history,
         "claim_method": claim.payment_method.name if claim and not locked else "",
         "contract_names": names, "suggestions": suggestions,
+        "code_rules": {str(s.id): s.contract_config.get("new_code_policy", "standard") for s in contracts.values()},
         "version": digest([
             "family-mandate-v1", cycle.id, month, child.id, child.family_id,
             original, history, str(profile.updated_at) if profile else "",
@@ -168,8 +169,8 @@ def validate_profile(values, profile, settings, month):
     if values["account_number"] and not re.fullmatch("[0-9]{1,7}", values["account_number"]):
         invalid("account_number", "半角数字1〜7桁で入力してください。")
     for k, length in (("bank_name_kana", 15), ("branch_name_kana", 15), ("account_holder_kana", 30)):
-        if len(values[k]) > length or not ZENGIN_C_ALLOWED_RE.fullmatch(values[k]):
-            invalid(k, f"半角カナ・英大文字・数字・許可記号で{length}バイト以内にしてください。")
+        if issue := kana_issue(values[k], length, suggest=True):
+            invalid(k, issue)
     if values["mandate_received_on"]:
         try:
             date.fromisoformat(values["mandate_received_on"])
@@ -210,11 +211,12 @@ def validate_profile(values, profile, settings, month):
             invalid("start", "契約の利用期間内を指定してください。")
         if cfg["end"] and (not values["end"] or values["end"] > cfg["end"]):
             invalid("end", "契約の利用終了月までの年月を指定してください。")
-    if values["direct_debit_status"] == "active":
-        # Switching contracts is a first use even when the last assignment has expired.
-        # Migrated accounts without a mandate history keep their existing code.
+    if setting:
+        # Preserve first use from initial enrollment through activation, even after a legacy trial.
         last = next((row for row in reversed(assignments(profile)) if row["start"] <= month), None)
-        if not profile or (last and str(last["contract_id"]) != key):
+        if setting.contract_config.get("new_code_policy") == "zero":
+            values["new_code"] = "0"
+        elif not last or str(last["contract_id"]) != key or profile.new_code == "1":
             values["new_code"] = "1"
         elif profile and any(values[k] != (getattr(profile, k) or "") for k in (
                 "bank_code", "branch_code", "account_type", "account_number", "account_holder_kana")):

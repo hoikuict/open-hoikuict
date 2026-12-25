@@ -215,6 +215,11 @@ def _fee_project(rows):
     return normalized, bool(found)
 
 
+def _billing_retry_schema():
+    from models import BillingRetry
+    return _indexed_schema((BillingRetry,))
+
+
 def _bank_log_schema():
     from models import BillingSettingChangeLog
     return _indexed_schema((BillingSettingChangeLog,))
@@ -308,6 +313,10 @@ def _project(rows):
     if bank is None:
         return None
     rows, has_bank = bank
+    retries = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "billing_retries"}
+    if retries and (not has_bank or retries != _billing_retry_schema()):
+        return None
+    rows = [row for row in rows if row[2] != "billing_retries"]
     expected_handwriting = _handwriting_schema()
     tables = {key[2] for key in expected_handwriting}
     handwriting = {row[:3]: _tokens(row[3]) for row in rows if row[2] in tables}
@@ -388,7 +397,7 @@ def _project(rows):
         ("reflections", reflection_rows), ("family_care", has_care), ("archive", archive[1]),
         ("spec24", has_spec), ("spec25", has_sharing), ("monthly27", has_monthly),
         ("annual28", has_annual), ("fee_bands", has_fee), ("handwriting", handwriting),
-        ("billing_bank", has_bank),
+        ("billing_bank", has_bank), ("billing_retries", retries),
     ) if present}
 
 
@@ -434,6 +443,8 @@ def upgrade_copy(database, current_rows):
         with connection:
             connection.execute("BEGIN")
             expected = {}
+            if "billing_retries" in missing:
+                expected.update(_billing_retry_schema())
             if "billing_bank" in missing:
                 for table, fields in BANK_COLUMNS.items():
                     for name, kind in fields.items():

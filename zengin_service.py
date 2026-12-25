@@ -8,7 +8,9 @@ from typing import Any
 from sqlalchemy import update
 from sqlmodel import Session, select
 
+from billing_trial import is_legacy_trial, is_voided_trial
 from billing_bank_service import (
+    RECEIPT_C_RE,
     ZENGIN_C_ALLOWED_RE,
     bank_values,
     digest,
@@ -35,6 +37,7 @@ from models import (
     ZenginExportLine,
     ZenginExportStatus,
 )
+from security_config import deployment_environment
 from time_utils import utc_now
 
 
@@ -91,9 +94,10 @@ def validate_zengin_c_chars(raw: str) -> None:
         raise ZenginError("C項目に許容されない文字が含まれています")
 
 
-def format_c(value: str | None, length: int, encoding: str = "cp932") -> str:
+def format_c(value: str | None, length: int, encoding: str = "cp932", *, receipt=False) -> str:
     raw = "" if value is None else value
-    validate_zengin_c_chars(raw)
+    if not (receipt and RECEIPT_C_RE.fullmatch(raw)):
+        validate_zengin_c_chars(raw)
     encoded = raw.encode(encoding, errors="strict")
     if len(encoded) > length:
         raise ZenginError("C項目のバイト数を超過しています")
@@ -165,13 +169,13 @@ def _bank_snapshot(profile: FamilyBillingProfile, customer: str | None = None) -
     }
 
 
-def validate_billing_setting(settings: BillingSetting | dict | None) -> None:
-    issue = setting_issue(settings)
+def validate_billing_setting(settings: BillingSetting | dict | None, *, receipt=False) -> None:
+    issue = setting_issue(settings, receipt=receipt)
     if issue:
         raise ZenginError(issue)
 
 
-def _validate_bank_snapshot(bank: dict[str, Any]) -> None:
+def _validate_bank_snapshot(bank: dict[str, Any], *, receipt=False) -> None:
     required = ("bank_code", "bank_name_kana", "branch_code", "branch_name_kana", "account_type",
                 "account_number", "account_holder_kana", "customer_number", "new_code")
     if not isinstance(bank, dict) or not all(isinstance(bank.get(key), str) for key in required):
@@ -188,9 +192,9 @@ def _validate_bank_snapshot(bank: dict[str, Any]) -> None:
     format_n(bank["account_number"], 7)
     if not bank["account_holder_kana"].strip():
         raise ZenginError("家族口座の名義が未登録です。")
-    format_c(bank["bank_name_kana"], 15)
-    format_c(bank["branch_name_kana"], 15)
-    format_c(bank["account_holder_kana"], 30)
+    format_c(bank["bank_name_kana"], 15, receipt=receipt)
+    format_c(bank["branch_name_kana"], 15, receipt=receipt)
+    format_c(bank["account_holder_kana"], 30, receipt=receipt)
     if bank["new_code"] not in {"0", "1", "2"}:
         raise ZenginError("新規コードが不正です")
 
@@ -203,20 +207,20 @@ def validate_profile_for_zengin(profile: FamilyBillingProfile) -> None:
     _validate_bank_snapshot(_bank_snapshot(profile))
 
 
-def build_header_record(settings: BillingSetting | dict[str, Any], withdrawal_date: date) -> str:
-    validate_billing_setting(settings)
+def build_header_record(settings: BillingSetting | dict[str, Any], withdrawal_date: date, *, receipt=False) -> str:
+    validate_billing_setting(settings, receipt=receipt)
     encoding = _value(settings, "file_encoding")
     record = (
         "1"
         + format_n("91", 2)
         + format_n(_value(settings, "code_type"), 1)
         + format_n(_value(settings, "collector_code"), 10)
-        + format_c(_value(settings, "collector_name_kana"), 40, encoding)
+        + format_c(_value(settings, "collector_name_kana"), 40, encoding, receipt=receipt)
         + withdrawal_date.strftime("%m%d")
         + format_n(_value(settings, "withdrawal_bank_code"), 4)
-        + format_c(_value(settings, "withdrawal_bank_name_kana"), 15, encoding)
+        + format_c(_value(settings, "withdrawal_bank_name_kana"), 15, encoding, receipt=receipt)
         + format_n(_value(settings, "withdrawal_branch_code"), 3)
-        + format_c(_value(settings, "withdrawal_branch_name_kana"), 15, encoding)
+        + format_c(_value(settings, "withdrawal_branch_name_kana"), 15, encoding, receipt=receipt)
         + format_n(_value(settings, "collector_account_type"), 1)
         + format_n(_value(settings, "collector_account_number"), 7)
         + format_c("", 17, encoding)
@@ -225,10 +229,10 @@ def build_header_record(settings: BillingSetting | dict[str, Any], withdrawal_da
     return record
 
 
-def build_data_record(line: ZenginExportLine, encoding: str = "cp932") -> str:
+def build_data_record(line: ZenginExportLine, encoding: str = "cp932", *, receipt=False) -> str:
     snapshot = line.bank_snapshot
     try:
-        _validate_bank_snapshot(snapshot)
+        _validate_bank_snapshot(snapshot, receipt=receipt)
     except ZenginError as exc:
         raise ZenginError(f"作成時の家族口座を確認してください。{exc}") from exc
     if line.customer_number != snapshot["customer_number"]:
@@ -236,13 +240,13 @@ def build_data_record(line: ZenginExportLine, encoding: str = "cp932") -> str:
     record = (
         "2"
         + format_n(snapshot.get("bank_code"), 4)
-        + format_c(snapshot.get("bank_name_kana"), 15, encoding)
+        + format_c(snapshot.get("bank_name_kana"), 15, encoding, receipt=receipt)
         + format_n(snapshot.get("branch_code"), 3)
-        + format_c(snapshot.get("branch_name_kana"), 15, encoding)
+        + format_c(snapshot.get("branch_name_kana"), 15, encoding, receipt=receipt)
         + format_c("", 4, encoding)
         + format_n(snapshot.get("account_type"), 1)
         + format_n(snapshot.get("account_number"), 7)
-        + format_c(snapshot.get("account_holder_kana"), 30, encoding)
+        + format_c(snapshot.get("account_holder_kana"), 30, encoding, receipt=receipt)
         + format_n(line.amount, 10)
         + format_n(snapshot.get("new_code"), 1)
         + format_n(snapshot.get("customer_number"), 20)
@@ -295,7 +299,11 @@ class _CycleInputs:
     withdrawal_date: date | None = None
 
     def bank(self, family_id: int) -> dict:
-        return _bank_snapshot(self.profiles[family_id], self.customers.get(family_id))
+        bank = _bank_snapshot(self.profiles[family_id], self.customers.get(family_id))
+        config = self.setting.contract_config
+        if config and config.get("new_code_policy") == "zero":
+            bank["new_code"] = "0"
+        return bank
 
 
 def _load_profiles(session: Session, family_ids: set[int], *, lock: bool) -> dict[int, FamilyBillingProfile]:
@@ -491,13 +499,27 @@ def _load_export_lines(session: Session, export_id: int, *, lock: bool = False) 
     return list(session.exec(query.with_for_update() if lock else query).all())
 
 
+def demo_result_enabled() -> bool:
+    """Only explicit non-production environments may simulate a bank response."""
+    return deployment_environment() in {"development", "test"}
+
+
+def _require_demo_result_enabled() -> None:
+    if not demo_result_enabled():
+        raise ZenginError("この環境では模擬の振替結果を作成できません。")
+
+
 def _render_zengin_file(
-    export: ZenginExport, lines: list[ZenginExportLine], *, demo_paid: bool = False,
+    export: ZenginExport, lines: list[ZenginExportLine], *, demo_paid: bool = False, receipt=False,
 ) -> bytes:
     """Render checked snapshots, independent of any live settings or persisted hash."""
+    if demo_paid:
+        _require_demo_result_enabled()
     encoding = export.settings_snapshot["file_encoding"]
-    records = [build_header_record(export.settings_snapshot, export.withdrawal_date)]
-    records.extend(build_data_record(line, encoding) for line in lines)
+    if receipt and (demo_paid or export.status != ZenginExportStatus.submitted):
+        raise ZenginError("旧形式の照合は提出済みの結果に限ります。")
+    records = [build_header_record(export.settings_snapshot, export.withdrawal_date, receipt=receipt)]
+    records.extend(build_data_record(line, encoding, receipt=receipt) for line in lines)
     results = [ParsedResultRecord(line.customer_number, line.amount, "0") for line in lines] if demo_paid else None
     records.append(build_trailer_record(lines, encoding, result_records=results))
     records.append(build_end_record(encoding))
@@ -538,7 +560,7 @@ class _CheckedExport:
     content: bytes
 
 
-def _check_export_metadata(cycle: BillingCycle, export: ZenginExport) -> None:
+def _check_export_metadata(cycle: BillingCycle, export: ZenginExport, *, receipt=False) -> None:
     if export.status == ZenginExportStatus.canceled or export.canceled_at is not None:
         raise ZenginError("取消済みのZengin出力は利用できません。")
     if export.status == ZenginExportStatus.superseded or export.superseded_by_export_id is not None:
@@ -562,7 +584,7 @@ def _check_export_metadata(cycle: BillingCycle, export: ZenginExport) -> None:
             (snapshot.get("contract_config") is not None) != (export.contract_id is not None)):
         raise ZenginError("作成時の振替契約が一致しません。")
     try:
-        validate_billing_setting(snapshot)
+        validate_billing_setting(snapshot, receipt=receipt)
     except ZenginError as exc:
         raise ZenginError(f"作成時の園設定を確認してください。{exc}") from exc
     if export.contract_id is not None:
@@ -697,6 +719,7 @@ def build_zengin_file(session: Session, export_id: int) -> bytes:
 
 def build_demo_result_file(session: Session, export_id: int) -> bytes:
     """Hold the same locks until import_result_file commits the simulated payment."""
+    _require_demo_result_enabled()
     try:
         cycle, export = _lock_export_cycle(session, export_id)
         if export.contract_id is not None:
@@ -716,7 +739,8 @@ def reopenable_export(cycle: BillingCycle, exports: list[ZenginExport]) -> Zengi
             or any(e.contract_id is not None for e in exports)):
         return None
     # Superseding a submitted file does not cancel its reception at the bank.
-    if any(item.submitted_at is not None or item.result_imported_at is not None for item in exports):
+    if any((item.submitted_at is not None or item.result_imported_at is not None)
+           and not is_voided_trial(item) for item in exports):
         return None
     latest = max(exports, key=lambda item: item.id or 0)
     active = [item for item in exports if item.status not in {ZenginExportStatus.canceled, ZenginExportStatus.superseded}]
@@ -774,7 +798,7 @@ def cancel_zengin_export_for_edit(
         export.canceled_reason = reason
         export.canceled_by = canceled_by
         export.canceled_at = now
-        others = [e for e in exports if e.id != export.id and (
+        others = [e for e in exports if e.id != export.id and not is_voided_trial(e) and (
             e.status not in {ZenginExportStatus.canceled, ZenginExportStatus.superseded}
             or e.submitted_at is not None or e.result_imported_at is not None)]
         cycle.status = BillingCycleStatus.exported if others else BillingCycleStatus.confirmed
@@ -885,7 +909,8 @@ def mark_zengin_export_submitted(session: Session, export_id: int) -> ZenginExpo
         for line in checked.lines:
             profile = checked.inputs.profiles[line.family_id]
             # A change registered after creation belongs to a later file.
-            if profile.new_code in {"1", "2"} and checked.inputs.bank(line.family_id) == line.bank_snapshot:
+            if (profile.new_code in {"1", "2"} and line.bank_snapshot["new_code"] == profile.new_code
+                    and checked.inputs.bank(line.family_id) == line.bank_snapshot):
                 profile.new_code = "0"
                 profile.new_code_consumed_by_export_id = export.id
                 profile.updated_at = utc_now()
@@ -1023,11 +1048,13 @@ def parse_result_file(session: Session, file_bytes: bytes, export_id: int) -> Pa
 
     if not isinstance(export.settings_snapshot, dict):
         raise ZenginError("作成時の設定を確認できません。")
+    if is_legacy_trial(export):
+        raise ZenginError("旧テスト設定の結果は取り込めません。管理者が試運転の整理で確認してください。")
     if export.contract_id is not None:
         cycle = session.get(BillingCycle, export.billing_cycle_id)
         if cycle is None:
             raise ZenginError("請求月がありません。")
-        _check_export_metadata(cycle, export)
+        _check_export_metadata(cycle, export, receipt=True)
     encoding = export.settings_snapshot.get("file_encoding", "cp932")
     try:
         normalized_records = _normalize_result_records(file_bytes)
@@ -1091,7 +1118,7 @@ def parse_result_file(session: Session, file_bytes: bytes, export_id: int) -> Pa
     lines = _load_export_lines(session, export_id)
     lines_by_customer = {line.customer_number: line for line in lines}
     if export.contract_id is not None:
-        if (calculate_content_hash(_render_zengin_file(export, lines)) != export.content_hash
+        if (calculate_content_hash(_render_zengin_file(export, lines, receipt=True)) != export.content_hash
                 or len(lines_by_customer) != len(lines) or set(lines_by_customer) != seen_customer_numbers):
             errors.append("提出明細と結果明細の対応が一致しません。")
     for parsed in data_records:
@@ -1102,7 +1129,7 @@ def parse_result_file(session: Session, file_bytes: bytes, export_id: int) -> Pa
         if line.amount != parsed.amount:
             errors.append("提出時の引落金額が一致しません。")
         if export.contract_id is not None:
-            sent = build_data_record(line)
+            sent = build_data_record(line, receipt=True)
             returned = originals[parsed.customer_number]
             if any(sent[a:b] != returned[a:b] for a, b in ((1, 5), (20, 23), (42, 50))):
                 errors.append("提出時と家族の引落口座が一致しません。")

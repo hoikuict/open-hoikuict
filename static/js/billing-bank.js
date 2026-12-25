@@ -37,7 +37,7 @@
     }
     const limit = Number(field.dataset.byteLimit);
     if (limit) {
-      if (!/^[0-9A-Z .()/｡-ﾟ-]*$/.test(value)) return "半角カナ・英大文字・数字・空白・記号 - . ( ) / を使ってください。";
+      if (field.dataset.kanaError) return field.dataset.kanaError;
       if (value.length > limit) return "半角" + limit + "バイト以内で入力してください。";
     }
     return "";

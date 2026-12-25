@@ -13,6 +13,7 @@ def make_pre_debit_contract_fixture(main_db: Path):
     with closing(sqlite3.connect(main_db)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM zengin_exports").fetchone() == (0,)
         db.execute("BEGIN")
+        db.execute("DROP TABLE billing_retries")
         db.execute("DROP TABLE billing_setting_change_logs")
         for table, column in (("billing_settings", "verified_at"),
                               ("billing_settings", "verified_by"),

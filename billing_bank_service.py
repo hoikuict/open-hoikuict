@@ -14,7 +14,22 @@ from models import BillingSetting, FamilyBillingProfile
 from time_utils import utc_now
 
 
-ZENGIN_C_ALLOWED_RE = re.compile(r"^[0-9A-Z \-.()/｡-ﾟ]*$")
+ZENGIN_C_ALLOWED_RE = re.compile(r"[0-9A-Z .,/()｢｣ｱ-ﾝﾞﾟ-]*")
+# Only used to check the original bytes of a file already submitted before this change.
+RECEIPT_C_RE = re.compile(r"[0-9A-Z .,/()｢｣ｱ-ﾝﾞﾟｦｧｨｩｪｫｬｭｮｯｰ｡､･-]*")
+_KANA_FIX = str.maketrans("ｦｧｨｩｪｫｬｭｮｯｰ｡､･", "ｵｱｲｳｴｵﾔﾕﾖﾂ-.,.")
+
+
+def kana_issue(value: str, limit: int, *, suggest: bool = False) -> str:
+    """Only authorized input forms may echo a candidate. Never normalize a saved name silently."""
+    if not ZENGIN_C_ALLOWED_RE.fullmatch(value):
+        candidate = value.translate(_KANA_FIX)
+        if suggest and len(candidate) <= limit and ZENGIN_C_ALLOWED_RE.fullmatch(candidate):
+            return f"全銀形式では使えない文字があります。変換候補「{candidate}」を届出内容と照合してください。"
+        return "半角カナの大文字・英大文字・数字・空白・許可記号を使ってください。例　ｼｮ→ｼﾖ、ｯ→ﾂ、ｰ→-、ｦ→ｵ"
+    if len(value) > limit:
+        return f"半角{limit}バイト以内で入力してください。"
+    return ""
 
 
 @dataclass(frozen=True)
@@ -50,6 +65,8 @@ CONTRACT_FIELDS = (
     BankField("provider", "提出先", "金融機関名または収納代行会社名"),
     BankField("service", "サービス", choices={"bank": "金融機関との直接契約", "agency": "収納代行"}),
     BankField("format", "ファイル仕様", choices={"zengin": "全銀形式（120バイト）", "unsupported": "独自CSV（未対応）"}),
+    BankField("new_code_policy", "新規コードの指定", "同じ銀行でもサービスにより異なります。契約資料を確認してください。",
+              choices={"standard": "初回 1 ／ 変更 2 ／ その他 0", "zero": "常に 0"}, wide=True),
     BankField("target", "対象金融機関のコード", "半角4桁。複数ある場合は半角カンマで区切ります。", wide=True),
     BankField("start", "利用開始月", input_type="month"),
     BankField("end", "利用終了月", "終了月も含みます。", required=False, input_type="month"),
@@ -124,7 +141,7 @@ def bank_values(setting: BillingSetting | dict | None) -> dict[str, str]:
     return {field.key: _value(setting, field.key) or "" for field in BANK_FIELDS}
 
 
-def validate_bank_fields(values: dict, allowed: list[str] | None = None) -> dict[str, str]:
+def validate_bank_fields(values: dict, allowed: list[str] | None = None, *, receipt=False) -> dict[str, str]:
     errors = {}
     for field in BANK_FIELDS:
         key = field.key
@@ -141,10 +158,10 @@ def validate_bank_fields(values: dict, allowed: list[str] | None = None) -> dict
         elif field.digits and (len(value) != field.digits or not value.isascii() or not value.isdigit()):
             errors[key] = f"半角数字{field.digits}桁で入力してください。"
         elif field.byte_limit:
-            if not ZENGIN_C_ALLOWED_RE.fullmatch(value):
-                errors[key] = "半角カナ・英大文字・数字・空白・記号 - . ( ) / を使ってください。"
-            elif len(value.encode("cp932")) > field.byte_limit:
-                errors[key] = f"半角{field.byte_limit}バイト以内で入力してください。"
+            if receipt and RECEIPT_C_RE.fullmatch(value) and len(value) <= field.byte_limit:
+                continue
+            if issue := kana_issue(value, field.byte_limit, suggest=True):
+                errors[key] = issue
         elif field.choices and value not in field.choices:
             errors[key] = "選択肢を確認してください。"
         elif key == "collector_account_type" and allowed is not None and (
@@ -192,6 +209,8 @@ def _contract_errors(config: dict) -> dict[str, str]:
         errors["service"] = "契約先のサービスを選択してください。"
     if config.get("format") != "zengin":
         errors["format"] = "このファイル仕様は未対応です。契約先が全銀形式を受け付ける場合のみ登録できます。"
+    if config.get("new_code_policy", "standard") not in ("standard", "zero"):
+        errors["new_code_policy"] = "新規コードの指定を確認してください。"
     target = config.get("target")
     if (not isinstance(target, list) or not target
             or any(not isinstance(code, str) or not re.fullmatch(r"[0-9]{4}", code) for code in target)):
@@ -244,6 +263,7 @@ def prepare_contract(values: dict[str, str], settings: list[BillingSetting],
         "target": [part.strip() for part in values["target"].split(",")],
         "schedules": {**(schedules if isinstance(schedules, dict) else {}), month: slot},
     }
+    config["new_code_policy"] = values.get("new_code_policy", "")
     errors = {**_contract_errors(config), **_schedule_errors(month, slot)}
     if "date" not in errors and any(
         key != month and isinstance(entry, dict) and entry.get("date") == slot["date"]
@@ -292,13 +312,13 @@ def _verified_digest(setting: BillingSetting | dict) -> str:
     return digest(parts)
 
 
-def _content_issue(setting: BillingSetting | dict) -> str:
+def _content_issue(setting: BillingSetting | dict, *, receipt=False) -> str:
     if isinstance(setting, dict) and any(not isinstance(setting.get(f.key), str) for f in BANK_FIELDS):
         return "作成時の園設定を確認できません。"
     allowed = _value(setting, "collector_account_type_allowed_values")
     if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
         return "園口座の預金種目の設定を確認してください。"
-    errors = validate_bank_fields(bank_values(setting), allowed)
+    errors = validate_bank_fields(bank_values(setting), allowed, receipt=receipt)
     if any("テスト値" in error for error in errors.values()):
         return "園の設定にテスト値が残っています。"
     if errors or _value(setting, "file_encoding") != "cp932" or _value(setting, "code_type") != "0":
@@ -309,10 +329,10 @@ def _content_issue(setting: BillingSetting | dict) -> str:
     return ""
 
 
-def setting_issue(setting: BillingSetting | dict | None) -> str:
+def setting_issue(setting: BillingSetting | dict | None, *, receipt=False) -> str:
     if setting is None:
         return "園の振替口座が未登録か、設定を一つに特定できません。"
-    problem = _content_issue(setting)
+    problem = _content_issue(setting, receipt=receipt)
     if problem:
         return problem
     actor = _value(setting, "verified_by")

@@ -6,6 +6,7 @@
   <title>{% block title %}open-hoikuict{% endblock %}</title>
   {% if private_billing | default(false) %}
   <link rel="stylesheet" href="{{ static_asset_url('css/billing-layout.css') }}">
+  <script src="{{ static_asset_url('js/billing-kana.js') }}" defer></script>
   {% else %}
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>

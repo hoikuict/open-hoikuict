@@ -58,6 +58,8 @@
     {% if current_user.is_admin %}<a href="/billing/bank-setting/contracts?year_month={{ cycle.year_month }}">振替契約</a>{% endif %}
     {% if manage %}<a href="/billing/accounts?cycle_id={{ cycle.id }}">家族口座</a>{% endif %}
     <a href="{{ base }}?history=1" {% if history %}aria-current="page"{% endif %}>操作履歴</a>
+    {% if current_user.can_edit %}<a href="{{ base }}/retry">再請求</a>{% endif %}
+    {% if current_user.is_admin %}<a href="{{ base }}/trial">試運転の整理</a>{% endif %}
   </nav>
   {% if error %}<div role="alert" class="bd-alert">{{ error }}</div>{% endif %}
   {% if message %}<div role="status" class="bd-info">{{ message }}</div>{% endif %}
@@ -68,7 +70,7 @@
       {% for e in exports %}
       {% set cfg=e.settings_snapshot.get('contract_config',{}) if e.settings_snapshot is mapping else {} %}
       <div class="bd-item">
-        <div><b>#{{ e.id }}　{{ cfg.title or '従来の園設定' }}</b>　<span class="bd-tag {{ e.status.value }}">{{ statuses[e.status.value] }}</span>
+        <div><b>#{{ e.id }}　{{ cfg.title or '従来の園設定' }}</b>　<span class="bd-tag {{ e.status.value }}">{{ '試運転・無効' if e.id in voided_trials else statuses[e.status.value] }}</span>
           <small>作成 {{ e.created_at|jst_datetime }}　{{ e.created_by }}　振替日 {{ e.withdrawal_date }}</small>
           {% if e.submitted_at %}<small>提出記録 {{ e.submitted_at|jst_datetime }}</small>{% endif %}
           {% if e.result_imported_at %}<small>結果取込 {{ e.result_imported_at|jst_datetime }}</small>{% endif %}
@@ -78,7 +80,12 @@
         <strong>{{ e.total_count }}件　{{ yen(e.total_amount) }}</strong>
         {% if e.contract_id and e.status.value in ['created','submitted','result_imported'] %}<a class="bd-link" href="{{ base }}?contract_id={{ e.contract_id }}">詳細 ›</a>{% endif %}
       </div>
-      {% if not e.contract_id and e.status.value == 'submitted' %}{{ result_form(base ~ '/exports/' ~ e.id) }}{% endif %}
+      {% if not e.contract_id and e.status.value == 'submitted' %}
+        {% if e.id in legacy_trials %}
+        <p class="bd-alert">旧テスト設定の結果は取り込めません。
+          {% if current_user.is_admin %}<a class="bd-link" href="{{ base }}/trial?export_id={{ e.id }}">試運転の整理へ</a>{% else %}管理者に確認してください。{% endif %}</p>
+        {% else %}{{ result_form(base ~ '/exports/' ~ e.id) }}{% endif %}
+      {% endif %}
       {% else %}<p class="bd-pad">出力履歴はありません。</p>{% endfor %}
     </section>
     {% if contract_log %}
@@ -163,11 +170,13 @@
       <div class="bd-item"><b>提出期限　{{ g.deadline or '未登録' }}</b><b>振替日　{{ g.withdrawal_date or '未登録' }}</b>
       {% if current_user.is_admin %}<span>委託者　•••{{ saved.collector_code[-4:] }}</span><span>入金先　{{ saved.withdrawal_bank_code }}　•••{{ saved.collector_account_number[-4:] }}</span>{% endif %}</div>
       <p class="bd-note">全銀形式　120バイト　／　cp932　／　{{ '改行あり' if saved.line_separator=='CRLF' else '改行なし' }}</p>
+      <p class="bd-note">新規コード　{{ '常に 0' if cfg.new_code_policy == 'zero' else '初回 1・変更 2・その他 0' }}{% if not cfg.new_code_policy %}（旧契約・指定を要照合）{% endif %}</p>
     </section>
     <section class="bd-box">
       <div class="bd-top bd-between"><h2>対象の家族</h2><b>{{ g.claims|length }}件　{{ yen(g.amount) }}</b></div>
       {% for claim in g.claims %}{% set row=rows[claim.id] %}
       <div class="bd-item"><b>{{ row.name }}</b>{% if manage %}<span>{{ row.bank }}　•••{{ row.number }}</span>{% endif %}
+        {% if manage %}<span>新規コード {{ '0' if not e and cfg.new_code_policy == 'zero' else row.new_code or '未設定' }}</span>{% endif %}
         {% if row.result %}<span class="bd-tag {{ 'hold' if row.result[0]=='failed' else 'result_imported' }}">{{ row.result[1] }}</span>{% endif %}
         <strong>{{ yen(row.amount) }}</strong></div>
       {% endfor %}

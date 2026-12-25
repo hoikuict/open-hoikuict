@@ -175,6 +175,26 @@ class MonthlyDebits(TestCase):
             409,
         )
 
+    def test_zero_policy_writes_zero_for_new_and_changed_accounts_only_in_that_contract(self):
+        s = self.session
+        setting = self.settings[0]
+        setting.contract_config = dict(setting.contract_config, new_code_policy="zero")
+        verify_setting(setting, "園長")
+        # Even first-use and changed accounts already stored before the contract was revised
+        # must honor this contract's code on the generated file and its saved snapshot.
+        self.profiles[1].new_code = "2"
+        s.commit()
+        self.assertEqual([p.new_code for p in self.profiles], ["1", "2", "1"])
+        a = self.create(self.a)
+        b = self.create(self.b)
+        records = build_zengin_file(s, a).splitlines()[1:-2]
+        self.assertEqual([(r[90:91], int(r[91:111])) for r in records], [(b"0", 500), (b"0", 501)])
+        self.assertEqual(build_zengin_file(s, b).splitlines()[1][90:91], b"1")
+        lines = s.exec(select(ZenginExportLine).where(ZenginExportLine.zengin_export_id == a))
+        self.assertEqual([line.bank_snapshot["new_code"] for line in lines], ["0", "0"])
+        mark_zengin_export_submitted(s, a)
+        self.assertEqual([p.new_code for p in self.profiles], ["1", "2", "1"])
+
     def test_single_bank_and_agency_share_the_same_flow(self):
         s = self.session
         f = self.profiles[-1]
