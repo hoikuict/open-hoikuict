@@ -1,0 +1,209 @@
+{% extends 'base.html' %}
+{% block title %}月次振替 | open-hoikuict{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static_asset_url('css/billing-debits.css') }}">{% endblock %}
+{% block body_end %}<script src="{{ static_asset_url('js/billing-debits.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% set base='/billing/debits/' ~ cycle.id %}
+{% set statuses={'created':'未提出','submitted':'結果待ち','result_imported':'取込済み','canceled':'取消済み','superseded':'差し替え済み'} %}
+{% macro yen(amount) %}{{ '{:,}'.format(amount) }}円{% endmacro %}
+{% macro date_md(value) %}{{ '%d月%d日'|format(value.month,value.day) if value else '未登録' }}{% endmacro %}
+{% macro account(row) %}{% if manage and row.child_id %}/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child_id }}#account-profile{% else %}/billing/accounts?cycle_id={{ cycle.id }}{% endif %}{% endmacro %}
+{% macro result_form(target) %}
+    <p class="bd-info">提出を記録済みです。契約先で受付を確認し、この提出分の全銀形式の結果ファイルを選んでください。</p>
+    <form class="bd-box bd-pad bd-stack" id="bd-result" action="{{ target }}/results" method="post" enctype="multipart/form-data">
+      <label>振替結果ファイル<input type="file" name="file" required></label><input type="hidden" name="preview" value="">
+      <div id="bd-feedback" role="status" aria-live="polite"></div>
+      <div class="bd-between"><button type="button" class="bd-button" id="bd-check">結果を照合する</button>
+      <button class="bd-button primary" id="bd-import" disabled>照合した結果を取り込む</button></div>
+    </form>
+{% endmacro %}
+{% macro stage(g) %}
+  {% if g.export %}<span class="bd-tag {{ g.export.status.value }}">{{ statuses[g.export.status.value] }}</span>
+  {% elif plan.blocked or not editable %}<span class="bd-tag hold">要確認</span>
+  {% elif g.needs_review %}<span class="bd-tag hold">金額確認</span>
+  {% else %}<span class="bd-tag">作成可能</span>{% endif %}
+{% endmacro %}
+{% macro route(g, claims, index) %}
+  {% set target=base ~ '?contract_id=' ~ g.setting.id if g else '/billing/accounts?cycle_id=' ~ cycle.id %}
+  {% set tone='problem' if not g else 'agency' if g.config.service=='agency' else 'second' if index%2 else '' %}
+  <div class="bd-flow {{ tone }}">
+    <div class="bd-sources">
+    {% for claim in claims %}
+      {% set row=rows[claim.id] %}
+      <a class="bd-person" {% if manage %}href="{{ account(row) }}"{% endif %}>
+        <span class="bd-avatar">{{ row.name[0] }}</span><b>{{ row.name }}</b>
+        {% if manage %}<small>{{ row.bank }}</small>{% endif %}
+        <strong>{{ yen(row.amount) }}</strong>
+      </a>
+    {% endfor %}
+    </div>
+    <div class="bd-wires" aria-hidden="true"><svg></svg></div>
+    <a class="bd-target" {% if g or manage %}href="{{ target }}"{% endif %}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      {% if not g %}<path d="M12 2 2 21h20ZM12 9v5m0 2v2"/>{% elif g.config.service=='agency' %}<path d="M10 3H3v7h7ZM21 3h-7v7h7ZM15 15H9v7h6ZM6 10v2h12v-2m-6 2v3"/>{% else %}<path d="M3 9h18L12 3 3 9ZM5 12v6m5-6v6m4-6v6m5-6v6M3 21h18"/>{% endif %}
+      </svg>
+      <div><b>{{ g.config.title if g else '要確認' }}</b>
+      <small>{{ ('収納代行' if g.config.service=='agency' else '直接契約') if g else '割当を確認' }} · {{ claims|length }}件</small></div>
+      <strong>{{ yen(g.amount if g else pending_total) }}</strong>
+    </a>
+  </div>
+{% endmacro %}
+<section id="billing-debits">
+  <div class="bd-between">
+    <a class="bd-link" href="/billing/">‹ 請求・Zenginへ戻る</a>
+    <span class="bd-muted">{{ cycle.year_month }} 請求分</span>
+  </div>
+  <nav aria-label="口座振替" class="bd-tabs">
+    <a href="{{ base }}" {% if not history %}aria-current="page"{% endif %}>月次振替</a>
+    {% if current_user.is_admin %}<a href="/billing/bank-setting/contracts?year_month={{ cycle.year_month }}">振替契約</a>{% endif %}
+    {% if manage %}<a href="/billing/accounts?cycle_id={{ cycle.id }}">家族口座</a>{% endif %}
+    <a href="{{ base }}?history=1" {% if history %}aria-current="page"{% endif %}>操作履歴</a>
+  </nav>
+  {% if error %}<div role="alert" class="bd-alert">{{ error }}</div>{% endif %}
+  {% if message %}<div role="status" class="bd-info">{{ message }}</div>{% endif %}
+  {% if history %}
+    <h1>操作履歴</h1>
+    <section class="bd-box">
+      <h2>{{ cycle.year_month }} の出力・提出・取込</h2>
+      {% for e in exports %}
+      {% set cfg=e.settings_snapshot.get('contract_config',{}) if e.settings_snapshot is mapping else {} %}
+      <div class="bd-item">
+        <div><b>#{{ e.id }}　{{ cfg.title or '従来の園設定' }}</b>　<span class="bd-tag {{ e.status.value }}">{{ statuses[e.status.value] }}</span>
+          <small>作成 {{ e.created_at|jst_datetime }}　{{ e.created_by }}　振替日 {{ e.withdrawal_date }}</small>
+          {% if e.submitted_at %}<small>提出記録 {{ e.submitted_at|jst_datetime }}</small>{% endif %}
+          {% if e.result_imported_at %}<small>結果取込 {{ e.result_imported_at|jst_datetime }}</small>{% endif %}
+          {% if current_user.is_admin and e.canceled_at %}<small>取消 {{ e.canceled_at|jst_datetime }}　{{ e.canceled_by }}　{{ e.canceled_reason }}</small>{% endif %}
+          {% if e.superseded_by_export_id %}<small>差し替え先 #{{ e.superseded_by_export_id }}　{% if current_user.is_admin %}{{ e.reissue_reason }}{% endif %}</small>{% endif %}
+        </div>
+        <strong>{{ e.total_count }}件　{{ yen(e.total_amount) }}</strong>
+        {% if e.contract_id and e.status.value in ['created','submitted','result_imported'] %}<a class="bd-link" href="{{ base }}?contract_id={{ e.contract_id }}">詳細 ›</a>{% endif %}
+      </div>
+      {% if not e.contract_id and e.status.value == 'submitted' %}{{ result_form(base ~ '/exports/' ~ e.id) }}{% endif %}
+      {% else %}<p class="bd-pad">出力履歴はありません。</p>{% endfor %}
+    </section>
+    {% if contract_log %}
+    <section class="bd-box"><h2>全月の契約設定変更・直近30件</h2>
+      {% for log in contract_log %}<div class="bd-item">契約 #{{ log.setting_id }}　{{ log.changed_by_name_snapshot }}　{{ log.changed_at|jst_datetime }}</div>{% endfor %}
+    </section>
+    {% endif %}
+  {% elif not selected %}
+    <div class="bd-between">
+      <div><h1>{{ cycle.year_month[:4] }}年{{ cycle.year_month[5:]|int }}月の口座振替</h1>
+        <p class="bd-muted">家族が利用する契約ごとに提出先を分けます。</p>
+      </div>
+      <div class="bd-total">振替対象　{{ plan.claims|length }}件　<strong>{{ yen(total) }}</strong></div>
+    </div>
+    {% if plan.issue %}<p class="bd-alert">{{ plan.issue }}</p>{% endif %}
+    {% if plan.payment_conflicts %}
+      <div class="bd-alert"><b>要確認　支払方法が異なる請求 {{ plan.payment_conflicts|length }}件</b>
+        <p>家族口座は口座振替ですが、当月の請求は別の支払方法です。下記は振替合計に含まれません。確認が済むまで新規作成と月の完了を保留します。</p>
+        <p>{% if manage %}この月の家族口座で支払方法を確認して再保存してください。{% else %}家族口座の担当者にこの月の支払方法の確認と再保存を依頼してください。{% endif %}</p>
+        {% for claim in plan.payment_conflicts %}{% set row=rows[claim.id] %}
+        <div class="bd-between"><span>{{ row.name }}　{{ {'cash':'現金','bank_transfer':'銀行振込','exempt':'免除'}[claim.payment_method.name] }}　{{ yen(claim.total_amount) }}</span>
+          {% if manage %}<a href="{{ account(row) }}">支払方法を確認 ›</a>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% if plan.unassigned %}
+      <div class="bd-alert"><b>要確認　{{ plan.unassigned|length }}件　{{ yen(pending_total) }}</b>　全件の割当を確認するまで新規作成を保留します。
+      {% for claim in plan.unassigned %}{% set row=rows[claim.id] %}
+      <div class="bd-between"><span>{{ row.name }}　{{ row.issue }}</span>{% if manage %}<a href="{{ account(row) }}">割当を確認 ›</a>{% endif %}</div>
+      {% endfor %}</div>
+    {% endif %}
+    {% for claim_id,issue in plan.account_issues.items() %}{% set row=rows[claim_id] %}
+    <div class="bd-alert bd-between"><span>{{ row.name }}　{{ issue }}</span>
+      {% if manage %}<a href="{{ account(row) }}">口座を確認 ›</a>{% endif %}
+    </div>
+    {% endfor %}
+    {% for g in groups if g.issue %}
+    <div class="bd-alert bd-between"><span>{{ g.config.title }}　{{ g.issue }}</span>
+      {% if current_user.is_admin %}<a href="/billing/bank-setting/contracts/{{ g.setting.id }}?year_month={{ cycle.year_month }}">契約を確認 ›</a>{% endif %}
+    </div>
+    {% endfor %}
+    <section class="bd-box">
+      <div class="bd-between bd-top"><h2>請求の振り分け</h2>
+        {% if manage %}<a class="bd-link" href="/billing/accounts?cycle_id={{ cycle.id }}">家族口座を確認 ›</a>{% endif %}
+      </div>
+      {% if plan.claims %}
+      <div class="bd-routes">
+        <div class="bd-flow bd-label"><span>家族{% if manage %}・引落口座{% endif %}</span><span></span><span>提出先・金額</span></div>
+        {% for g in groups %}{{ route(g,g.claims,loop.index0) }}{% endfor %}
+        {% if plan.unassigned %}{{ route(none,plan.unassigned,0) }}{% endif %}
+      </div>
+      {% else %}<p class="bd-pad">この月に口座振替の対象となる請求はありません。</p>{% endif %}
+    </section>
+    {% if groups %}
+    <section class="bd-box">
+      <div class="bd-between bd-top"><h2>提出先別の手続き</h2><span>結果取込　{{ done }} / {{ groups|length }} 契約　{% if failed %}振替不能 {{ failed }}件{% endif %}</span></div>
+      <div class="bd-grid bd-label"><span>振替契約</span><span>提出期限</span><span>振替日</span><span>金額</span><span>状況</span><span>操作</span></div>
+      {% for g in groups %}
+      <div class="bd-grid">
+        {% set original=g.export.settings_snapshot if g.export else g.setting %}
+        <div><b>{{ g.config.title }}</b><small>{{ g.claims|length }}件{% if current_user.is_admin %} · 委託者末尾 {{ (original.collector_code or '')[-4:] }}{% endif %}</small></div>
+        <span data-caption="提出期限">{{ date_md(g.deadline) }}</span>
+        <span data-caption="振替日">{{ date_md(g.withdrawal_date) }}</span>
+        <strong data-caption="金額">{{ yen(g.amount) }}</strong>
+        <div>{{ stage(g) }}{% if g.failed_count %}<small>振替不能 {{ g.failed_count }}件</small>{% endif %}</div>
+        <a class="bd-button {{ 'primary' if not g.export and not plan.blocked else '' }}" href="{{ base }}?contract_id={{ g.setting.id }}">
+          {% if g.export %}{{ {'created':'提出内容','submitted':'結果取込','result_imported':'結果を見る'}[g.export.status.value] }}{% elif g.needs_review %}金額確認{% elif plan.blocked or not editable %}詳細{% else %}作成へ{% endif %} ›
+        </a>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+  {% else %}
+    {% set g=selected %}{% set e=g.export %}
+    {% set cfg=g.config %}{% set target=base ~ '/exports/' ~ e.id if e else base ~ '/contracts/' ~ g.setting.id %}
+    {% set saved=e.settings_snapshot if e else g.setting %}
+    <div class="bd-between"><div><h1>{{ cfg.title }}　{{ stage(g) }}</h1><p class="bd-muted">{{ cfg.provider }}　／　{{ '収納代行' if cfg.service=='agency' else '直接契約' }}</p></div>
+      <a class="bd-link" href="{{ base }}">‹ 月次振替へ</a></div>
+    <section class="bd-box">
+      <div class="bd-between bd-top"><h2>振替内容{% if e %}　#{{ e.id }}{% endif %}</h2>{% if current_user.is_admin %}<a class="bd-link" href="/billing/bank-setting/contracts/{{ g.setting.id }}?year_month={{ cycle.year_month }}">契約の確認 ›</a>{% endif %}</div>
+      <div class="bd-item"><b>提出期限　{{ g.deadline or '未登録' }}</b><b>振替日　{{ g.withdrawal_date or '未登録' }}</b>
+      {% if current_user.is_admin %}<span>委託者　•••{{ saved.collector_code[-4:] }}</span><span>入金先　{{ saved.withdrawal_bank_code }}　•••{{ saved.collector_account_number[-4:] }}</span>{% endif %}</div>
+      <p class="bd-note">全銀形式　120バイト　／　cp932　／　{{ '改行あり' if saved.line_separator=='CRLF' else '改行なし' }}</p>
+    </section>
+    <section class="bd-box">
+      <div class="bd-top bd-between"><h2>対象の家族</h2><b>{{ g.claims|length }}件　{{ yen(g.amount) }}</b></div>
+      {% for claim in g.claims %}{% set row=rows[claim.id] %}
+      <div class="bd-item"><b>{{ row.name }}</b>{% if manage %}<span>{{ row.bank }}　•••{{ row.number }}</span>{% endif %}
+        {% if row.result %}<span class="bd-tag {{ 'hold' if row.result[0]=='failed' else 'result_imported' }}">{{ row.result[1] }}</span>{% endif %}
+        <strong>{{ yen(row.amount) }}</strong></div>
+      {% endfor %}
+    </section>
+    {% if not e %}
+      {% if plan.blocked or not editable %}
+      <div class="bd-alert">{{ g.issue or plan.issue or '要確認の家族や契約があります。月次振替の一覧で確認してください。' }}</div>
+      {% elif g.needs_review and not current_user.is_admin %}<p>管理者に取消後の金額確認を依頼してください。</p>
+      {% else %}
+      <form method="post" action="{{ target }}" class="bd-between bd-info">
+        <input type="hidden" name="preview" value="{{ g.preview }}">
+        <span>{{ '取消後の対象と金額を再確認してください。' if g.needs_review else '作成後の提出は園が別途行います。ここから銀行へは送信されません。' }}</span>
+        <button class="bd-button primary" name="action" value="{{ 'review' if g.needs_review else 'create' }}">{{ '金額を確認して保存' if g.needs_review else '作成する' }}</button>
+      </form>
+      {% endif %}
+    {% elif e.status.value=='created' %}
+      {% if current_user.is_admin %}
+      <div class="bd-info bd-between">銀行へ提出する前に内容をご確認ください。
+        <a class="bd-button primary" href="/billing/zengin/exports/{{ e.id }}/download">全銀ファイルをダウンロード</a></div>
+      <form method="post" action="{{ target }}" class="bd-box bd-pad bd-between">
+        <label><input type="checkbox" name="confirmed" value="true" required> 契約先へ提出済みです。提出後は取消・差し替えができません。</label>
+        <button class="bd-button primary" name="action" value="submit">提出を記録する</button>
+      </form>
+      {% for action,title in [('cancel','取消して修正'),('replace','同じ内容で差し替え')] %}
+      <details class="bd-box bd-pad"><summary>{{ title }}</summary>
+        <form method="post" action="{{ target }}" class="bd-stack">
+          <label>{{ '取消' if action=='cancel' else '差し替え' }}理由（必須・500字以内）<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+          <label><input type="checkbox" name="confirmed" value="true" required> 銀行への提出・アップロードはまだ行っていません。取得済みの旧版は破棄します。</label>
+          <button class="bd-button" name="action" value="{{ action }}">{{ title }}</button>
+        </form>
+      </details>
+      {% endfor %}
+      {% else %}<p class="bd-info">管理者にダウンロードと提出を依頼してください。</p>{% endif %}
+    {% elif e.status.value=='submitted' %}
+    {{ result_form(target) }}
+    {% else %}<p class="bd-info">この契約の結果を取り込みました。ほかの提出分の進捗は月次振替で確認できます。</p>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

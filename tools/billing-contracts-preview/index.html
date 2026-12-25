@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>振替契約と月次の口座振替｜open-hoikuict 試用版</title>
+<style>body{margin:0;color-scheme:light dark;background:light-dark(#f5f7fc,#121925)}</style>
+</head>
+<body>
+<div id="hb142" lang="ja">
+<style>
+#hb142{
+ --ink:light-dark(#192941,#e6edfa);--mut:light-dark(#536680,#b1bfd6);--line:light-dark(#dce4ef,#374359);
+ --paper:light-dark(white,#1d2737);--canvas:light-dark(#f5f7fc,#121925);--alt:light-dark(#f8fafe,#222e41);
+ --violet:light-dark(#4c45cb,#b0acff);--tint:light-dark(#eeeeff,#302f55);--button:light-dark(#4e46d9,#aca6ff);--on:light-dark(white,#18163e);
+ --teal:light-dark(#007b71,#63d8c9);--mint:light-dark(#e3f7f2,#153e3d);--bad:light-dark(#ac3542,#ffabb5);--pink:light-dark(#fff0ef,#4b252f);
+ --warm:light-dark(#95500b,#ffcc86);--sand:light-dark(#fff5dd,#46341f);--band:light-dark(#202e48,#10182a);
+ color:var(--ink);background:var(--canvas);font:14px/1.6 system-ui,"Yu Gothic UI",Meiryo,sans-serif;font-variant-numeric:tabular-nums;
+ text-align:left;overflow-wrap:anywhere;isolation:isolate;container-type:inline-size;
+}
+#hb142 *{box-sizing:border-box;min-width:0}
+#hb142 :is(h1,h2,h3,p,ul,dl,dd,dt,ol){margin:0}
+#hb142 h1{font-size:23px;line-height:1.4;letter-spacing:.015em;font-weight:720}
+#hb142 h2{font-size:16px;line-height:1.5;font-weight:700}
+#hb142 h3{font-size:14px;font-weight:700}
+#hb142 small,#hb142 .hint{font-size:12px;line-height:1.55;color:var(--mut)}
+#hb142 .hint{display:block}
+#hb142 b,#hb142 strong{font-weight:680}
+#hb142 svg{flex:none;display:inline-block;vertical-align:middle}
+#hb142 :is(input,button,select,textarea){font:inherit;color:inherit;border:1px solid var(--line);background:var(--paper);border-radius:7px;max-width:100%;margin:0}
+#hb142 :is(input:not([type=checkbox]),select,textarea){padding:8px 10px;width:100%;min-height:40px}
+#hb142 input[type=checkbox]{width:17px;height:17px;flex:none;accent-color:var(--violet)}
+#hb142 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 13px;font-weight:600;min-height:38px;line-height:1.5;cursor:pointer;transition:background .13s,border-color .13s}
+#hb142 button:hover:not(:disabled){background:var(--alt);border-color:var(--violet);color:var(--violet)}
+#hb142 button.primary{color:var(--on);border-color:var(--button);background:var(--button)}
+#hb142 button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--button) 87%,var(--ink));color:var(--on)}
+#hb142 button:disabled{background:var(--alt);border-color:var(--line);color:var(--mut);cursor:not-allowed;opacity:.7}
+#hb142 button.text{color:var(--violet);background:transparent;border-color:transparent;padding:3px 4px;min-height:31px}
+#hb142 button.danger{background:var(--bad);border-color:var(--bad);color:var(--paper)}
+#hb142 :focus-visible{outline:3px solid #858bff;outline-offset:2px}
+#hb142 .flex{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#hb142 .between{justify-content:space-between}
+#hb142 .stack{display:grid;gap:16px}
+#hb142 .compact{gap:6px}
+#hb142 .push{margin-left:auto}
+#hb142 .band{background:var(--band);color:#fff}
+#hb142 .bar,#hb142 .area{max-width:1100px;margin:auto;padding:0 26px}
+#hb142 .bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#hb142 .band .bar{padding-block:13px;justify-content:space-between;padding-right:65px}
+#hb142 .tagline{font-size:12px;color:#d7e5fd;display:flex;align-items:center;gap:7px;font-weight:650;letter-spacing:.04em}
+#hb142 .picker{display:flex;background:#101c31;padding:4px;border-radius:10px;gap:3px}
+#hb142 .picker button{border:0;background:transparent;color:#dce4f5;font-size:13px;padding:6px 17px;min-height:35px;flex:1 1 auto;white-space:nowrap}
+#hb142 .picker button:hover:not(:disabled){background:#384961;color:#fff}
+#hb142 .picker button[aria-pressed=true],#hb142 .picker button[aria-pressed=true]:hover{background:#fff;color:#2a3274;box-shadow:0 1px 3px #121b3150}
+#hb142 .band select{width:auto;background:#2b3d59;color:white;border-color:#526581;font-size:13px;padding:5px;min-height:35px;color-scheme:dark}
+#hb142 .band label{color:#d7e5fd;font-size:12px;gap:8px}
+#hb142 .tools{background:var(--paper);border-bottom:1px solid var(--line)}
+#hb142 .identity{display:flex;align-items:center;gap:8px;font-size:13px;padding-block:14px}
+#hb142 .wordmark{font-size:16px;letter-spacing:-.4px;font-weight:760;color:var(--ink);display:flex;align-items:center;gap:8px}
+#hb142 .mark,#hb142 .square{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:var(--tint);color:var(--violet)}
+#hb142 .mark{background:var(--button);color:var(--on);width:28px;height:28px;border-radius:8px}
+#hb142 .dotsep{color:var(--line);font-size:17px;margin:0 4px}
+#hb142 .safety{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+#hb142 .tabs{gap:22px}
+#hb142 .tabs button{color:var(--mut);font-size:14px;border:0;border-bottom:3px solid transparent;background:none;border-radius:0;min-height:44px;padding:7px 3px 10px}
+#hb142 .tabs button[aria-current=page]{color:var(--violet);border-bottom-color:var(--violet)}
+#hb142 .tabs .num{border-radius:6px;padding:1px 6px;font-size:11px;background:var(--canvas)}
+#hb142 .area{padding-block:22px 24px}
+#hb142 .intro p{font-size:13px;color:var(--mut);margin-top:4px}
+#hb142 .metric{text-align:right;font-size:13px;font-weight:600;color:var(--mut)}
+#hb142 .metric strong{font-size:24px;line-height:1.35;color:var(--ink);letter-spacing:.01em;margin-left:10px}
+#hb142 .metric strong span{font-size:15px;margin-left:3px}
+#hb142 .box{background:var(--paper);border-radius:13px;border:1px solid var(--line);box-shadow:0 2px 4px #10204b04}
+#hb142 .pad{padding:18px 20px}
+#hb142 .head{padding:14px 20px;border-bottom:1px solid var(--line)}
+#hb142 .head h2{display:flex;align-items:center;gap:8px}
+#hb142 .pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:620;line-height:1.5;border-radius:6px;padding:3px 8px;color:var(--violet);background:var(--tint);white-space:nowrap}
+#hb142 .ok,#hb142 .green{--violet:var(--teal);--tint:var(--mint)}
+#hb142 .error,#hb142 .red{--violet:var(--bad);--tint:var(--pink)}
+#hb142 .amber{--violet:var(--warm);--tint:var(--sand)}
+#hb142 .dim{--violet:var(--mut);--tint:var(--canvas)}
+#hb142 .message{padding:13px 16px;border-radius:9px;color:var(--violet);background:var(--tint);font-size:13px}
+#hb142 .message button{color:var(--violet);border-color:currentColor}
+#hb142 .route{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,15%) minmax(0,1fr);gap:0;padding:15px 22px 20px}
+#hb142 .cap{font-size:12px;font-weight:660;color:var(--mut);letter-spacing:.05em;margin-bottom:9px}
+#hb142 .sources,#hb142 .ends{display:flex;flex-direction:column;gap:8px;justify-content:space-around}
+#hb142 button.source,#hb142 button.end{position:relative;width:100%;text-align:left;justify-content:flex-start;padding:9px 12px;gap:10px;min-height:52px;font-size:13px;font-weight:500}
+#hb142 button.source .from{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1}
+#hb142 .from small{font-weight:400}
+#hb142 button.end{padding:14px 15px;border-color:color-mix(in srgb,var(--violet) 23%,var(--line));background:color-mix(in srgb,var(--tint) 65%,var(--paper))}
+#hb142 button.end .square{background:var(--paper);width:39px;height:39px}
+#hb142 .end strong{font-size:15px}
+#hb142 .sum{margin-left:auto;text-align:right;white-space:nowrap;font-size:14px;font-weight:700}
+#hb142 .end .sum{font-size:17px}
+#hb142 .chev{color:var(--mut)}
+#hb142 .initial{width:28px;height:28px;border-radius:50%;background:var(--tint);color:var(--violet);display:grid;place-items:center;font-weight:660;font-size:12px;flex:none}
+#hb142 .wires{width:100%;align-self:stretch;position:relative}
+#hb142 .wires svg{position:absolute;inset:0;overflow:visible;width:100%;height:100%;pointer-events:none}
+#hb142 .gridRow{display:grid;grid-template-columns:1.6fr 1fr 1fr .8fr 1fr 1.25fr;align-items:center;gap:8px;padding:14px 20px;font-size:13px}
+#hb142 .gridRow+.gridRow{border-top:1px solid var(--line)}
+#hb142 .gridRow .right{text-align:right}
+#hb142 .gridRow .money{font-size:14px;font-weight:670;text-align:right}
+#hb142 .gridRow>span.right:not(:last-child),#hb142 .gridRow .money{padding-right:22px}
+#hb142 .gridRow .cell::before{display:none;content:attr(data-caption);font-size:12px;color:var(--mut);font-weight:400}
+#hb142 .thead{padding-block:8px;color:var(--mut);font-size:12px;font-weight:620;background:var(--alt)}
+#hb142 .gridRow:last-child{border-radius:0 0 12px 12px}
+#hb142 .gridRow button{font-size:13px;padding:7px 10px}
+#hb142 .family{grid-template-columns:1fr 1.45fr 1.3fr 1.2fr .85fr .6fr}
+#hb142 .item{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:13px 20px;font-size:13px}
+#hb142 .item+.item{border-top:1px solid var(--line)}
+#hb142 .item .grow{flex:1;min-width:110px}
+#hb142 .note{background:var(--alt);padding:11px 20px;border-top:1px solid var(--line);border-radius:0 0 13px 13px;font-size:12px;color:var(--mut)}
+#hb142 .trail{font-size:12px;color:var(--mut)}
+#hb142 .steps{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#hb142 .steps span{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--mut)}
+#hb142 .steps .done{color:var(--teal)}
+#hb142 .steps .current{color:var(--violet)}
+#hb142 .pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+#hb142 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px}
+#hb142 .wide{grid-column:1/-1}
+#hb142 .field{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:610}
+#hb142 .field :is(input,select,textarea){font-weight:400;font-size:14px}
+#hb142 .field small{font-weight:400}
+#hb142 .invalid small,#hb142 .invalid{color:var(--bad)}
+#hb142 [aria-invalid=true]{border-color:var(--bad)}
+#hb142 .check{display:flex;align-items:center;gap:9px;font-size:13px}
+#hb142 .buttons{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+#hb142 .compare{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:9px 16px;font-size:13px;border-bottom:1px solid var(--line)}
+#hb142 .compare:last-child{border:0}
+#hb142 .compare.changed{background:var(--tint)}
+#hb142 .compare.changed b{color:var(--violet)}
+#hb142 .subhead{padding:9px 16px;background:var(--alt);font-size:13px;border-bottom:1px solid var(--line)}
+#hb142 .muted{color:var(--mut)}
+#hb142 .empty{text-align:center;color:var(--mut);padding:28px 15px}
+#hb142 .empty p{margin-bottom:14px}
+#hb142 .foot{color:var(--mut);text-align:center;font-size:12px;padding:14px 12px 18px}
+#hb142 .helper{padding:12px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#hb142 .helper strong{display:flex;align-items:center;gap:5px;font-size:13px}
+#hb142 [hidden]{display:none!important}
+@container (max-width:860px){
+ #hb142 .bar,#hb142 .area{padding-inline:16px}
+ #hb142 .band .bar{padding-right:16px;gap:10px}
+ #hb142 .picker button{padding-inline:10px}
+ #hb142 .route{padding-inline:15px;grid-template-columns:1fr 11% 1fr}
+ #hb142 button.end,#hb142 button.source{gap:7px;padding:9px}
+ #hb142 button.source .from{gap:1px;flex-direction:column;align-items:flex-start}
+ #hb142 .gridRow{padding-inline:14px;grid-template-columns:1.35fr .9fr .85fr .8fr 1fr 1.15fr}
+ #hb142 .gridRow>span.right:not(:last-child),#hb142 .gridRow .money{padding-right:10px}
+ #hb142 .gridRow button{padding:7px;font-size:12px}
+ #hb142 .end .square{width:30px;height:30px}
+ #hb142 .tabs{gap:15px}
+}
+@container (max-width:720px){
+ #hb142 .picker{order:3;flex:1 1 100%}
+ #hb142 .bar,#hb142 .area{padding-inline:12px}
+ #hb142 .band .bar{padding:10px 12px;gap:7px}
+ #hb142 .identity{padding-block:9px;flex-wrap:wrap}
+ #hb142 .tools .org,#hb142 .tools .dotsep,#hb142 .tabs .num{display:none}
+ #hb142 .tabs{gap:4px;justify-content:space-between}
+ #hb142 .tabs button{flex:1;padding-inline:1px;font-size:13px;white-space:nowrap;gap:4px}
+ #hb142 .area{padding-top:14px}
+ #hb142 h1{font-size:20px}
+ #hb142 .head,#hb142 .pad,#hb142 .item{padding:13px}
+ #hb142 .metric{display:flex;align-items:baseline;gap:6px}
+ #hb142 .metric strong{font-size:20px;margin:0}
+ #hb142 .stack{gap:12px}
+ #hb142 .route{padding:12px;grid-template-columns:48% 10% 42%}
+ #hb142 button.end,#hb142 button.source{flex-direction:column;align-items:flex-start;gap:2px;padding:9px;line-height:1.4}
+ #hb142 .end .square,#hb142 .initial,#hb142 .chev{display:none}
+ #hb142 .source .sum,#hb142 .end .sum{margin:0;text-align:left;font-size:14px}
+ #hb142 .end strong{font-size:13px}
+ #hb142 .cap{font-size:11px;letter-spacing:0}
+ #hb142 .gridRow,#hb142 .family{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 12px}
+ #hb142 .gridRow .right{grid-column:2/-1}
+ #hb142 .gridRow .lead{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+ #hb142 .gridRow .cell:before{display:block}
+ #hb142 .gridRow .money{text-align:left;padding:0}
+ #hb142 .gridRow button{padding-inline:14px;font-size:13px}
+ #hb142 .thead{display:none}
+ #hb142 .fields,#hb142 .pair{grid-template-columns:1fr}
+ #hb142 .compare{padding-inline:10px;font-size:12px;gap:6px}
+ #hb142 .helper{padding-inline:10px;gap:5px}
+}
+@container (max-width:490px){
+ #hb142 .tabs button svg,#hb142 .picker button svg,#hb142 .safety svg{display:none}
+ #hb142 .picker button{padding-inline:5px;min-height:40px}
+ #hb142 .band label,#hb142 .band select{font-size:12px;gap:3px}
+ #hb142 .wordmark{font-size:14px;gap:5px}
+ #hb142 .mark{width:22px;height:22px}
+ #hb142 .safety{font-size:11px;gap:3px}
+ #hb142 .tagline{font-size:11px;gap:4px}
+ #hb142 .tabs button{font-size:12px}
+ #hb142 .head{gap:6px}
+ #hb142 .buttons button{flex:1 1 auto}
+ #hb142 .identity{gap:4px}
+ #hb142 .cell small{font-size:11px}
+ #hb142 .pill{font-size:11px;padding:3px 6px}
+ #hb142 .head h2{font-size:15px}
+ #hb142 .intro{gap:6px}
+ #hb142 .field :is(input,select,textarea){font-size:16px}
+}
+@media(pointer:coarse){#hb142 button,#hb142 .picker button,#hb142 .band select,#hb142 button.text{min-height:44px}#hb142 .check{min-height:44px}}
+</style>
+<div class="band"><div class="bar" id="hb-switch"></div></div>
+<div class="tools">
+ <div class="bar identity" id="hb-identity"></div>
+ <nav class="bar tabs" id="hb-menu" aria-label="請求入力"></nav>
+</div>
+<div class="area stack" id="hb-page"></div>
+<div class="foot">試用版 r1　·　架空データ専用　·　実際の口座情報は入力しないでください</div>
+<div role="status" aria-live="polite" style="position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden" id="hb-live"></div>
+</div>
+<script>
+(()=>{
+'use strict';
+const root=document.getElementById('hb142');
+const $=selector=>root.querySelector(selector);
+const page=$('#hb-page');
+const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+const yen=value=>Number(value).toLocaleString('ja-JP')+'円';
+const sum=rows=>rows.reduce((v,f)=>v+f.amount,0);
+const shortDate=s=>s?Number(s.slice(5,7))+'月'+Number(s.slice(8,10))+'日':'未設定';
+const masked=n=>n?'•••'+esc(n.slice(-4)):'未登録';
+const icons={
+ bank:'M3 9h18L12 3 3 9ZM5 12v6m5-6v6m4-6v6m5-6v6M3 21h18',
+ banks:'M2 8h12L8 4 2 8ZM4 11v6m4-6v6m4-6v6M2 20h12m2-15 6 4h-5m2 3v5m-2 3h5',
+ agent:'M10 3H3v7h7ZM21 3h-7v7h7ZM15 15H9v7h6ZM6 10v2h12v-2m-6 2v3',
+ user:'M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2',
+ users:'M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a3.5 3.5 0 0 1 0 6m2 4a4 4 0 0 1 3 4v1',
+ month:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18M7 14h3m4 0h3M7 17h3',
+ check:'m5 12 4 4L19 6',prev:'m14 6-6 6 6 6',next:'m9 6 6 6-6 6',
+ file:'M6 3h8l5 5v13H5V3h1Zm8 0v6h5M9 13h6m-6 4h4',
+ history:'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2',
+ flask:'M9 3h6m-5 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
+ safety:'M12 3 4 6v6q0 6 8 10 8-4 8-10V6ZM8.5 12l2.5 2.5 5-5',
+ flow:'M3 6h4c5 0 5 12 10 12h4m-4-4 4 4-4 4M3 18h4c2 0 2-1 3-2M14 8q1-2 3-2h4m-4-4 4 4-4 4',
+ sprout:'M12 21v-9M12 14C2 14 3 5 3 5s9 0 9 9Zm0-3c0-9 9-9 9-9s0 9-9 9Z',
+ plus:'M5 12h14M12 5v14',edit:'M4 16 17 3l4 4L8 20l-5 1Zm10-10 4 4',
+ info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 0v5m0-10v1'
+};
+function icon(k,n=17){return `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`}
+function btn(act,label,css='',arg='',disabled=false,extra=''){return `<button type="button" class="${css}" data-act="${act}" data-id="${esc(arg)}" ${disabled?'disabled':''} ${extra}>${label}</button>`}
+const badge=(s,cls='')=>`<span class="pill ${cls}">${s}</span>`;
+const notice=(s,cls='')=>`<div class="message ${cls}" ${cls==='error'?'role="alert"':''}>${s}</div>`;
+const box=(heading,content,extra='')=>`<section class="box"><div class="head flex between"><h2>${heading}</h2>${extra}</div>${content}</section>`;
+const opt=(v,text,selected)=>`<option value="${esc(v)}" ${v===selected?'selected':''}>${esc(text)}</option>`;
+const station=key=>`<span class="square">${icon(key,21)}</span>`;
+const {contractSections, familySections, contractErrors, familyErrors} = (() => {
+  function accountFields(garden) {
+    const types = [['1','普通'],['2','当座']];
+    if (!garden) types.push(['3','納税準備'],['9','その他']);
+    return [
+      {k:'bank',label:'銀行コード',digits:4,hint:'半角4桁'},
+      {k:'bankName',label:'銀行名カナ',optional:true,hint:'半角15バイト以内'},
+      {k:'branch',label:'支店コード',digits:3,hint:'半角3桁'},
+      {k:'branchName',label:'支店名カナ',optional:true,hint:'半角15バイト以内'},
+      {k:'type',label:'預金種目',options:types},
+      garden ? {k:'number',label:'園の口座番号',digits:7,hint:'先頭の0を含む半角7桁'}
+             : {k:'number',label:'口座番号',hint:'半角数字1〜7桁'}
+    ];
+  }
+  function contractSections() {
+    return [
+      {title:'振替契約',fields:[
+        {k:'title',label:'契約名',hint:'家族の口座登録時にも表示します。'},
+        {k:'provider',label:'提出先',hint:'金融機関名または収納代行会社名'},
+        {k:'service',label:'サービス',options:[['bank','金融機関との直接契約'],['agency','収納代行']]},
+        {k:'format',label:'ファイル仕様',options:[['zengin','全銀形式（120バイト）'],['unsupported','独自CSV（未対応）']]},
+        {k:'target',label:'対象金融機関のコード',wide:true,hint:'半角4桁。複数ある場合はカンマで区切ります。'},
+        {k:'start',label:'利用開始月',type:'month'},
+        {k:'end',label:'利用終了月',type:'month',optional:true},
+        {k:'date',label:'振替日',type:'date'},
+        {k:'deadline',label:'提出期限',type:'date'}
+      ]},
+      {title:'委託者情報',fields:[
+        {k:'facility',label:'園名',wide:true,hint:'園内の請求管理に使います。'},
+        {k:'collector',label:'委託者コード',digits:10,hint:'契約先が指定した半角10桁'},
+        {k:'name',label:'委託者名カナ',hint:'届け出た名義を半角40バイト以内で入力'},
+        {k:'prefix',label:'顧客番号用の施設コード',digits:3,wide:true,hint:'新規に採番するときに使う半角3桁'}
+      ]},
+      {title:'園の振替口座（入金先）',fields:accountFields(true)},
+      {title:'ファイル形式',fields:[
+        {k:'newline',label:'改行',options:[['CRLF','CRLF（改行あり）'],['NONE','NONE（改行なし）']],hint:'文字コード cp932 ・ コード区分 0'}
+      ]}
+    ];
+  }
+  function familySections(contracts) {
+    return [
+      {title:'支払方法と利用契約',fields:[
+        {k:'method',label:'支払方法',options:[['debit','口座振替'],['cash','現金'],['bank_transfer','銀行振込'],['exempt','免除']]},
+        {k:'status',label:'口座振替状態',options:[['not_set','未設定'],['paper_received','依頼書回収済'],['active','利用中'],['suspended','停止中']]},
+        {k:'contract',label:'利用契約',optional:true,options:[['','未割当'],...contracts.map(c=>[c.id,c.title])],hint:'未割当の口座振替は作成できません。'},
+        {k:'customer',label:'顧客番号',digits:20,hint:'契約ごとの半角20桁'},
+        {k:'start',label:'適用開始月',type:'month'},
+        {k:'end',label:'適用終了月',type:'month',optional:true}
+      ]},
+      {title:'家族の引落口座',fields:[
+        ...accountFields(false),
+        {k:'holder',label:'口座名義カナ',wide:true,hint:'半角30バイト以内'},
+        {k:'newCode',label:'新規コード',options:[['0','0 その他'],['1','1 初回'],['2','2 変更']]},
+        {k:'received',label:'依頼書回収日',type:'date',optional:true},
+        {k:'note',label:'備考',optional:true,wide:true}
+      ]}
+    ];
+  }
+  function check(data, sections, markers, required) {
+    const errors = {};
+    const bytes = {name:40,holder:30,bankName:15,branchName:15};
+    for (const {fields} of sections) for (const f of fields) {
+      const k=f.k, v=data[k] ?? '';
+      if (!v) {
+        if (!f.optional && required(k)) errors[k]=f.options?'選択してください。':'入力してください。';
+      } else if (v.trim()!==v) errors[k]='先頭と末尾の空白を取り除いてください。';
+      else if (markers[k]?.includes(v.toUpperCase().replace(/\s+/g,' '))) errors[k]='初期テスト値です。架空の記入例に変更してください。';
+      else if (f.options && !f.options.some(([value])=>value===v)) errors[k]='選択肢を確認してください。';
+      else if (f.digits && (v.length!==f.digits || /\D/.test(v))) errors[k]='半角数字'+f.digits+'桁で入力してください。';
+      else if (bytes[k] && !/^[0-9A-Z .()\/｡-ﾟ-]+$/.test(v)) errors[k]='半角カナ・英大文字・数字・空白・記号 - . ( ) / を使ってください。';
+      else if (bytes[k] && v.length>bytes[k]) errors[k]='半角'+bytes[k]+'バイト以内で入力してください。';
+      else if (f.type==='month' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) errors[k]='年月を確認してください。';
+      else if (f.type==='date' && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0,10)!==v)) errors[k]='日付を確認してください。';
+    }
+    if (data.end && data.end<data.start && !errors.start && !errors.end) errors.end='開始月以降を指定してください。';
+    return errors;
+  }
+  function contractErrors(c) {
+    const errors=check(c,contractSections(),{
+      facility:['OPEN-HOIKUICT テスト園','テスト園'],collector:['1234567890'],name:['HOIKU'],
+      bankName:['BANK'],branchName:['BRANCH'],number:['1234567']
+    },()=>true);
+    if (c.collector==='0742186395' && c.number==='0035824') errors.collector='旧モックのテスト値です。新しい記入例を使ってください。';
+    if (c.format==='unsupported') errors.format='この形式にはまだ対応していません。';
+    if (!errors.deadline && !errors.date && c.deadline>c.date) errors.deadline='提出期限は振替日以前にしてください。';
+    if (!errors.target) {
+      const codes=c.target.split(',').map(code=>code.trim());
+      if (codes.some(code=>!/^\d{4}$/.test(code))) errors.target='金融機関コードを半角数字4桁で入力し、複数の場合は半角カンマで区切ってください。';
+      else if (new Set(codes).size!==codes.length) errors.target='同じ金融機関コードが重複しています。';
+    }
+    return errors;
+  }
+  function familyErrors(f, contracts) {
+    const debit=f.method==='debit';
+    const active=debit && f.status==='active' && !!f.contract;
+    const errors=check(f,familySections(contracts),{
+      bankName:['BANK'],branchName:['BRANCH'],holder:['TANAKA TARO'],number:['7654321']
+    },k=>k==='method' || (debit && k==='status') || active);
+    if (f.number && !/^\d{1,7}$/.test(f.number)) errors.number='半角数字1〜7桁で入力してください。';
+    const selected=contracts.find(c=>c.id===f.contract);
+    if (debit && selected && f.bank && !errors.bank && !(selected.target||'').split(',').some(code=>code.trim()===f.bank)) {
+      errors.contract='この契約では指定の銀行を利用できません。利用契約か銀行コードを確認してください。';
+    }
+    return errors;
+  }
+  return {contractSections,familySections,contractErrors,familyErrors};
+})();
+const month='2027-01';
+const modes=[['single','銀行1行','bank'],['multi','複数銀行','banks'],['agency','収納代行','agent']];
+const examples=[['ready','入力済み'],['blank','未入力'],['partial','一部入力'],['error','エラー・テスト値'],['pending','提出後・結果待ち'],['done','取込後・振替不能あり']];
+const screens=[['home','月次振替','month'],['settings','振替契約','file'],['family','家族口座','users'],['log','操作履歴','history']];
+const banks={'9801':['若葉銀行','ﾜｶﾊﾞ'],'9802':['青空銀行','ｱｵｿﾞﾗ']};
+const nameFor=f=>banks[f.bank]?.[0]||f.bankName||f.bank||'口座未登録';
+const methodNames={cash:'現金',bank_transfer:'銀行振込',exempt:'免除',debit:'口座振替'};
+const tone=c=>!c?'red':c.service==='agency'?'amber':c.id==='b'?'green':'';
+const actionName={ready:'作成可能',built:'未提出',sent:'結果待ち',done:'取込済み',blocked:'要確認'};
+const stageTag=s=>badge(actionName[s],{ready:'',built:'amber',sent:'',done:'ok',blocked:'error'}[s]);
+function specimen(id,extra=0){
+ const a=id==='b',agency=id==='g'||extra>0,bank=a?'9802':'9801',inst=banks[bank],provider=agency?'ひなた収納サービス':inst[0];
+ return {id,title:extra?'ひなた収納・契約'+extra:agency?'ひなた収納':provider,provider,service:agency?'agency':'bank',
+ format:'zengin',target:agency?'9801,9802':bank,start:'2026-04',end:'',date:'2027-01-'+(a?'27':agency?'25':'12'),deadline:'2027-01-'+(a?'20':agency?'18':'06'),
+ facility:'こもれび保育園',collector:String(extra?8500000030+extra:a?8500000012:agency?8500000013:8500000011),name:'ｺﾓﾚﾋﾞﾎｲｸｴﾝ',prefix:'042',bank,bankName:inst[1],branch:'005',branchName:'ｺﾓﾚﾋﾞ',type:'1',number:a?'0200682':'0200681',newline:'CRLF',verified:true}
+}
+function demoFamily(i,m){
+ const other=i===2&&m!=='single',bank=other?'9802':'9801';
+ return {id:'f'+i,label:['桜井家','小川家','森家'][i],amount:[3000,1500,2000][i],contract:m==='agency'?'g':other?'b':'a',customer:'042'+String(20+i).padStart(17,'0'),
+ start:'2026-04',end:'',method:'debit',status:'active',bank,bankName:banks[bank][1],branch:'01'+i,branchName:'ﾋｶﾘ',type:'1',number:'042673'+i,holder:['ｻｸﾗｲ ﾊﾅ','ｵｶﾞﾜ ﾊﾙ','ﾓﾘ ｱｵｲ'][i],newCode:i===1?'1':'0',received:'2026-03-04',note:''}
+}
+function initial(m,example='ready'){
+ const contracts=(m==='multi'?['a','b']:m==='single'?['a']:['g']).map(id=>specimen(id));
+ const families=[0,1,2].map(i=>demoFamily(i,m));
+ if(example==='blank'){contracts.length=0;families.forEach(f=>{f.contract='';f.status='not_set';f.customer='';f.received=''})}
+ if(example==='partial')families[2].contract='';
+ if(example==='error')Object.assign(contracts[0],{collector:'1234567890',verified:false});
+ const state={contracts,families,example,batches:{},logs:[],count:0,recheck:new Set()};
+ if(['pending','done'].includes(example))contracts.forEach((c,i)=>{
+   const rows=families.filter(f=>f.contract===c.id);
+   const stage=example==='done'?'done':i?'built':'sent';
+   const failed=stage==='done'&&!i?[rows[0].id]:[];
+   state.batches[c.id]={stage,failed,serial:++state.count,rows:structuredClone(rows),contract:{...c}};
+   state.logs.unshift(c.title+'　'+actionName[stage]+'（見本）');
+ });
+ return state
+}
+let mode='multi',tab='home',db,edit=null,dirty=false,request=null,observer=null;
+const cache=new Map();
+const contract=id=>db.contracts.find(c=>c.id===id);
+const family=id=>db.families.find(f=>f.id===id);
+const batch=id=>db.batches[id];
+const held=f=>Object.values(db.batches).some(b=>b.rows.some(row=>row.id===f.id));
+const inside=item=>item.start<=month&&(!item.end||item.end>=month);
+function familyIssue(f){
+ const c=contract(f.contract);
+ if(!c)return '振替契約が未割当です';
+ if(!inside(c))return '契約が適用期間外です';
+ if(!inside(f))return '家族の適用期間外です';
+ if(f.status!=='active')return '口座振替が利用中になっていません';
+ const e=Object.values(familyErrors(f,db.contracts));
+ if(e.length)return e[0];
+ if(!['1','2'].includes(f.type))return 'この見本の契約は普通・当座が対象です';
+ if(db.families.some(o=>o.id!==f.id&&o.method==='debit'&&o.contract===f.contract&&o.customer===f.customer&&inside(o)))return '同じ契約に顧客番号の重複があります';
+ return ''
+}
+function plan(){
+ const rows=db.families.filter(f=>f.method==='debit');
+ const unresolved=rows.filter(f=>!held(f)&&(familyIssue(f)||batch(f.contract)));
+ const groups=db.contracts.map(c=>{
+   const b=batch(c.id),members=b?b.rows:rows.filter(f=>!unresolved.includes(f)&&f.contract===c.id);
+   const error=Object.values(contractErrors(c))[0]||(!c.verified?'契約内容を照合してください':'');
+   return {c,rows:members,error,stage:b?.stage||'ready',b}
+ }).filter(g=>g.rows.length);
+ const blocked=unresolved.length>0||groups.some(g=>g.error);
+ groups.forEach(g=>{if((blocked||db.recheck.has(g.c.id))&&!g.b)g.stage='blocked'});
+ return {rows,groups,unresolved,blocked}
+}
+function modeSafe(id){return modes.some(m=>m[0]===id)}
+function record(text){db.logs.unshift(text)}
+function announce(msg){$('#hb-live').textContent=msg}
+function remember(){
+ const api=window.openai;
+ if(api?.setWidgetState)api.setWidgetState({modelContent:{pattern:modes.find(x=>x[0]===mode)[1]},privateContent:{mode}})?.catch(()=>{})
+}
+function switchTo(m,example){
+ if(!modeSafe(m))return;
+ mode=m;
+ db=!example&&cache.has(m)?cache.get(m):initial(m,example);
+ cache.set(m,db);
+ navigate('home');
+}
+function chrome(){
+ $('#hb-switch').innerHTML=`<span class="tagline">${icon('flask',17)} モック試用</span>
+ <div class="picker" role="group" aria-label="運用パターン">${modes.map(([k,n,i])=>btn('mode',icon(i)+n,'',k,false,'aria-pressed="'+(mode===k)+'"')).join('')}</div>
+ <label class="flex">状態見本<select id="hb-case" aria-label="状態見本">${examples.map(([k,l])=>opt(k,l,db.example)).join('')}${db.example==='custom'?opt('custom','変更中','custom'):''}</select></label>`;
+ $('#hb-identity').innerHTML=`<div class="wordmark"><span class="mark">${icon('sprout',20)}</span>open-hoikuict</div><span class="dotsep">/</span><span class="org">請求入力</span><span class="dotsep">/</span><span class="org">こもれび保育園</span><span class="safety">${icon('safety',16)} 架空データ・送信なし</span>`;
+ $('#hb-menu').innerHTML=screens.map(([k,n,i])=>btn('nav',icon(i)+n+(k==='settings'||k==='family'?`<span class="num">${k==='settings'?db.contracts.length:db.families.length}</span>`:''),'',k,false,tab===k?'aria-current="page"':'')).join('');
+}
+function draw(html,message='',top=true){
+ observer?.disconnect();observer=null;
+ chrome();
+ page.innerHTML=(message?notice(icon('check')+' '+esc(message),'ok'):'')+html;
+ announce(message||page.querySelector('h1')?.textContent||'');
+ if(top&&root.getBoundingClientRect().top<0)root.scrollIntoView({block:'start'});
+}
+function navigate(next,message=''){
+ tab=next;edit=null;request=null;dirty=false;
+ if(next==='home')home(message);
+ else if(next==='settings')settings(message);
+ else if(next==='family')families(message);
+ else logs()
+}
+const intro=(title,subtitle,tools='')=>`<div class="flex between intro"><div><h1>${title}</h1>${subtitle?'<p>'+subtitle+'</p>':''}</div>${tools}</div>`;
+const back=(t='一覧へ戻る')=>btn('back',icon('prev',15)+t,'text');
+const countText=rows=>rows.length+'件　'+yen(sum(rows));
+function route({groups,unresolved,rows}){
+ if(!rows.length)return notice('今月は口座振替の請求がありません。家族口座で支払方法を確認できます。');
+ let ends=[...groups];
+ if(unresolved.length)ends.push({c:null,rows:unresolved});
+ const sources=rows.map(f=>{
+  const dst=ends.findIndex(g=>g.rows.some(x=>x.id===f.id));
+  return btn('family',`<span class="initial">${f.label[0]}</span><span class="from"><b>${f.label}</b><small>${esc(nameFor(f))}</small></span><span class="sum">${yen(f.amount)}</span><span class="chev">${icon('next',14)}</span>`,'source '+tone(ends[dst]?.c),f.id,false,'data-dst="'+dst+'"')
+ }).join('');
+ const destinations=ends.map(({c,rows,error})=>{
+  const title=c?c.title:'要確認',info=c?c.service==='agency'?'収納代行':'直接契約':'割当を確認';
+  return btn(c?'detail':'nav',station(!c?'info':c.service==='agency'?'agent':'bank')+`<span><strong>${esc(title)}</strong><small class="hint">${error?'契約を確認':info} · ${rows.length}件</small></span><span class="sum">${yen(sum(rows))}</span><span class="chev">${icon('next',15)}</span>`,'end '+tone(c),c?.id||'family')
+ }).join('');
+ return `<section class="box"><div class="head flex between"><h2>${icon('flow',18)} 請求の振り分け</h2>${btn('nav','家族口座を確認'+icon('next',14),'text','family')}</div><div class="route"><div class="cap">家族・引落口座</div><div></div><div class="cap">提出先・金額</div><div class="sources">${sources}</div><div class="wires" aria-hidden="true"><svg></svg></div><div class="ends">${destinations}</div></div></section>`
+}
+function wires(){
+ const path=$('.wires svg');if(!path)return;
+ const redraw=()=>{
+  if(!path.isConnected)return;
+  const r=path.getBoundingClientRect(),w=r.width;
+  const mid=el=>{let b=el.getBoundingClientRect();return b.top-r.top+b.height/2};
+  const ends=root.querySelectorAll('.ends .end');
+  path.innerHTML=Array.from(root.querySelectorAll('.sources .source'),el=>{
+   const end=ends[Number(el.dataset.dst)],s=mid(el),t=mid(end);
+   return `<g class="${el.className}" fill="var(--violet)"><path d="M0 ${s} C ${w*.46} ${s} ${w*.54} ${t} ${w} ${t}" fill="none" stroke="var(--violet)" stroke-opacity=".62" stroke-width="1.8"/><circle cy="${s}" r="2.7"/><circle cx="${w}" cy="${t}" r="3"/></g>`
+  }).join('')
+ };
+ redraw();observer=new ResizeObserver(redraw);
+ root.querySelectorAll('.route,.source[data-dst],button.end').forEach(x=>observer.observe(x))
+}
+function home(message){
+ const p=plan(),{groups,rows,unresolved,blocked}=p;
+ const total=groups.length,done=groups.filter(g=>g.stage==='done').length;
+ const failed=groups.flatMap(g=>g.b?.failed||[]);
+ const title=intro('2027年1月の口座振替',!total?'利用契約を確認してください。':
+  new Set(groups.map(g=>g.c.service)).size>1?'直接契約と収納代行を使い分けます。':
+  groups[0].c.service==='agency'?'複数の金融機関の請求を収納代行会社へまとめます。':
+  total>1?'家族が利用する契約ごとに提出先を分けます。':'登録済みの家族の請求を1つの契約にまとめます。',
+  `<div class="metric">振替対象　${rows.length}件<strong>${sum(rows).toLocaleString('ja-JP')}<span>円</span></strong></div>`);
+ let alert='';
+ if(!db.contracts.length)alert=notice(`<div class="flex between"><strong>振替契約が未登録です。</strong>${btn('add','契約を登録')}</div>`,'amber');
+ else if(blocked){
+  alert=groups.filter(g=>g.error).map(g=>notice(`<div class="flex between"><div><b>${esc(g.c.title)}</b>　${esc(g.error)} 新しい作成を停止中です。</div>${btn('contract','契約を修正','',g.c.id)}</div>`,'error')).join('');
+  if(unresolved.length)alert+=notice(`<div class="flex between"><div><strong>要確認　${countText(unresolved)}</strong>　すべての割当が確定するまで作成を保留します。${unresolved.map(f=>'<div>'+f.label+'　'+esc(familyIssue(f)||'作成済みの契約への追加はできません')+'</div>').join('')}</div>${btn('family','割当を確認','',unresolved[0].id)}</div>`,'amber');
+ }
+ for(const g of groups)if(db.recheck.has(g.c.id))alert+=notice('<div class="flex between"><b>'+esc(g.c.title)+'　取消後の金額確認が必要です。</b>'+btn('detail','金額を確認','',g.c.id)+'</div>','amber');
+ const headers=['振替契約','提出期限','振替日','金額','状況','操作'];
+ const list=groups.map(({c,rows,stage,b})=>{
+  const label={ready:'作成へ',built:'提出を記録',sent:'結果取込',done:'結果を見る',blocked:'詳細'}[stage];
+  return `<div class="gridRow"><div class="lead"><b>${esc(c.title)}</b><small class="hint">${rows.length}件 · ${masked(c.collector)}</small></div><div class="cell" data-caption="提出期限">${shortDate(c.deadline)}</div><div class="cell" data-caption="振替日">${shortDate(c.date)}</div><div class="cell money" data-caption="金額">${yen(sum(rows))}</div><div>${stageTag(stage)}${b?.failed.length?'<small class="hint">不能 '+b.failed.length+'件</small>':''}</div><div class="right">${btn('detail',label+icon('next',14),['ready','built','sent'].includes(stage)?'primary':'',c.id)}</div></div>`
+ }).join('');
+ const nav=total?box('提出先別の手続き',`<div class="gridRow thead">${headers.map((h,i)=>'<span class="'+([3,5].includes(i)?'right':'')+'">'+h+'</span>').join('')}</div>${list}`,`<small>結果取込　<b>${done} / ${total}</b> 契約${failed.length?'　振替不能 '+failed.length+'件':''}</small>`):'';
+ const outside=db.families.filter(f=>f.method!=='debit');
+ draw(title+alert+route(p)+nav+(outside.length?notice('口座振替の対象外　'+outside.map(f=>f.label+'（'+methodNames[f.method]+'）').join('、'),'dim'):''),message);
+ wires()
+}
+function settings(message){
+ const body=db.contracts.map(c=>{
+ const rows=db.families.filter(f=>f.contract===c.id&&f.method==='debit'),bad=Object.values(contractErrors(c))[0];
+ return `<div class="item ${tone(c)}">${station(c.service==='agency'?'agent':'bank')}<div class="grow"><h3>${esc(c.title)}</h3><span class="hint">${esc(c.provider)} · ${c.service==='agency'?'収納代行':'直接契約'}</span><span class="hint">委託者 ${masked(c.collector)}　入金先 ${esc(nameFor(c))} ${masked(c.number)}</span></div><div>${rows.length}家族<span class="hint">振替日 ${shortDate(c.date)}</span></div>${bad||!c.verified?badge('未照合','error'):!inside(c)?badge('期間外','dim'):badge('照合済み','ok')}${btn('contract',batch(c.id)?'内容を見る':'編集','',c.id)}</div>`
+ }).join('');
+ draw(intro('振替契約','施設設定　／　提出先ごとに契約と入金口座を登録します。',btn('add',icon('plus')+'契約を追加','primary'))+box('登録した契約',body||'<div class="empty">振替契約はまだありません。</div>')+notice('同じ金融機関に複数の委託者コードがある場合は契約を分けます。適用終了月を指定すると、終了後も登録内容が残ります。','dim'),message)
+}
+function families(message){
+ const labels=['家族','引落銀行','利用契約','振替状態','請求額','操作'];
+ const rows=db.families.map(f=>{
+ const c=contract(f.contract),err=f.method==='debit'&&!held(f)&&(familyIssue(f)||batch(f.contract)&&'この契約は作成済みです');
+ return `<div class="gridRow family"><div class="lead"><b>${f.label}</b><small class="hint">${methodNames[f.method]}</small></div><div class="cell" data-caption="引落銀行">${esc(nameFor(f))}<small class="hint">${masked(f.number)}</small></div><div class="cell" data-caption="利用契約">${f.method==='debit'?esc(c?.title||'未割当'):'対象外'}</div><div class="cell" data-caption="振替状態">${err?badge('要確認','amber'):held(f)?badge('作成済み'):f.method==='debit'?badge('利用中','ok'):'—'}</div><div class="money">${yen(f.amount)}</div><div class="right">${btn('family',held(f)?'詳細':'編集','',f.id)}</div>${err?'<small class="wide" style="color:var(--bad)">'+esc(err)+'</small>':''}</div>`
+ }).join('');
+ draw(intro('家族口座','口座情報管理　／　きょうだいの請求は家族ごとにまとめます。')+box('家族と利用契約',`<div class="gridRow family thead">${labels.map((x,i)=>`<span class="${i>=4?'right':''}">${x}</span>`).join('')}</div>${rows}`)+back('月次振替へ'),message)
+}
+function logs(){
+ draw(intro('操作履歴','選択中のパターンで試した操作を新しい順に表示します。')+box('2027年1月',db.logs.map(line=>`<div class="item">${icon('history')} ${esc(line)}</div>`).join('')||'<div class="empty">まだ操作履歴はありません。</div>')+back('月次振替へ'))
+}
+function openForm(kind,id){
+ const isContract=kind==='contract';
+ const old=isContract?contract(id):family(id);
+ const sections=isContract?contractSections():familySections(db.contracts);
+ const fields=sections.flatMap(s=>s.fields);
+ const base=Object.fromEntries(fields.map(f=>[f.k,f.options?.[0]?.[0]||'']));
+ const draft=old?{...old}:{...base,id:'new'+(db.contracts.length+1)};
+ if(!old)draft.facility='こもれび保育園';
+ edit={kind,isContract,old,draft,sections,fields,locked:isContract?!!batch(id):held(old),back:tab};
+ tab=isContract?'settings':'family';dirty=false;
+ editor(isContract&&old&&!old.verified?formErrors():{})
+}
+function sampleDraft(){
+ const {old,isContract,draft}=edit;
+ if(isContract){
+   if(old&&['a','b','g'].includes(old.id))return specimen(old.id);
+   return specimen(draft.id,Number(draft.id.slice(3))||db.contracts.length+1)
+ }
+ const target=demoFamily(Number(old.id.slice(1)),mode);
+ if(!contract(target.contract))target.contract=db.contracts.find(c=>c.target.split(',').map(x=>x.trim()).includes(target.bank))?.id||'';
+ return target
+}
+function fillForm(which){
+ let data=sampleDraft();
+ if(which==='blank'||which==='partial'){
+   const partial=which==='partial';
+   for(const f of edit.fields)if(!partial||!['title','provider','service','method','status','bank','facility','start'].includes(f.k))data[f.k]=f.options?.[0]?.[0]||'';
+ }
+ if(which==='error')Object.assign(data,edit.isContract?{collector:'1234567890',branch:'1',name:'HOIKU'}:{number:'7654321',holder:'TANAKA TARO',branch:'2'});
+ edit.draft=data;dirty=true;
+ editor(which==='error'?formErrors():{})
+}
+function formErrors(){
+ const {draft:d,isContract}=edit;
+ const errors=isContract?contractErrors(d):familyErrors(d,db.contracts);
+ if(isContract){
+   const other=db.contracts.filter(c=>c.id!==d.id);
+   if(other.some(c=>c.title===d.title))errors.title='同じ契約名があります。区別できる名前を入力してください。';
+   if(other.some(c=>c.collector===d.collector&&c.provider===d.provider))errors.collector='同じ提出先にこの委託者コードを登録済みです。';
+   if(d.date&&!errors.date&&!d.date.startsWith(month))errors.date='この見本では2027年1月を選んでください。';
+ }else if(d.method==='debit'){
+   if(d.contract&&batch(d.contract))errors.contract='この契約はすでに作成済みです。';
+   if(d.customer&&d.contract&&db.families.some(f=>f.id!==d.id&&f.method==='debit'&&f.contract===d.contract&&f.customer===d.customer))errors.customer='同じ契約の他の家族が使用中です。';
+ }
+ return errors
+}
+function fieldHTML(f,errors){
+ const {draft:d,locked}=edit;
+ const attr=`name="${f.k}" ${locked?'disabled':''} ${errors[f.k]?'aria-invalid="true"':''}`;
+ const element=f.options?`<select ${attr}>${f.options.map(([v,n])=>opt(v,n,d[f.k])).join('')}</select>`:
+ `<input ${attr} type="${f.type||'text'}" autocomplete="off" value="${esc(d[f.k])}" maxlength="${f.digits||100}" ${f.digits?'inputmode="numeric"':''}>`;
+ return `<label class="field ${f.wide?'wide':''} ${errors[f.k]?'invalid':''}"><span>${f.label} ${f.optional?'<small>任意</small>':''}</span>${element}${errors[f.k]?'<small>'+esc(errors[f.k])+'</small>':f.hint?'<small>'+esc(f.hint)+'</small>':''}</label>`
+}
+function editTitle(){
+ const {isContract,old,locked}=edit;
+ return isContract?old?locked?'振替契約の詳細':'振替契約の編集':'振替契約の追加':old.label+'の引落口座'
+}
+function editor(errors={}){
+ const {isContract,locked,sections}=edit;
+ const samples=['未入力','一部入力','入力済み','エラー'].map((t,i)=>btn('fill',t,'',['blank','partial','ready','error'][i])).join('');
+ const helper=locked?notice('作成済みの明細です。未提出の場合は月次振替の詳細で取り消してから修正してください。','amber'):
+ `<div class="message helper dim"><strong>${icon('flask')}試用専用</strong>${samples}</div>`;
+ const html=sections.map(s=>box(s.title,`<div class="fields pad">${s.fields.map(f=>fieldHTML(f,errors)).join('')}</div>`)).join('');
+ const fail=Object.keys(errors).length;
+ draw(intro(editTitle(),isContract?'管理者　／　提出先・日程・委託者と園の入金先を登録します。':'家族口座担当　／　依頼書の内容と利用契約を確認します。',back())+helper+
+ (fail?notice('入力内容を'+fail+'か所確認してください。','error'):'')+html+
+ (locked?back():`<div class="buttons">${btn('back','取消')}${btn('review','保存内容を確認'+icon('next'),'primary')}</div>`));
+ if(fail)page.querySelector('[aria-invalid=true]')?.focus()
+}
+function review(){
+ const errors=formErrors();if(Object.keys(errors).length)return editor(errors);
+ const {sections,isContract,old,draft}=edit;
+ const value=(f,d)=>esc(f.options?.find(([k])=>k===d?.[f.k])?.[1]||d?.[f.k]||'—');
+ const rows=sections.map(s=>`<h3 class="subhead">${s.title}</h3>`+s.fields.map(f=>`<div class="compare ${old?.[f.k]!==draft[f.k]?'changed':''}"><span>${f.label}</span><span class="muted">${value(f,old)}</span><b>${value(f,draft)}</b></div>`).join('')).join('');
+ const n=db.families.filter(f=>f.contract===draft.id&&f.method==='debit').length;
+ const check=isContract?'委託者コード・名義・入金先・形式を見本と照合し、旧テスト値がないことを確認しました。':'利用契約と家族の口座情報を見本と照合しました。';
+ const warning=!isContract&&draft.method==='debit'&&(!draft.contract||draft.status!=='active'||!inside(draft))?notice('保存できますが、割当と利用状況が整うまで作成できません。','amber'):'';
+ draw(intro('保存内容の確認',isContract?'この契約を利用中の家族　'+n+'件':draft.label+'　／　'+methodNames[draft.method],btn('modify',icon('prev')+'修正','text'))+warning+
+ `<section class="box"><div class="compare"><b>項目</b><b>変更前</b><b>保存する内容</b></div>${rows}</section><label class="check box pad"><input id="hb-verify" type="checkbox">${check}</label>
+ <div class="buttons">${btn('back','取消')}${btn('modify','修正')}${btn('save','保存する','primary','',true)}</div>`)
+}
+function save(){
+ if(!edit||edit.locked||!$('#hb-verify')?.checked)return;
+ const {isContract,old,draft}=edit;
+ const errors=formErrors();if(Object.keys(errors).length)return editor(errors);
+ if(isContract){
+  const saved={...draft,verified:true};
+  if(old)Object.assign(old,saved);else db.contracts.push(saved)
+ }else Object.assign(old,draft);
+ const message=(isContract?draft.title+'の契約':draft.label+'の口座情報')+'を保存しました。';
+ dirty=false;db.example='custom';record(message);
+ navigate(isContract?'settings':'family',message)
+}
+function stepRail(stage){
+ const i=['ready','built','sent','done'].indexOf(stage);
+ return `<div class="steps">${['明細確認','作成済み','提出記録','結果取込'].map((s,n)=>`<span class="${n<i?'done':n===i?'current':''}">${n?icon('next',13):''}${n<i?icon('check',15):n+1+'．'}${s}</span>`).join('')}</div>`
+}
+let selected='';
+function detail(id,message=''){
+ const g=plan().groups.find(group=>group.c.id===id);if(!g)return navigate('home');
+ tab='home';selected=id;dirty=false;request=null;
+ const {c,b,rows,stage,error}=g;
+ const title=intro(esc(c.title)+'　'+badge(actionName[stage],stage==='done'?'ok':stage==='blocked'?'error':''),esc(c.provider)+'　／　2027年1月分',back('月次振替へ'));
+ const review=box('振替内容',`<div class="pad stack">${stepRail(stage)}<div class="flex between"><div>提出期限　<b>${shortDate(c.deadline)}</b></div><div>振替日　<b>${shortDate(c.date)}</b></div><div>委託者　<b>${masked(c.collector)}</b></div><div>入金先　<b>${esc(nameFor(c))} ${masked(c.number)}</b></div></div></div><div class="note">全銀形式　120バイト　／　cp932　／　${c.newline==='CRLF'?'改行あり':'改行なし'}　${b?'履歴 #'+b.serial:''}</div>`,btn('contract','契約の確認','text',id));
+ const list=box('対象の家族',rows.map(f=>{
+ const result=stage==='done'?b.failed.includes(f.id)?badge('振替不能・資金不足','error'):badge('振替済み','ok'):'';
+ return `<div class="item"><b>${f.label}</b><span class="grow">${esc(nameFor(f))}　${masked(f.number)}<small class="hint">顧客番号　${masked(f.customer)}</small></span>${result}<b>${yen(f.amount)}</b></div>`
+ }).join(''),'<b>'+countText(rows)+'</b>');
+ const pageParts=[title,review,list];
+ if(stage==='blocked'&&!plan().blocked&&db.recheck.has(id)){
+   pageParts.push(notice('取消前の請求金額を表示しています。家族ごとの金額を再確認して保存すると、この契約で再作成できます。','amber'),
+     '<div class="buttons">'+btn('recheck','金額を確認して保存','primary',id)+'</div>');
+ }else if(stage==='blocked'){
+   pageParts.push(notice(esc(error||'要確認の明細があります。すべての割当を確認してください。'),'error'),`<div class="buttons">${btn('create','作成する','primary','',true)}${error?btn('contract','契約を修正','',id):btn('nav','家族口座を確認','','family')}</div>`)
+ }else if(stage==='ready'){
+   pageParts.push(notice('作成するのは画面上の見本です。銀行用のファイルは生成されません。','dim'),`<div class="buttons">${btn('back','戻る')}${btn('create','作成する','primary')}</div>`)
+ }else if(stage==='built'){
+   pageParts.push(notice('ファイル作成後、園が別途提出したことを記録する操作です。試用版から送信は行いません。','dim'),`<div class="buttons">${btn('cancelView','取消して修正')}${btn('replaceView','差し替え')}${btn('submitView','提出を記録する','primary')}</div>`)
+ }else if(stage==='sent'){
+   pageParts.push(notice('提出を記録済みです。提出後の取消・差し替えはできません。契約先での受付状況は別途確認します。','amber'),
+    box('結果取込を試す',`<div class="pad stack"><label class="field">試用専用の結果見本<select id="hb-outcome"><option value="ok">全家族が振替済み</option><option value="fail">${rows[0].label}が資金不足</option><option value="wrong">エラー・別契約の結果</option><option value="unknown">エラー・未知の結果コード</option></select></label><div id="hb-precheck">${resultPreview(g,'ok')}</div></div>`))
+ }else{
+  const missed=rows.filter(f=>b.failed.includes(f.id));
+  pageParts.push(notice('振替済み　'+countText(rows.filter(f=>!b.failed.includes(f.id)))+'　／　振替不能　'+countText(missed),missed.length?'amber':'ok'),`<div class="buttons">${back('月次振替へ')}</div>`)
+ }
+ draw(pageParts.join(''),message)
+}
+function resultPreview(g,choice){
+ if(choice==='wrong'||choice==='unknown')return notice((choice==='wrong'?'提出時の委託者コードと一致しません。':'この契約で未定義の結果コードがあります。')+'取込を保留しました。請求は更新されません。','error');
+ const failed=choice==='fail';
+ return `<div class="stack">${notice('振替済み　'+countText(g.rows.slice(failed?1:0))+'　／　振替不能　'+countText(failed?[g.rows[0]]:[]),failed?'amber':'ok')}<div class="buttons">${btn('import','この見本を取り込む','primary')}</div></div>`
+}
+function actionForm(type){
+ const b=batch(selected);if(!b||b.stage!=='built')return;
+ const submit=type==='submit',replace=type==='replace';
+ const label=submit?'提出を記録する':replace?'差し替える':'作成を取り消す';
+ const note=submit?'銀行への送信や受付確認は行いません。提出の記録後は変更できません。':replace?'同じ内容で新しい履歴を作成します。古い版は再利用できません。':'この契約の作成だけを取り消します。他の提出分はそのまま残ります。';
+ const check=submit?'契約先へ提出済みと仮定して記録します。':'未提出であることを確認し、取得済みの旧版は破棄します。';
+ draw(intro(label,esc(b.contract.title)+'　／　'+countText(b.rows),btn('detail','戻る','text',selected))+
+ box('履歴 #'+b.serial,`<div class="pad stack">${notice(note,submit?'':'amber')}${submit?'':`<label class="field">${replace?'差し替え':'取消'}理由（必須・500字以内）<textarea rows="3" maxlength="500" id="hb-reason"></textarea></label>`}<label class="check"><input type="checkbox" id="hb-confirm">${check}</label><div class="buttons">${btn('detail','戻る','',selected)}${btn(type,label,submit?'primary':'danger','',true,'data-confirm="1"')}</div></div>`));
+}
+function run(type){
+ const g=plan().groups.find(x=>x.c.id===selected);
+ if(!g)return;
+ const {b,c,stage,rows}=g;
+ const reason=$('#hb-reason')?.value.trim();
+ let msg='';
+ if(type==='create'&&stage==='ready'){
+   db.batches[c.id]={stage:'built',serial:++db.count,rows:structuredClone(rows),contract:{...c},failed:[]};msg='提出用データの見本を作成しました。'
+ }else if(['submit','cancel','replace'].includes(type)&&stage==='built'&&$('#hb-confirm')?.checked){
+   if(type==='submit'){b.stage='sent';msg='提出済みとして記録しました。'}
+   else if(!reason)return;
+   else if(type==='cancel'){delete db.batches[c.id];db.recheck.add(c.id);msg='履歴 #'+b.serial+' を取り消しました。'}
+   else {msg='履歴 #'+b.serial+' を新しい版に差し替えました。';b.serial=++db.count}
+ }else if(type==='import'&&stage==='sent'){
+   const choice=$('#hb-outcome')?.value;
+   if(!['ok','fail'].includes(choice))return;
+   b.failed=choice==='fail'?[rows[0].id]:[];b.stage='done';msg='結果見本を取り込みました。振替不能 '+b.failed.length+'件。'
+ }else return;
+ db.example='custom';record(c.title+'　'+msg+(reason?'　理由　'+reason:''));dirty=false;
+ if(type==='cancel')navigate('home',msg);else detail(c.id,msg)
+}
+function guard(callback,prompt='保存していない変更を破棄しますか？'){
+ if(!dirty){callback();return}
+ request=callback;
+ $('#hb-warning')?.remove();
+ page.insertAdjacentHTML('afterbegin',`<div id="hb-warning" class="message amber flex between" role="alert"><strong>${prompt}</strong><div class="flex">${btn('keep','戻る')}${btn('discard','破棄して進む')}</div></div>`);
+ $('#hb-warning button').focus()
+}
+function confirmState(){
+ const action=$('[data-confirm]');
+ if(action)action.disabled=!$('#hb-confirm')?.checked||!!($('#hb-reason')&&!$('#hb-reason').value.trim());
+}
+root.addEventListener('input',e=>{
+ const el=e.target;
+ if(el.id==='hb-reason'){dirty=true;confirmState();return}
+ if(edit&&el.name&&!edit.locked){
+  edit.draft[el.name]=el.value;dirty=true;
+  if(!edit.isContract&&['bank','branch','type','number','holder'].includes(el.name)&&edit.draft.status==='active'){
+   edit.draft.newCode='2';
+   const next=$('[name=newCode]');if(next)next.value='2'
+  }
+ }
+});
+root.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.id==='hb-case'){
+  const val=el.value;el.value=db.example;
+  if(val!=='custom')guard(()=>switchTo(mode,val))
+ }
+ if(el.id==='hb-verify')$('[data-act=save]').disabled=!el.checked;
+ if(el.id==='hb-confirm')confirmState();
+ if(el.id==='hb-outcome'){
+   const group=plan().groups.find(g=>g.c.id===selected);
+   $('#hb-precheck').innerHTML=resultPreview(group,el.value);
+ }
+});
+root.addEventListener('click',e=>{
+ const el=e.target.closest('button[data-act]');
+ if(!el||el.disabled)return;
+ const {act,id}=el.dataset;
+ switch(act){
+  case 'mode':if(mode!==id)guard(()=>{switchTo(id);remember()});break;
+  case 'nav':guard(()=>navigate(id));break;
+  case 'back':guard(()=>navigate(edit?edit.back:'home'));break;
+  case 'add':openForm('contract','');break;
+  case 'family':case 'contract':openForm(act,id);break;
+  case 'keep':request=null;$('#hb-warning')?.remove();break;
+  case 'discard':{const fn=request;request=null;dirty=false;fn?.();break}
+  case 'fill':fillForm(id);break;
+  case 'review':review();break;
+  case 'modify':editor();break;
+  case 'save':save();break;
+  case 'detail':guard(()=>detail(id));break;
+  case 'recheck':
+   if(!plan().blocked&&db.recheck.delete(id)){
+    record(contract(id).title+'　取消後の金額を確認しました。');
+    detail(id,'金額を確認しました。再作成できます。')
+   }
+   break;
+  case 'cancelView':case 'replaceView':case 'submitView':actionForm(act.slice(0,-4));break;
+  case 'cancel':case 'replace':case 'submit':case 'create':case 'import':run(act);break
+ }
+});
+const restored=window.openai?.widgetState?.privateContent?.mode;
+switchTo(modeSafe(restored)?restored:'multi');
+window.addEventListener('openai:set_globals',event=>{
+ const next=event.detail?.globals?.widgetState?.privateContent?.mode;
+ if(modeSafe(next)&&next!==mode&&!dirty)switchTo(next)
+});
+})();
+</script>
+</body>
+</html>

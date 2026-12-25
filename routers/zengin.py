@@ -6,12 +6,14 @@ from sqlmodel import Session
 
 from auth import get_current_staff_user, require_admin, require_can_edit
 from database import get_session
+from models import ZenginExport
 from zengin_service import (
     ZenginError,
     ZenginFileValidationError,
     build_zengin_file,
     cancel_zengin_export_for_edit,
     create_zengin_export,
+    export_download_name,
     import_result_file,
     mark_zengin_export_submitted,
     supersede_zengin_export,
@@ -23,16 +25,22 @@ router = APIRouter(prefix="/billing/zengin", tags=["zengin"])
 @router.post("/{cycle_id}/create")
 def create_export(
     cycle_id: int,
+    expected_preview: str | None = Form(None),
+    contract_id: int | None = Form(None),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
     try:
-        export = create_zengin_export(session, cycle_id, created_by=current_user.name)
+        export = create_zengin_export(
+            session, cycle_id, created_by=current_user.name, expected_preview=expected_preview,
+            contract_id=contract_id,
+        )
     except ZenginError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "id": export.id,
+        "contract_id": export.contract_id,
         "file_name": export.file_name,
         "total_count": export.total_count,
         "total_amount": export.total_amount,
@@ -50,11 +58,16 @@ def download_export(
     try:
         file_bytes = build_zengin_file(session, export_id)
     except ZenginError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    export = session.get(ZenginExport, export_id)
+    name = export_download_name(export)
     return Response(
         content=file_bytes,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="zengin_{export_id}.txt"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -95,6 +108,7 @@ def cancel_export(
 def supersede_export(
     export_id: int,
     reason: str = Form(...),
+    expected_preview: str | None = Form(None),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
@@ -105,6 +119,7 @@ def supersede_export(
             export_id,
             reason=reason,
             created_by=current_user.name,
+            expected_preview=expected_preview,
         )
     except ZenginError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

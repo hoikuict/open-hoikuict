@@ -3,7 +3,7 @@ from enum import Enum
 import uuid
 from typing import Any, List, Optional
 
-from sqlalchemy import JSON, CheckConstraint, Index, LargeBinary, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, Index, LargeBinary, UniqueConstraint, text
 from sqlmodel import Column, Field, Relationship, SQLModel
 
 from time_utils import local_naive_now, local_today, utc_now
@@ -1840,8 +1840,23 @@ class BillingSetting(SQLModel, table=True):
     file_encoding: str = Field(default="cp932")
     line_separator: str = Field(default="CRLF")
     content_hash_algorithm: str = Field(default="sha256")
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
+    verification_digest: Optional[str] = Field(default=None, max_length=64)
+    contract_config: Optional[dict] = Field(default=None, sa_column=Column(JSON(none_as_null=True), nullable=True))
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+
+
+class BillingSettingChangeLog(SQLModel, table=True):
+    __tablename__ = "billing_setting_change_logs"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    setting_id: int = Field(foreign_key="billing_settings.id", index=True)
+    changed_fields: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    changed_by_user_id: Optional[uuid.UUID] = None
+    changed_by_name_snapshot: str
+    changed_at: datetime = Field(default_factory=utc_now)
 
 
 class FamilyBillingProfile(SQLModel, table=True):
@@ -1863,6 +1878,7 @@ class FamilyBillingProfile(SQLModel, table=True):
     account_number: Optional[str] = None
     account_holder_kana: Optional[str] = None
     customer_number: str = Field(index=True)
+    debit_contracts: Optional[list[dict]] = Field(default=None, sa_column=Column(JSON(none_as_null=True), nullable=True))
     new_code: str = Field(default="0", max_length=1)
     new_code_consumed_by_export_id: Optional[int] = Field(
         default=None,
@@ -1938,6 +1954,7 @@ class BillingCycle(SQLModel, table=True):
     withdrawal_date: date
     due_date: Optional[date] = None
     status: BillingCycleStatus = Field(default=BillingCycleStatus.draft, index=True)
+    bank_review_required: bool = Field(default=False)
     generated_at: Optional[datetime] = None
     confirmed_at: Optional[datetime] = None
     confirmed_by: Optional[str] = None
@@ -1956,6 +1973,7 @@ class BillingClaim(SQLModel, table=True):
     total_amount: int = Field(default=0)
     status: BillingClaimStatus = Field(default=BillingClaimStatus.draft, index=True)
     zengin_export_id: Optional[int] = Field(default=None, foreign_key="zengin_exports.id", index=True)
+    bank_review_required: bool = Field(default=False, sa_column_kwargs={"server_default": text("0")})
     exported_at: Optional[datetime] = None
     result_code: Optional[str] = None
     paid_at: Optional[datetime] = None
@@ -1991,6 +2009,8 @@ class ZenginExport(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     billing_cycle_id: int = Field(foreign_key="billing_cycles.id", index=True)
+    contract_id: Optional[int] = Field(default=None, foreign_key="billing_settings.id")
+    result_file_hash: Optional[str] = Field(default=None, max_length=64)
     withdrawal_date: date
     file_name: str
     total_count: int = Field(default=0)

@@ -1,5 +1,7 @@
 # バックアップ・復元仕様
 
+> [SD-141](spec-decisions.md#sd-141-implementation)・[SD-142](spec-decisions.md#sd-142-implementation)で園口座の照合・契約、家族の適用期間、請求の再確認、出力と結果の識別に必要な列と変更履歴表を追加しました。形式2の新しい定義は `billing-debit-20261225`（主DB 155表・1,631列）です。旧定義を保持し、復元時に過去の出力や家族の利用契約を推定で埋めません。[検証手順](backup-verification-guide.md)も確認してください。
+
 > 2026-11-01の統合・配備作業は[配備記録](deployment-maintenance-2026-11-01.md)を参照。復旧キット未準備のため、実機の形式1継続と形式2の運用開始を分ける（[SD-008](spec-decisions.md#sd-008)）。以下の受入条件は緩和しない。
 
 > 文書版: 1.2<br>

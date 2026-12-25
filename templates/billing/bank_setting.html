@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% set title = '保存内容の確認' if review else ('振替契約の詳細' if locked else '振替契約の編集' if has_setting else '振替契約の追加') if contract else '園の振替口座設定' %}
+{% block title %}{{ title }} | open-hoikuict{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ static_asset_url('css/billing-bank.css') }}">
+{% endblock %}
+{% block body_end %}
+{% if not locked %}<script src="{{ static_asset_url('js/billing-bank.js') }}" defer></script>{% endif %}
+{% endblock %}
+
+{% macro icon(name) -%}
+  {% set paths = {
+    'bank': 'M3 9h18L12 3 3 9Zm2 3v6m5-6v6m4-6v6m5-6v6M2 21h20',
+    'id': 'M3 4h18v16H3zM7 8h4v4H7zM6 16h6m3-7h3m-3 4h3',
+    'doc': 'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h6',
+    'stop': 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 4v3',
+    'ok': 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12l3 3 5-6',
+    'left': 'M20 12H4m7 7-7-7 7-7', 'right': 'm9 5 7 7-7 7'
+  } %}
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ paths[name] }}"/></svg>
+{%- endmacro %}
+
+{% macro display(f, value) -%}
+  {{ f.choices.get(value, value) if f.choices and value else value or '—' }}
+{%- endmacro %}
+
+{% macro field(f) %}
+  {% set value = values.get(f.key, '') %}
+  {% set message = errors.get(f.key, '') %}
+  {% set attrs -%}
+    id="f-{{ f.key }}" name="{{ f.key }}" data-field="{{ f.key }}"
+    data-original="{{ original.get(f.key, '') }}" autocomplete="off"
+    {% if locked %}disabled{% endif %}
+    aria-describedby="err-{{ f.key }} hint-{{ f.key }}" aria-invalid="{{ 'true' if message else 'false' }}"
+    {% if f.required %}required{% endif %}
+  {%- endset %}
+  <div class="bb-field{% if f.wide %} bb-wide{% endif %}">
+    <label for="f-{{ f.key }}">{{ f.label }}<span class="{{ 'bb-required' if f.required else '' }}">{{ '必須' if f.required else '任意' }}</span></label>
+    {% if f.choices %}
+    <select {{ attrs }}>
+      <option value="">選択してください</option>
+      {% if value and value not in f.choices %}<option value="{{ value }}" selected>{{ value }}（選択し直してください）</option>{% endif %}
+      {% for key, label in f.choices.items() %}
+      <option value="{{ key }}"{% if value == key %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <input type="{{ f.input_type }}" {{ attrs }} value="{{ value }}" spellcheck="false"
+           {% if f.digits %}inputmode="numeric" data-digits="{{ f.digits }}" placeholder="半角数字{{ f.digits }}桁"
+           {% elif f.byte_limit %}data-byte-limit="{{ f.byte_limit }}" placeholder="半角カナ・英大文字など"{% endif %}>
+    {% endif %}
+    <span class="bb-err" id="err-{{ f.key }}">{{ message }}</span>
+    <small id="hint-{{ f.key }}">{{ f.hint or '' }}</small>
+  </div>
+{% endmacro %}
+
+{% block content %}
+{% set bank_fields = fields[-11:] %}
+{% set groups = [('委託者情報', 'id', bank_fields[:4]), ('園の振替口座', 'bank', bank_fields[4:10]), ('ファイル形式', 'doc', bank_fields[10:])] %}
+{% if contract %}
+  {% set groups = [('振替契約', 'doc', fields[:7]), ('請求月の日程', 'doc', fields[7:-11])] + groups %}
+{% endif %}
+{% set changes = namespace(count=0) %}
+{% for f in fields %}
+  {% if original.get(f.key, '') != values.get(f.key, '') %}
+    {% set changes.count = changes.count + 1 %}
+  {% endif %}
+{% endfor %}
+{% set prefix = 'customer_number_facility_code' %}
+{% set prefix_changed = has_setting and original.get(prefix) != values.get(prefix) %}
+{% set format_changed = has_setting and (original_encoding != 'cp932' or original_code_type != '0') %}
+{% if review and format_changed %}
+  {% set changes.count = changes.count + 1 %}
+{% endif %}
+<div id="billing-bank">
+  <a href="{{ back_url }}" data-action="billing" class="bb-link">{{ icon('left') }}{{ '振替契約一覧へ戻る' if contract else '請求・Zenginへ戻る' }}</a>
+  <div class="bb-heading">
+    <div>
+      <span class="bb-kicker">BILLING</span>
+      <h1>{{ title }}</h1>
+      {% if contract %}
+      <p>{{ '契約内容と提出先、日程、入金口座を照合してください。' if review else '提出先・日程・委託者と園の入金口座を確認します。' }}</p>
+      {% else %}
+      <p>{{ '委託者と園口座を、銀行との契約内容に照らして確認してください。' if review else '保護者からの振替金を受け取る園の口座を登録します。' }}</p>
+      {% endif %}
+    </div>
+    <div class="bb-steps">
+      {% for step in ['入力', '内容確認', '保存'] %}
+        {% if not loop.first %}{{ icon('right') }}{% endif %}
+        <span{% if loop.index0 == (1 if review else 0) %} aria-current="step"{% elif loop.first %} class="bb-done"{% endif %}><b>{{ loop.index }}</b>{{ step }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% if error %}<div class="bb-notice bb-bad" role="alert" tabindex="-1">{{ error }}</div>{% endif %}
+
+  <form method="post" action="{{ action_url }}/{{ 'save' if review else 'review' }}" autocomplete="off"
+        data-saved="{{ '1' if has_setting else '0' }}" data-changed="{{ changes.count }}"{% if not review %} novalidate{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    {% if review %}
+    <input type="hidden" name="review_token" value="{{ review_token }}">
+    {% for f in fields %}
+    <input type="hidden" name="{{ f.key }}" value="{{ values.get(f.key, '') }}">
+    {% endfor %}
+    <section class="bb-card bb-list">
+      <div class="bb-strip">
+        <h2 id="bb-details">登録する内容</h2>
+        <span class="bb-tag">{{ '変更 ' ~ changes.count ~ '項目' if has_setting else '新規登録' }}</span>
+      </div>
+      <table aria-labelledby="bb-details">
+        <thead><tr><th scope="col">項目</th><th scope="col">保存前</th><th scope="col">保存後</th></tr></thead>
+        <tbody>
+          {% for f in fields %}
+          {% set before = original.get(f.key, '') if has_setting else '' %}
+          {% set after = values.get(f.key, '') %}
+          <tr{% if before != after %} class="bb-diff"{% endif %}>
+            <th scope="row">{{ f.label }}</th>
+            <td>{{ display(f, before) }}</td>
+            <td>{{ display(f, after) }}</td>
+          </tr>
+          {% endfor %}
+          <tr{% if format_changed %} class="bb-diff"{% endif %}>
+            <th scope="row">文字コード／コード区分</th>
+            <td>{% if has_setting %}{{ original_encoding or '—' }} ／ {{ original_code_type or '—' }}{% else %}—{% endif %}</td>
+            <td>cp932 ／ 0</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section class="bb-card">
+      <p>保存後の新規作成分から使います。作成済みの出力や家族の引落口座は変更しません。</p>
+      {% if contract %}
+      <p class="bb-note">{{ values.year_month }} の登録家族数　{{ active_count }}件。日程以外の変更は契約全体に反映されます。別の契約へ切り替える場合は、新規追加して家族ごとに割り当ててください。</p>
+      {% endif %}
+      {% if prefix_changed %}
+      <p class="bb-note">顧客番号用の施設コードが変わります。既存の家族の顧客番号は変わりません。</p>
+      {% endif %}
+      <label class="bb-check"><input type="checkbox" id="verified" name="verified" value="1" required autocomplete="off">{% if contract %}提出先・対象金融機関・振替日・提出期限・{% endif %}委託者コード・名義・園口座・出力形式を契約内容と照合し、テスト値がないことを確認しました。</label>
+    </section>
+    {% else %}
+    <div class="bb-layout">
+      <div class="bb-stack">
+        {% for label, symbol, items in groups %}
+        <section class="bb-card" id="bb-group-{{ loop.index }}">
+          <div class="bb-cardhead">
+            <span class="bb-icon">{{ icon(symbol) }}</span>
+            <h2>{{ label }}</h2>
+            {% if loop.first %}<small>契約書に沿って入力</small>{% endif %}
+          </div>
+          <div class="bb-fields">
+            {% for f in items %}{{ field(f) }}{% endfor %}
+            {% if loop.last %}
+            <div class="bb-field"><strong>固定の出力設定</strong><p class="bb-note">文字コード　cp932<br>コード区分　0</p></div>
+            {% endif %}
+          </div>
+          {% if contract and label == '請求月の日程' %}
+          <p class="bb-note">ほかの請求月の日程は保持します。休日・締切の自動調整は行いません。</p>
+          {% if schedules %}
+          <details>
+            <summary>登録済みの日程を開く</summary>
+            {% for month, schedule in schedules|dictsort(reverse=true) %}
+            <p><a href="{{ action_url }}?year_month={{ month|urlencode }}" class="bb-link">{{ month }}</a>　振替日 {{ schedule.date }}　提出期限 {{ schedule.deadline }}</p>
+            {% endfor %}
+          </details>
+          {% endif %}
+          {% elif label == '委託者情報' %}
+          <p class="bb-note" id="bb-prefix"{% if not prefix_changed %} hidden{% endif %}>登録済みの家族の顧客番号は変わりません。新しく採番する家族から変更します。</p>
+          {% elif label == '園の振替口座' %}
+          <p class="bb-kana">カナ欄は半角カナ、英大文字、数字、空白、記号 - . ( ) / に対応しています。</p>
+          {% endif %}
+        </section>
+        {% endfor %}
+      </div>
+      <div class="bb-side">
+        <section class="bb-card">
+          <div class="bb-cardhead">
+            <h2>{{ '振替契約の照合' if contract else '銀行提出用の全銀出力' }}</h2>
+            {% if setting_issue %}
+            <span class="bb-tag bb-bad">{{ icon('stop') }}停止中</span>
+            {% else %}
+            <span class="bb-tag bb-good">{{ icon('ok') }}照合済み</span>
+            {% endif %}
+          </div>
+          <div class="bb-notice {{ 'bb-bad' if setting_issue else 'bb-good' }}">
+            {{ icon('stop' if setting_issue else 'ok') }}
+            <div>
+              <strong>{{ setting_issue or ('保存済みの口座は照合済みです。' if contract else '保存済みの設定を使用できます。') }}</strong>
+              <span id="bb-gate">{{ '必須項目を入力し、内容を照合して保存してください。' if setting_issue else '作成時に対象の家族口座も確認します。' }}</span>
+            </div>
+          </div>
+          <div class="bb-checklist" hidden>
+            {% for label, symbol, items in groups %}
+            <button type="button" data-action="focus" aria-controls="bb-group-{{ loop.index }}">{{ label }}<span></span></button>
+            {% endfor %}
+          </div>
+          {% if contract %}
+          <a href="{{ back_url }}" data-action="billing" class="bb-link">ほかの振替契約を見る</a>
+          {% else %}
+          <a href="/billing/" data-action="billing" class="bb-link">請求月・出力履歴を見る</a>
+          {% endif %}
+        </section>
+        <section class="bb-card bb-secondary">
+          <h3>保存と反映のタイミング</h3>
+          <p>確認画面で照合し、保存した後の新規作成分に反映します。過去の出力と家族の引落口座は変わりません。</p>
+          {% if previous_changes %}
+          <details>
+            <summary>変更した項目</summary>
+            {% for change in previous_changes %}<p>{{ change }}</p>{% endfor %}
+          </details>
+          {% endif %}
+        </section>
+      </div>
+    </div>
+    {% endif %}
+    <div class="bb-actions bb-bar">
+      {% if locked %}
+      <a class="bb-btn" href="{{ back_url }}">一覧へ戻る</a>
+      {% else %}
+      {% if review %}
+      <span role="status">内容を確認し、表の下の照合欄にチェックしてください</span>
+      {% else %}
+      <span role="status">{{ '未保存の変更があります' if changes.count else ('保存済みの設定を表示中' if has_setting else 'まだ登録されていません') }}</span>
+      {% endif %}
+      <a class="bb-btn" href="{{ back_url }}" data-action="cancelEdit">取消</a>
+      {% if review %}
+      <button type="submit" data-action="modify" formaction="{{ action_url }}/modify" formnovalidate>修正に戻る</button>
+      <button type="submit" data-action="save" class="bb-primary" disabled>保存する</button>
+      {% else %}
+      <button type="submit" data-action="review" class="bb-primary">保存内容を確認</button>
+      {% endif %}
+      {% endif %}
+    </div>
+  </form>
+  <dialog id="bb-discard" aria-labelledby="bb-warning">
+    <h2 id="bb-warning">変更を破棄しますか</h2>
+    <p>入力した内容は保存されません。入力を続ける場合は「戻る」を選んでください。</p>
+    <div class="bb-actions">
+      <button type="button" data-action="close" autofocus>戻る</button>
+      <a class="bb-btn bb-danger" href="{{ back_url }}" data-action="confirm">破棄して移動</a>
+    </div>
+  </dialog>
+</div>
+{% endblock %}

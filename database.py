@@ -5,7 +5,7 @@ import os
 from datetime import date, timedelta
 
 from sqlalchemy import event, inspect, text
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import Connection, make_url
 from sqlmodel import SQLModel, Session, create_engine, select
 
 from family_support import bootstrap_family_data, sync_parent_child_links, sync_family_to_children
@@ -171,10 +171,11 @@ def _validate_unmanaged_schema() -> None:
         )
 
 
-def _table_columns(table_name: str) -> list[str]:
+def _table_columns(table_name: str, connection: Connection | None = None) -> list[str]:
+    if connection is not None:
+        return [row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({table_name})")]
     with engine.connect() as conn:
-        result = conn.execute(text(f"PRAGMA table_info({table_name})"))
-        return [row[1] for row in result]
+        return _table_columns(table_name, conn)
 
 
 def _log_migration_skip(migration_name: str, exc: Exception) -> None:
@@ -779,10 +780,37 @@ def _migrate_billing_fee_labels() -> None:
 
 def _migrate_zengin_workflow() -> None:
     with engine.begin() as conn:
-        profile_cols = _table_columns("family_billing_profiles")
-        export_cols = _table_columns("zengin_exports")
+        # SQLite's legacy transaction mode does not start a transaction on DDL.
+        # Lock before inspecting columns so concurrent startups see one migration.
+        if not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+
+        # Legacy settings deliberately remain unverified until reviewed by an administrator.
+        setting_cols = _table_columns("billing_settings", conn)
+        if setting_cols:
+            for name, sql_type in (("verified_at", "DATETIME"), ("verified_by", "VARCHAR"),
+                                   ("verification_digest", "VARCHAR(64)"), ("contract_config", "JSON")):
+                if name not in setting_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE billing_settings ADD COLUMN {name} {sql_type}")
+        cycle_cols = _table_columns("billing_cycles", conn)
+        if cycle_cols and "bank_review_required" not in cycle_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE billing_cycles ADD COLUMN bank_review_required BOOLEAN NOT NULL DEFAULT 0"
+            )
+        # Preserve the legacy assignment and output records without inferring a contract.
+        claim_cols = _table_columns("billing_claims", conn)
+        if claim_cols and "bank_review_required" not in claim_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE billing_claims ADD COLUMN bank_review_required BOOLEAN DEFAULT 0 NOT NULL"
+            )
+        profile_cols = _table_columns("family_billing_profiles", conn)
+        if profile_cols and "debit_contracts" not in profile_cols:
+            conn.exec_driver_sql("ALTER TABLE family_billing_profiles ADD COLUMN debit_contracts JSON")
+        export_cols = _table_columns("zengin_exports", conn)
         if export_cols:
-            for name, sql_type in (("canceled_by", "VARCHAR"), ("canceled_at", "DATETIME")):
+            for name, sql_type in (("canceled_by", "VARCHAR"), ("canceled_at", "DATETIME"),
+                                   ("contract_id", "INTEGER REFERENCES billing_settings(id)"),
+                                   ("result_file_hash", "VARCHAR(64)")):
                 if name not in export_cols:
                     conn.execute(text(f"ALTER TABLE zengin_exports ADD COLUMN {name} {sql_type}"))
         if profile_cols and "new_code_consumed_by_export_id" not in profile_cols:
@@ -803,13 +831,15 @@ def _migrate_zengin_workflow() -> None:
             )
         if export_cols and "submitted_at" not in export_cols:
             conn.execute(text("ALTER TABLE zengin_exports ADD COLUMN submitted_at DATETIME"))
-            if "downloaded_at" in export_cols:
-                conn.execute(
-                    text(
-                        "UPDATE zengin_exports SET submitted_at = downloaded_at "
-                        "WHERE submitted_at IS NULL"
-                    )
+        # Repair earlier interrupted migrations, including already superseded
+        # exports. Current writes never populate the old downloaded_at field.
+        if "downloaded_at" in export_cols:
+            conn.execute(
+                text(
+                    "UPDATE zengin_exports SET submitted_at = downloaded_at "
+                    "WHERE submitted_at IS NULL AND downloaded_at IS NOT NULL"
                 )
+            )
         if export_cols:
             conn.execute(
                 text(

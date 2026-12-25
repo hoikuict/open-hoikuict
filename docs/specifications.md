@@ -1,5 +1,7 @@
 # 仕様・設計文書一覧
 
+2026年12月25日追記　[園の振替口座設定](billing-bank-setting-preview.md)と[振替契約の登録・月次振替](billing-debit-contracts-proposal.md#workflow)に、銀行1行・複数銀行・収納代行の手順をまとめました。[SD-142の実装記録](spec-decisions.md#sd-142-implementation)で検証範囲を確認できます。
+
 現況確認: **2026年9月17日**。利用者向けの概要は[機能と実装状況](features.md)、操作入口は[使い方](daily-work.md)、URLは[画面一覧](screen-transition-list.md)を参照してください。
 
 追記（2026-11-01 JST）：[仕様の決定・変更記録](spec-decisions.md)を追加しました。月案の管理者編集権限は最終合意を要確認、年案の担任名の自動入力除外は別の決定として記録しています。以下の一覧全体を今回再確認したものではありません。

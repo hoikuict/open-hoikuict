@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
 from auth import Role, StaffUser
+from billing_bank_service import verify_setting
 from billing_calculation_service import BillingCalculationError, apply_proration_rounding, validate_charge_amount
 from models import (
     BillingChargeSourceType,
@@ -51,6 +52,22 @@ from zengin_service import (
 )
 
 
+def bank_setting(facility_code="001"):
+    # These routing codes were also in the old defaults. They alone must not block a contract.
+    return BillingSetting(
+        facility_name="あおば保育園",
+        collector_code="0218640379",
+        collector_name_kana="ｱｵﾊﾞﾎｲｸｴﾝ",
+        customer_number_facility_code=facility_code,
+        withdrawal_bank_code="0001",
+        withdrawal_bank_name_kana="ｱｵﾊﾞ",
+        withdrawal_branch_code="001",
+        withdrawal_branch_name_kana="ﾐﾅﾐ",
+        collector_account_type="1",
+        collector_account_number="0063579",
+    )
+
+
 class BillingZenginTests(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine(
@@ -66,18 +83,8 @@ class BillingZenginTests(unittest.TestCase):
 
     def _seed_exportable_claim(self, *, direct_debit_status=DirectDebitStatus.active):
         with Session(self.engine) as session:
-            settings = BillingSetting(
-                facility_name="HOIKU",
-                collector_code="1234567890",
-                collector_name_kana="HOIKU",
-                customer_number_facility_code="001",
-                withdrawal_bank_code="0001",
-                withdrawal_bank_name_kana="BANK",
-                withdrawal_branch_code="001",
-                withdrawal_branch_name_kana="BRANCH",
-                collector_account_type="1",
-                collector_account_number="1234567",
-            )
+            settings = bank_setting()
+            verify_setting(settings, "確認担当")
             family = Family(family_name="田中家")
             session.add(settings)
             session.add(family)
@@ -88,12 +95,12 @@ class BillingZenginTests(unittest.TestCase):
                 payment_method=BillingPaymentMethod.direct_debit,
                 direct_debit_status=direct_debit_status,
                 bank_code="0005",
-                bank_name_kana="BANK",
+                bank_name_kana="ｻｸﾗ",
                 branch_code="123",
-                branch_name_kana="BRANCH",
+                branch_name_kana="ｴｷﾏｴ",
                 account_type="1",
-                account_number="7654321",
-                account_holder_kana="TANAKA TARO",
+                account_number="0027153",
+                account_holder_kana="ﾀﾅｶ ｱｵｲ",
                 customer_number=create_customer_number("001", family.id),
                 new_code="1",
             )
@@ -194,6 +201,12 @@ class BillingZenginTests(unittest.TestCase):
 
             self.assertEqual(len(records), 4)
             self.assertTrue(all(len(record) == 120 for record in records))
+            header = records[0].decode("cp932")
+            self.assertEqual(header[4:14], "0218640379")
+            self.assertEqual(header[14:54].rstrip(), "ｱｵﾊﾞﾎｲｸｴﾝ")
+            self.assertEqual(header[58:62], "0001")
+            self.assertEqual(header[77:80], "001")
+            self.assertEqual(header[95:103], "10063579")
             data_record = records[1].decode("cp932")
             self.assertEqual(data_record[91:111], customer_number)
             self.assertTrue(data_record[91:111].isdigit())
@@ -216,6 +229,7 @@ class BillingZenginTests(unittest.TestCase):
         self.current_user = StaffUser(role=Role.ADMIN, name="園長")
         allowed = client.get(f"/billing/zengin/exports/{export_id}/download")
         self.assertEqual(allowed.status_code, 200)
+        self.assertIn("no-store", allowed.headers["cache-control"])
 
         with Session(self.engine) as session:
             export = session.get(ZenginExport, export_id)
@@ -502,9 +516,49 @@ class BillingAccountPermissionTests(unittest.TestCase):
             profile = session.get(FamilyBillingProfile, self.profile_id)
             log = session.exec(select(FamilyBillingProfileChangeLog)).one()
         self.assertEqual(profile.account_number, "1111222")
+        self.assertEqual(profile.customer_number, "00100000000000009999")
         self.assertEqual(log.changed_by_user_id, self.office_id)
         self.assertIn("account_number", log.changed_fields)
         self.assertIn("account_holder_kana", log.changed_fields)
+
+    def test_new_family_requires_verified_setting_and_existing_number_survives_prefix_change(self):
+        self.current_user = StaffUser(role=Role.CAN_EDIT, name="事務", user_id=self.office_id)
+        with Session(self.engine) as session:
+            session.delete(session.get(FamilyBillingProfile, self.profile_id))
+            session.commit()
+
+        def post_profile():
+            return self.client.post(self.update_url, data=self._profile_form_data(), follow_redirects=False)
+
+        # The first attempt must not auto-install any test defaults.
+        self.assertIn("保存には顧客番号が必要です", self.client.get(self.page_url).text)
+        self.assertIn("error=", post_profile().headers["location"])
+        with Session(self.engine) as session:
+            self.assertIsNone(session.exec(select(BillingSetting)).first())
+            self.assertIsNone(session.exec(select(FamilyBillingProfile)).first())
+            session.add(bank_setting(facility_code="019"))
+            session.commit()
+
+        self.assertIn("error=", post_profile().headers["location"])
+        with Session(self.engine) as session:
+            self.assertIsNone(session.exec(select(FamilyBillingProfile)).first())
+            self.assertIsNone(session.exec(select(FamilyBillingProfileChangeLog)).first())
+            verify_setting(session.exec(select(BillingSetting)).one(), "確認担当")
+            session.commit()
+
+        self.assertIn("message=", post_profile().headers["location"])
+        with Session(self.engine) as session:
+            profile = session.exec(select(FamilyBillingProfile)).one()
+            number = create_customer_number("019", profile.family_id)
+            self.assertEqual(profile.customer_number, number)
+            setting = session.exec(select(BillingSetting)).one()
+            setting.customer_number_facility_code = "307"
+            verify_setting(setting, "確認担当")
+            session.commit()
+
+        self.assertIn("message=", post_profile().headers["location"])
+        with Session(self.engine) as session:
+            self.assertEqual(session.exec(select(FamilyBillingProfile)).one().customer_number, number)
 
     def test_account_management_navigation_is_visible_only_to_authorized_staff(self):
         teacher_dashboard = self.client.get("/billing/")
@@ -525,6 +579,8 @@ class BillingAccountPermissionTests(unittest.TestCase):
         self.assertIn('href="/billing/accounts"', office_dashboard.text)
         self.assertEqual(office_accounts.status_code, 200)
         self.assertIn("口座情報管理", office_accounts.text)
+        self.assertIn("テスト値あり・全銀出力不可", office_accounts.text)
+        self.assertNotIn("7654321", office_accounts.text)
         self.assertIn("請求 花子", office_accounts.text)
         self.assertIn(
             f'/billing/cycles/{self.cycle_id}/child-charges/{self.child_id}#account-profile',
@@ -533,6 +589,7 @@ class BillingAccountPermissionTests(unittest.TestCase):
 
         child_page = self.client.get(self.page_url)
         self.assertIn('id="account-profile"', child_page.text)
+        self.assertIn("家族口座にテスト値が残っています", child_page.text)
         self.assertIn("口座情報一覧へ戻る", child_page.text)
 
     def test_admin_has_implicit_permission_and_revocation_is_immediate(self):

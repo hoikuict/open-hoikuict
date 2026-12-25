@@ -218,6 +218,8 @@ nav:
               - 延長料金の請求転送: extended-care-billing-transfer-spec.md
               - 職員ポータル: staff-personal-portal-spec.md
               - 職員権限・請求口座: staff-permissions-and-billing-accounts-spec.md
+              - 園の振替口座設定と全銀出力の制限: billing-bank-setting-preview.md
+              - 振替契約の登録と月次振替: billing-debit-contracts-proposal.md
           - 認証・通知:
               - ローカル認証の設計: local-authentication-spec.md
               - 職員QR付き印刷の仕様: staff-auth-print-proposal-2026-11-01.md
