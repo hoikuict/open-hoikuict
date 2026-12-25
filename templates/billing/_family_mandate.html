@@ -20,7 +20,7 @@
     ('account_type', '預金種目', {'1':'普通','2':'当座','3':'納税準備','9':'その他'}, ''),
     ('account_number', '口座番号', 7, '半角数字1〜7桁'),
     ('account_holder_kana', '口座名義カナ', 30, '半角30バイト以内'),
-    ('new_code', '新規コード', {'0':'0 その他','1':'1 初回','2':'2 変更'}, '初回・口座変更時は確認画面で補正します。'),
+    ('new_code', '新規コード', {'0':'0 その他','1':'1 初回','2':'2 変更'}, '確認画面で契約の指定と口座の履歴に合わせて補正します。'),
     ('mandate_received_on', '依頼書回収日', 'date', '任意'),
     ('note', '備考', 500, '任意・500文字以内')
   ])
@@ -92,6 +92,9 @@
     {% if values.payment_method == 'direct_debit' and (not values.contract_id or values.direct_debit_status != 'active' or values.start > cycle.year_month) %}
     <p class="mf-notice">利用契約と振替状態が整うまで口座振替の作成は保留されます。</p>
     {% endif %}
+    {% if values.contract_id and values.payment_method == 'direct_debit' %}
+    <p class="mf-notice">全銀明細の新規コード　<strong>{{ values.new_code }}</strong>　{{ 'この契約は常に 0 です。' if fm.code_rules.get(values.contract_id) == 'zero' else {'1':'この契約で初回の引落しです。','2':'引落口座の変更です。','0':'その他の引落しです。'}.get(values.new_code,'') }}</p>
+    {% endif %}
     <p>口座情報は家族共通です。利用契約を変更すると、前の契約は新しい適用開始月の前月まで残ります。未割当にするとこの請求月から外れます。</p>
     <div class="mf-box">
       <div class="mf-compare"><span>項目</span><span>変更前</span><span>保存する内容</span></div>
@@ -120,7 +123,7 @@
               {% if k == 'contract_id' %}<option value="">未割当</option>{% endif %}
               {% for v, text in kind.items() %}
               <option value="{{ v }}" {% if values[k] == v %}selected{% endif %}
-                      {% if k == 'contract_id' %}data-suggestion="{{ fm.suggestions.get(v, '') }}"{% endif %}>{{ text }}</option>
+                      {% if k == 'contract_id' %}data-suggestion="{{ fm.suggestions.get(v, '') }}" data-rule="{{ fm.code_rules.get(v, '') }}"{% endif %}>{{ text }}</option>
               {% endfor %}
             </select>
           {% else %}
@@ -175,6 +178,19 @@
     return;
   }
   const select = document.getElementById('mf-contract_id');
+  const code = document.getElementById('mf-new_code');
+  const codeHint = document.createElement('small');
+  code.after(codeHint);
+  let standardCode = code.value;
+  code.addEventListener('change', () => { standardCode = code.value; });
+  const refreshCode = () => {
+    const fixed = select.selectedOptions[0]?.dataset.rule === 'zero';
+    for (const choice of code.options) choice.disabled = fixed && choice.value !== '0';
+    code.value = fixed ? '0' : standardCode;
+    codeHint.textContent = fixed ? '契約先の指定により常に 0 です。' : '';
+  };
+  select.addEventListener('change', refreshCode);
+  refreshCode();
   const input = document.getElementById('mf-customer_number');
   const button = document.getElementById('mf-suggest');
   const proposal = () => select.selectedOptions[0]?.dataset.suggestion;

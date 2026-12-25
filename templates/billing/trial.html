@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}試運転の整理 | open-hoikuict{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ static_asset_url('css/billing-debits.css') }}">
+<style>
+  #billing-debits .trial-danger {color:white;background:#a21d36;border-color:#a21d36}
+  #billing-debits .trial-danger:hover {background:#80182d}
+  #billing-debits .trial-reason {white-space:pre-wrap;overflow-wrap:anywhere}
+  #billing-debits summary {cursor:pointer;color:var(--accent);font-weight:600}
+</style>
+{% endblock %}
+{% block content %}
+<section id="billing-debits">
+  <nav class="bd-between">
+    <a class="bd-link" href="/billing/">‹ 請求・Zenginへ戻る</a>
+    {% if selected %}<a class="bd-link" href="{{ base }}">旧設定の記録一覧へ</a>{% endif %}
+    <a class="bd-link" href="/billing/debits/{{ cycle.id }}?history=1">操作履歴</a>
+  </nav>
+  <div><h1>試運転の整理</h1><p>{{ cycle.year_month }} 請求分　管理者専用</p></div>
+  {% if not selected %}
+  <p class="bd-info">旧テスト設定での試運転で、アプリの提出記録だけが残った場合に使います。銀行や収納代行会社への提出状況を確認してから対象を選んでください。</p>
+  <section class="bd-box">
+    <h2>旧設定の記録</h2>
+    {% for row in rows %}
+    <div class="bd-item">
+      <div><strong>履歴 #{{ row.id }}</strong>　<span class="bd-tag {{ 'canceled' if row.voided else '' }}">{{ row.state }}</span>
+        {% if row.submitted %}<small>提出記録　{{ row.submitted|jst_datetime }}</small>{% endif %}
+        <small>{{ row.issue or "提出状況を確認してください。" }}</small>
+      </div>
+      <b>{{ row.count }}件　{{ "{:,}".format(row.amount) }}円</b>
+      <a class="bd-button" href="{{ base }}/{{ row.id }}">記録を確認 ›</a>
+    </div>
+    {% else %}<p class="bd-pad">この請求月に旧設定の記録はありません。</p>{% endfor %}
+  </section>
+  {% else %}
+  {% set row = selected %}
+  {% set endpoint = base ~ '/' ~ row.id %}
+  <section class="bd-box">
+    <h2>旧設定での提出記録</h2>
+    <div class="bd-item"><b>履歴 #{{ row.id }}　{{ cycle.year_month }} 請求分</b><b>{{ row.count }}件　{{ "{:,}".format(row.amount) }}円</b></div>
+    <div class="bd-item"><span>アプリ上の記録</span><b>{{ row.state }}</b></div>
+    {% if row.submitted %}<div class="bd-item"><span>提出の記録日時</span><span>{{ row.submitted|jst_datetime }}</span></div>{% endif %}
+    <div class="bd-item"><span>契約先への提出</span><span>{{ '未送信確認済み' if row.voided else '園で実際の提出状況を確認' }}</span></div>
+    <div class="bd-item"><span>結果ファイル</span><b>{{ '取込済み' if row.imported else '未取込' }}</b></div>
+    <details class="bd-pad" {% if row.matches != 9 %}open{% endif %}>
+      <summary>旧テスト設定との照合　{{ row.matches }} / 9 項目一致</summary>
+      {% for label, matches in row.checks %}
+      <div class="bd-item"><span>{{ label }}</span><b>{{ '一致' if matches else '不一致' }}</b></div>
+      {% endfor %}
+      <small>番号や名義は表示しません。出力形式と明細の整合性も確認します。</small>
+    </details>
+  </section>
+  {% if row.voided %}
+  <div class="bd-info" role="status">試運転の提出記録は無効です。元の記録と明細は残ります。この出力は再利用・結果取込できません。</div>
+  <section class="bd-box bd-pad bd-stack">
+    <h2>操作履歴</h2>
+    <p>{{ row.at|jst_datetime }}　{{ row.actor }}　提出済み → 無効</p>
+    <p class="trial-reason">{{ row.reason }}</p>
+    <a class="bd-link" href="/billing/cycles/{{ cycle.id }}/child-charges">同じ月の園児別入力で金額を確認して保存する ›</a>
+  </section>
+  {% elif row.issue %}<p class="bd-alert" role="alert">{{ row.issue }}</p>
+  {% else %}
+  {% if error %}<p role="alert" class="bd-alert">{{ error }}</p>{% endif %}
+  <form class="bd-box bd-pad bd-stack" method="post" action="{{ endpoint }}/{{ 'save' if token else 'review' }}" id="trial-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    {% if token %}
+    <h2>操作内容の確認</h2>
+    <div class="bd-between">対象の記録<b>履歴 #{{ row.id }}</b></div>
+    <div class="bd-between">提出記録<b>提出済み → 無効</b></div>
+    <div class="bd-between">未送信の確認<b>確認済み</b></div>
+    <div>理由<p class="trial-reason">{{ reason }}</p></div>
+    <input type="hidden" name="confirmed" value="1">
+    <input type="hidden" name="reason" value="{{ reason }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <p class="bd-alert">契約先の処理は取り消せません。管理者と理由を履歴に残します。無効化した後は同じ月の請求金額を確認して保存してください。</p>
+    <div class="bd-between">
+      <a class="bd-link" href="{{ base }}">やめる</a>
+      <button type="submit" class="bd-button" formaction="{{ endpoint }}/modify">修正に戻る</button>
+      <button type="submit" class="bd-button trial-danger">提出記録を無効化する</button>
+    </div>
+    {% else %}
+    <h2>提出記録を無効にする</h2>
+    <p class="bd-alert">実際に提出した場合や提出状況が不明な場合は操作を止めて、契約先に受付状況を確認してください。</p>
+    <label>無効化の理由（必須・200字以内）
+      <textarea name="reason" rows="2" maxlength="200" placeholder="例　操作練習で提出済みにしたため" required>{{ reason }}</textarea>
+      <small>氏名や口座情報を理由に含めないでください。</small>
+    </label>
+    <label><input type="checkbox" name="confirmed" value="1" required {% if checked %}checked{% endif %}> 銀行・収納代行会社に送信、アップロード、提出をしていないことを確認しました。</label>
+    <div class="bd-between">
+      <a href="{{ base }}" class="bd-link">入力を取り消す</a>
+      <button type="submit" class="bd-button primary" id="trial-review">内容を確認する</button>
+    </div>
+    {% endif %}
+  </form>
+  {% if not token %}
+  <script>
+  (() => {
+    const form = document.getElementById('trial-form');
+    const refresh = () => {
+      document.getElementById('trial-review').disabled =
+        !form.elements.confirmed.checked || !form.elements.reason.value.trim();
+    };
+    form.addEventListener('input', refresh);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+  })();
+  </script>
+  {% endif %}
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

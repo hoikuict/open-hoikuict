@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block title %}再請求 | open-hoikuict{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static_asset_url('css/billing-debits.css') }}">{% endblock %}
+{% block content %}
+{% macro yen(n) %}{{ '{:,}'.format(n) }}円{% endmacro %}
+{% macro fields(op, v, cid=0) %}
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token|default('') }}">
+  <input type="hidden" name="operation" value="{{ op }}"><input type="hidden" name="version" value="{{ v }}">
+  <input type="hidden" name="claim_id" value="{{ cid }}">
+{% endmacro %}
+<section class="bd-stack" id="billing-debits">
+  <div class="bd-between"><h1>{{ cycle.year_month }} の再請求</h1><a class="bd-link" href="/billing/debits/{{ cycle.id }}">月次振替へ戻る</a></div>
+  {% if error %}<div class="bd-alert" role="alert">{{ error }}</div>{% endif %}
+  {% if done %}<div class="bd-info" role="status">{{ done }}しました。</div>{% endif %}
+  {% if operation %}
+  <section class="bd-box">
+    <h2>{{ labels[operation] }}する前の確認</h2>
+    {% if selected %}
+    <div class="bd-item"><b>{{ selected.family }}</b><span>元請求 #{{ selected.source.id }}　資金不足　{{ yen(selected.source.total_amount) }}</span></div>
+    <div class="bd-item"><span>{{ month }}　{{ selected.method }}</span><b>家族の合計　{{ yen(selected.before) }} → {{ yen(selected.after) }}</b></div>
+    {% if operation == 'cancel' %}
+    <div class="bd-note">再請求分だけを外します。取消理由　{{ reason }}</div>
+    {% else %}<div class="bd-note">全額未回収・重複なしを確認済みです。元の振替結果は残ります。ここでは銀行に送信しません。</div>{% endif %}
+    {% else %}
+    <div class="bd-item"><b>{{ month }}　全家族の請求　{{ count }}件　{{ yen(total) }}</b></div>
+    <p class="bd-note">{{ '確定後は再請求の追加・取消ができません。' if operation == 'confirm' else '翌月の全家族の請求が未確定に戻ります。変更後に再度確定してください。' }}</p>
+    {% endif %}
+    <form class="bd-item" method="post" action="{{ url }}">
+      {{ fields(operation, selected_version, selected.source.id if selected else 0) }}
+      <input type="hidden" name="checked" value="{{ 'true' if checked else 'false' }}">
+      <input type="hidden" name="reason" value="{{ reason }}"><input type="hidden" name="token" value="{{ token }}">
+      <a class="bd-link" href="{{ url }}">保存せず戻る</a>
+      <button class="bd-button {{ 'primary' if operation in ['add','confirm'] else '' }}" name="step" value="save">{{ labels[operation] }}する</button>
+    </form>
+  </section>
+  {% else %}
+  <p class="bd-muted">資金不足の明細を手動で翌月に追加します。元の振替結果は残り、自動で再振替は行いません。</p>
+  {% if block %}<div class="bd-alert">{{ block }}</div>{% endif %}
+  {% if target %}
+  <section class="bd-box">
+    <div class="bd-between bd-top"><h2>翌月の請求　{{ month }}</h2>
+      <a class="bd-link" href="/billing/cycles/{{ target.id }}/child-charges">請求入力を確認</a></div>
+    <div class="bd-item"><b>全家族　{{ count }}件　{{ yen(total) }}</b>
+      {% if rows and not block %}
+        {% if editable or current_user.is_admin %}
+        {% set op = 'confirm' if editable else 'unconfirm' %}
+        <form method="post" action="{{ url }}">{{ fields(op,version) }}
+          <button class="bd-button" name="step" value="review">{{ labels[op] }} ›</button>
+        </form>
+        {% endif %}
+        {% if not editable %}<span>確定済みです。変更には管理者による確定解除が必要です。</span>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% else %}<a href="/billing/" class="bd-link">請求入力へ</a>{% endif %}
+  {% for r in rows %}
+  <section class="bd-box">
+    <div class="bd-top bd-between"><h2>{{ r.family }}　元請求 #{{ r.source.id }}</h2><b>{{ yen(r.source.total_amount) }}</b></div>
+    <div class="bd-item"><span>提出 #{{ r.source.zengin_export_id }}　{{ '資金不足' if r.source.result_code=='1' else r.source.failed_reason or '振替不能' }}</span>
+      {% if r.added %}<b>再請求に追加済み</b>{% if r.source.paid_at %}<b>回収済みです。再請求を取り消してください。</b>{% endif %}{% endif %}
+      {% if target %}<span>{{ month }}　{{ r.method }}　家族の合計 {{ yen(r.before) }}</span>{% endif %}</div>
+    {% if r.issue %}<p class="bd-note">{{ r.issue }}</p>
+    {% elif editable %}
+    <form class="bd-stack bd-pad" method="post" action="{{ url }}">
+      {{ fields('cancel' if r.added else 'add', r.version, r.source.id) }}
+      {% if r.added %}
+      <label>再請求の取消理由（必須）<textarea name="reason" maxlength="500" required rows="2"></textarea></label>
+      {% else %}
+      <label><input type="checkbox" name="checked" value="true" required> 元の明細と入金記録を照合し、全額未回収で、ほかに再請求していないことを確認しました。</label>
+      {% endif %}
+      <div class="bd-between"><span>{{ '取消後' if r.added else '追加後' }}の家族の合計　{{ yen(r.after) }}</span>
+      <button class="bd-button {{ '' if r.added else 'primary' }}" name="step" value="review">{{ '取消内容を確認' if r.added else '翌月の追加内容を確認' }}</button></div>
+    </form>
+    {% endif %}
+  </section>
+  {% else %}<p class="bd-info">この月に振替不能の明細はありません。</p>{% endfor %}
+  <section class="bd-box"><h2>再請求の操作履歴</h2>
+    {% for h in histories %}
+    <div class="bd-item"><b>元請求 #{{ h.source_claim_id }}　{{ yen(h.amount) }}</b>
+      <span>追加　{{ h.created_at|jst_datetime }}　{{ h.created_by }}</span>
+      {% if h.canceled_at %}<span>取消　{{ h.canceled_at|jst_datetime }}　{{ h.canceled_by }}　{{ h.canceled_reason }}</span>{% endif %}</div>
+    {% else %}<p class="bd-note">まだ操作はありません。</p>{% endfor %}
+  </section>
+  {% endif %}
+</section>
+{% endblock %}

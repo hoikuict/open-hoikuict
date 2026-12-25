@@ -100,7 +100,7 @@
       <li>請求月の「Zengin作成」</li>
       <li>出力履歴の「ダウンロード」</li>
       <li>銀行に提出してから「銀行提出済みにする」</li>
-      <li>結果を確認して取込。「全件振替済みで取込」は全件を入金済みにします。</li>
+      <li>銀行から受け取った振替結果を確認して取り込む。{% if demo_result_enabled %}「全件振替済みで取込」はテスト用です。全件を入金済みにします。{% endif %}</li>
       {% endif %}
     </ol>
     {% if contract_count %}<p class="mt-4 text-sm">振替契約の作成・取消・取込は契約単位です。アプリから銀行への送信はありません。</p>
@@ -135,6 +135,12 @@
           <td class="px-5 py-3">
             <div class="billing-actions flex flex-wrap gap-2">
             <a href="/billing/cycles/{{ row.cycle.id }}/child-charges" class="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">園児別入力</a>
+            {% if row.has_failures and current_user.can_edit %}
+            <a href="/billing/debits/{{ row.cycle.id }}/retry" class="rounded border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700">再請求</a>
+            {% endif %}
+            {% if row.has_trial and current_user.is_admin %}
+            <a href="/billing/debits/{{ row.cycle.id }}/trial" class="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700">試運転の整理</a>
+            {% endif %}
             {% if contract_count and current_user.can_edit %}
             <a href="/billing/debits/{{ row.cycle.id }}{{ '?history=1' if row.historical else '' }}" class="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white">{{ '従来の出力履歴' if row.historical else '月次振替' }}</a>
             {% elif current_user and current_user.can_edit and row.cycle.status.value == "confirmed" %}
@@ -185,7 +191,10 @@
           <td class="px-5 py-3 font-mono text-xs text-slate-500">{{ row.export.content_hash[:16] }}...</td>
           <td class="px-5 py-3">
             {% set summary = '#' ~ row.export.id ~ '　' ~ row.year_month ~ '　引落日 ' ~ row.export.withdrawal_date ~ '　' ~ row.export.total_count ~ '件 ／ ' ~ '{:,}'.format(row.export.total_amount) ~ '円' %}
-            {% if row.export.contract_id or contract_count %}
+            {% if row.trial_pending %}
+              <p class="billing-reason">旧テスト設定です。銀行への提出・結果取込はできません。</p>
+              {% if current_user.is_admin %}<a href="/billing/debits/{{ row.export.billing_cycle_id }}/trial?export_id={{ row.export.id }}" class="text-indigo-700">試運転の整理</a>{% endif %}
+            {% elif row.export.contract_id or contract_count %}
               {% if current_user.can_edit %}
               <a href="/billing/debits/{{ row.export.billing_cycle_id }}?history=1" class="text-indigo-700">{{ '従来の提出分の結果取込' if not row.export.contract_id and row.export.status.value == "submitted" else '月次振替の履歴を確認' }}</a>
               {% endif %}
@@ -224,9 +233,13 @@
               </div>
               {% endif %}
               {% if current_user and current_user.can_edit and row.export.status.value == "submitted" %}
+              {% if demo_result_enabled %}
               <form method="post" action="/billing/zengin/exports/{{ row.export.id }}/import-paid-demo" data-bank-action="取込" data-summary="{{ summary }}">
                 <button type="submit" {% if row.block_reason %}disabled{% endif %} class="rounded border border-emerald-300 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50">全件振替済みで取込</button>
               </form>
+              {% else %}
+              <a href="/billing/debits/{{ row.export.billing_cycle_id }}?history=1" class="text-indigo-700">従来の提出分の結果取込</a>
+              {% endif %}
               {% endif %}
             </div>
             {% if row.block_reason and row.export.status.value != 'canceled' %}<p class="billing-reason">{{ row.block_reason }}</p>{% endif %}

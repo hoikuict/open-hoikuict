@@ -387,6 +387,15 @@ def build_extended_care_transfer_preview(
     )
 
 
+def _lock_transfer_month(session: Session, month: str):
+    # Serialize recalculation with retries, confirmations and bank-file creation.
+    from zengin_service import lock_billing_cycle
+
+    normalized, _, _ = parse_month(month)
+    cycle_id = session.exec(select(BillingCycle.id).where(BillingCycle.year_month == normalized)).first()
+    return lock_billing_cycle(session, cycle_id) if cycle_id is not None else None
+
+
 def transfer_extended_care_charges(
     session: Session,
     month: str,
@@ -394,6 +403,7 @@ def transfer_extended_care_charges(
     executed_by_user_id: Optional[uuid.UUID],
     executed_by_name: str,
 ) -> ExtendedCareTransferResult:
+    _lock_transfer_month(session, month)
     preview = build_extended_care_transfer_preview(session, month)
     if not preview.can_transfer or preview.cycle is None or preview.cycle.id is None:
         raise ExtendedCareBillingTransferError(" ".join(preview.errors) or "請求へ転送できません。")
@@ -503,9 +513,7 @@ def revert_extended_care_transfer(
     executed_by_name: str,
 ) -> ExtendedCareTransferResult:
     normalized_month, _, _ = parse_month(month)
-    cycle = session.exec(
-        select(BillingCycle).where(BillingCycle.year_month == normalized_month)
-    ).first()
+    cycle = _lock_transfer_month(session, normalized_month)
     if cycle is None or cycle.id is None:
         raise ExtendedCareBillingTransferError("対象月の請求月が見つかりません。")
     if cycle.status not in EDITABLE_CYCLE_STATUSES:
@@ -587,9 +595,7 @@ def remove_manual_extended_care_billing_conflict(
 ) -> int:
     normalized_month, _, _ = parse_month(month)
     setting = get_extended_care_billing_setting(session)
-    cycle = session.exec(
-        select(BillingCycle).where(BillingCycle.year_month == normalized_month)
-    ).first()
+    cycle = _lock_transfer_month(session, normalized_month)
     if cycle is None or cycle.id is None:
         raise ExtendedCareBillingTransferError("対象月の請求月が見つかりません。")
     if cycle.status not in EDITABLE_CYCLE_STATUSES:

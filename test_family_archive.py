@@ -1,5 +1,6 @@
 import html
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from datetime import date
 import re
 import sqlite3
 import threading
@@ -25,6 +26,11 @@ from data_transfer_service import (
 from family_archive import continuing_family_usage
 from family_support import bootstrap_family_data
 from models import (
+    BillingClaim,
+    BillingClaimStatus,
+    BillingCycle,
+    BillingPaymentMethod,
+    BillingRetry,
     Child,
     ChildStatus,
     Family,
@@ -142,9 +148,19 @@ class FamilyArchiveTests(unittest.TestCase):
         with Session(self.engine) as s:
             survey = Survey(title="架空調査")
             s.add(survey)
+            for month in (1, 2):
+                day = date(2027, month, 1)
+                s.add(BillingCycle(
+                    id=month, year_month=day.strftime("%Y-%m"), period_start=day, period_end=day, withdrawal_date=day,
+                ))
+            s.flush()
+            claim = BillingClaim(billing_cycle_id=1, family_id=101, payment_method=BillingPaymentMethod.direct_debit,
+                                 total_amount=750, status=BillingClaimStatus.failed)
+            s.add(claim)
             s.flush()
             s.add_all(
                 [
+                    BillingRetry(source_claim_id=claim.id, target_cycle_id=2, amount=750, item_id=20, created_by="A"),
                     SurveyAnswer(family_id=101, survey_id=survey.id),
                     self.child(),
                     ParentAccount(
@@ -160,6 +176,7 @@ class FamilyArchiveTests(unittest.TestCase):
             before = s.get(Family, 101).model_dump(
                 exclude={"archived_at", "updated_at"}
             )
+            retry = s.exec(select(BillingRetry)).one().model_dump()
         self.archive()
         self.assertNotIn("F-00101", self.client.get("/families/").text)
         page = self.client.get("/families/?scope=archived&q=F-00101")
@@ -179,9 +196,12 @@ class FamilyArchiveTests(unittest.TestCase):
             self.assertEqual(s.exec(select(Child)).one().home_address, "架空住所")
             self.assertEqual(len(s.exec(select(SurveyAnswer)).all()), 1)
             self.assertEqual(len(s.exec(select(FamilyBillingProfile)).all()), 1)
+            self.assertEqual(s.exec(select(BillingRetry)).one().model_dump(), retry)
         self.assertEqual(self.submit(self.token("restore"), "restore").status_code, 303)
         with Session(self.engine) as s:
             self.assertFalse(s.get(Family, 101).is_archived)
+            self.assertEqual(s.exec(select(BillingRetry)).one().model_dump(), retry)
+            self.assertEqual(s.get(BillingClaim, retry["source_claim_id"]).family_id, 101)
             self.assertEqual(s.exec(select(Child)).one().status, ChildStatus.graduated)
             self.assertEqual(
                 s.exec(select(ParentAccount)).one().status, ParentAccountStatus.inactive

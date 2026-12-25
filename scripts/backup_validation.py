@@ -14,7 +14,7 @@ from typing import Any
 from PIL import Image
 
 
-CURRENT_CONTRACT = "billing-debit-20261225"
+CURRENT_CONTRACT = "billing-debit-retry-20261225"
 POLICY_VERSION = 2
 SCHEDULE_KEYS = {"schema_version", "enabled", "frequency", "run_time", "weekday", "timezone"}
 
@@ -65,6 +65,19 @@ def load_contract(contract_id: str = CURRENT_CONTRACT) -> tuple[dict, str]:
     return contract, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def billing_retry_index_ok(connection: sqlite3.Connection) -> bool:
+    """A regular index or the wrong predicate would allow duplicate withdrawals."""
+    row = connection.execute(
+        "SELECT sql FROM sqlite_schema WHERE type='index' AND tbl_name='billing_retries' "
+        "AND name='uq_billing_retries_active_source'"
+    ).fetchone()
+    expected = (
+        "CREATE UNIQUE INDEX uq_billing_retries_active_source ON billing_retries "
+        "(source_claim_id) WHERE canceled_at IS NULL"
+    )
+    return bool(row and row[0] and row[0].upper().split() == expected.upper().split())
+
+
 def schema_check(main_db: Path, facility_db: Path, contract_id: str) -> dict:
     contract, digest = load_contract(contract_id)
     missing = []
@@ -78,6 +91,8 @@ def schema_check(main_db: Path, facility_db: Path, contract_id: str) -> dict:
                 quoted = table.replace('"', '""')
                 actual = {row[1] for row in connection.execute(f'PRAGMA table_info("{quoted}")')}
                 missing.extend(f"{name}.{table}.{column}" for column in columns if column not in actual)
+                if table == "billing_retries" and not billing_retry_index_ok(connection):
+                    missing.append(f"{name}.{table}.uq_billing_retries_active_source")
     return {"status": "failed" if missing else "ok", "contract_id": contract_id,
             "sha256": digest, "missing": missing}
 

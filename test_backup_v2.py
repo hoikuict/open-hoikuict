@@ -167,7 +167,7 @@ def test_pre_debit_contract_restore_upgrades_only_the_isolated_copy(runtime, mon
         "main.billing_settings.verification_digest",
         "main.billing_settings.contract_config", "main.family_billing_profiles.debit_contracts",
         "main.billing_claims.bank_review_required", "main.zengin_exports.contract_id",
-        "main.zengin_exports.result_file_hash",
+        "main.zengin_exports.result_file_hash", "main.billing_retries",
     }
     previous = "handwriting-20261220"
     assert load_contract(previous)[1] == "2e4ae5c8a88b4f35adbdfff7f2868b98faa4b14453dc630f167aed5c5a33fdb3"
@@ -293,6 +293,105 @@ def test_partial_bank_verification_schema_cannot_be_repaired_as_legacy(runtime, 
     with pytest.raises(ValueError):
         upgrade_copy(damaged, schema(runtime.main))
     assert damaged.read_bytes() == before
+
+
+def test_before_retries_adds_only_empty_audit_history_on_startup_and_restore(runtime, monkeypatch):
+    import database
+    from restore_data import schema, schema_compatible
+    from restore_family_archive import upgrade_copy
+
+    previous = "billing-debit-20261225"
+    assert load_contract(previous)[1] == "129abda19680c63fb802711e18f02bac647e02fd40d7822ad33746c43d5d475a"
+    current = runtime.root / "current.db"
+    shutil.copyfile(runtime.main, current)
+    execute(runtime.main, "DROP TABLE billing_retries")
+    assert schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)["missing"] == ["main.billing_retries"]
+    backup = create_backup(replace(runtime.config, schema_contract=previous))
+    assert verify_backup_set(backup)["verification"]["schema"]["contract_id"] == previous
+    source, staged = backup / "db/hoikuict.db", runtime.root / "isolated.db"
+    original = source.read_bytes()
+    assert schema_compatible(source, current) and not schema_compatible(current, source)
+    shutil.copyfile(source, staged)
+    for _ in range(2):
+        upgrade_copy(staged, schema(current))
+    assert schema(staged) == schema(current)
+    assert source.read_bytes() == original
+
+    engine = create_engine(runtime.config.database_url)
+    monkeypatch.setattr(database, "engine", engine)
+    try:
+        for _ in range(2):
+            database.create_db_and_tables()
+        for path in (runtime.main, staged):
+            assert rows(path, "SELECT * FROM billing_retries") == []
+            assert rows(path, "PRAGMA foreign_key_check") == []
+            assert schema_check(path, runtime.facility, CURRENT_CONTRACT)["status"] == "ok"
+        for condition in (None, "canceled_at IS NOT NULL"):
+            execute(staged, "DROP INDEX IF EXISTS uq_billing_retries_active_source")
+            if condition:
+                execute(staged, "CREATE UNIQUE INDEX uq_billing_retries_active_source "
+                        "ON billing_retries (source_claim_id) WHERE " + condition)
+            assert schema_check(staged, runtime.facility, CURRENT_CONTRACT)["status"] == "failed"
+            assert not schema_compatible(staged, current)
+            with pytest.raises(ValueError, match="Unsupported restore schema"):
+                upgrade_copy(staged, schema(current))
+        broken = create_engine(f"sqlite:///{staged}")
+        monkeypatch.setattr(database, "engine", broken)
+        try:
+            with pytest.raises(RuntimeError, match="再請求"):
+                database.create_db_and_tables()
+        finally:
+            broken.dispose()
+    finally:
+        engine.dispose()
+
+
+def test_retry_cancellation_history_and_active_uniqueness_survive_restore(runtime):
+    from datetime import date
+    from sqlalchemy.exc import IntegrityError
+
+    engine = create_engine(runtime.config.database_url)
+    try:
+        with Session(engine) as session:
+            for month in range(1, 4):
+                day = date(2027, month, 1)
+                session.add(models.BillingCycle(
+                    id=month, year_month=day.strftime("%Y-%m"), period_start=day, period_end=day, withdrawal_date=day,
+                ))
+            session.flush()
+            session.add(models.BillingClaim(
+                id=1, billing_cycle_id=1, family_id=1, payment_method=models.BillingPaymentMethod.direct_debit,
+                status=models.BillingClaimStatus.failed, total_amount=750,
+            ))
+            session.flush()
+            first = models.BillingRetry(source_claim_id=1, target_cycle_id=2, amount=750, item_id=20, created_by="A")
+            session.add(first)
+            session.commit()
+            session.add(models.BillingRetry(source_claim_id=1, target_cycle_id=3, amount=750, item_id=30, created_by="B"))
+            with pytest.raises(IntegrityError, match="billing_retries.source_claim_id"):
+                session.commit()
+            session.rollback()
+            first.canceled_at, first.canceled_by, first.canceled_reason = utc_now(), "B", "月を訂正"
+            first.item_id = None
+            session.commit()
+            session.add(models.BillingRetry(source_claim_id=1, target_cycle_id=3, amount=750, item_id=30, created_by="B"))
+            session.commit()
+    finally:
+        engine.dispose()
+    backup, dest = create_backup(runtime.config), runtime.root / "retry-restore"
+    prepare_restore(backup, dest, incident_ref="test-retries", isolated=True)
+    restored = dest / "runtime/data/hoikuict.db"
+    query = "SELECT * FROM billing_retries ORDER BY id"
+    assert rows(restored, query) == rows(runtime.main, query)
+    assert rows(restored, "SELECT target_cycle_id, item_id, canceled_by, canceled_reason "
+                "FROM billing_retries ORDER BY id") == [(2, None, "B", "月を訂正"), (3, 30, None, None)]
+    assert rows(restored, "PRAGMA foreign_key_check") == []
+    assert {(row[2], row[3]) for row in rows(restored, "PRAGMA foreign_key_list(billing_retries)")} == {
+        ("billing_cycles", "target_cycle_id"), ("billing_claims", "source_claim_id"),
+    }
+    with pytest.raises(sqlite3.IntegrityError, match="billing_retries.source_claim_id"):
+        execute(restored, "INSERT INTO billing_retries (source_claim_id, target_cycle_id, amount, created_by, created_at) "
+                "VALUES (1, 2, 750, 'C', CURRENT_TIMESTAMP)")
 
 
 def test_backup_before_staff_session_settings_keeps_recorded_contract(runtime):

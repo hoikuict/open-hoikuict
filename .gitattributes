@@ -16,3 +16,4 @@ storage export-ignore
 # The backup manifest records the exact contract bytes across operating systems.
 /scripts/backup_contracts/handwriting-20261220.json text eol=lf
 /scripts/backup_contracts/billing-debit-20261225.json text eol=lf
+/scripts/backup_contracts/billing-debit-retry-20261225.json text eol=lf

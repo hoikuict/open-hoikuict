@@ -1983,6 +1983,28 @@ class BillingClaim(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class BillingRetry(SQLModel, table=True):
+    __tablename__ = "billing_retries"
+    __table_args__ = (
+        Index(
+            "uq_billing_retries_active_source", "source_claim_id", unique=True,
+            sqlite_where=text("canceled_at IS NULL"), postgresql_where=text("canceled_at IS NULL"),
+        ),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_claim_id: int = Field(foreign_key="billing_claims.id", index=True)
+    target_cycle_id: int = Field(foreign_key="billing_cycles.id", index=True)
+    # The target charge line can be removed on cancellation. Keep its audit row.
+    item_id: Optional[int] = None
+    amount: int
+    created_at: datetime = Field(default_factory=utc_now)
+    created_by: str
+    canceled_at: Optional[datetime] = None
+    canceled_by: Optional[str] = None
+    canceled_reason: Optional[str] = None
+
+
 class BillingChargeLine(SQLModel, table=True):
     __tablename__ = "billing_charge_lines"
 

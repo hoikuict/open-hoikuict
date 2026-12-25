@@ -1,6 +1,8 @@
 """Regression tests for direct requests which bypass the billing dashboard."""
 
+import os
 import unittest
+from unittest.mock import patch
 
 from sqlmodel import Session, select
 
@@ -150,6 +152,7 @@ class BankOutputGuardTests(unittest.TestCase):
             self.assertIsNone(session.exec(select(ZenginExport)).first())
             self.assertEqual(session.exec(select(BillingClaim)).one().status, BillingClaimStatus.confirmed)
 
+    @patch.dict(os.environ, HOIKUICT_ENV="test")
     def test_dashboard_requires_current_confirmation_through_replacement_and_demo_import(self):
         def post(url, *, error=False, **fields):
             response = self.client.post(url, data=fields, follow_redirects=False)
@@ -224,6 +227,7 @@ class BankOutputGuardTests(unittest.TestCase):
                     self.assertEqual(self.client.get(prefix + "/download").status_code, 400)
                     self.assertEqual(self.client.post(prefix + "/mark-submitted").status_code, 409)
 
+    @patch.dict(os.environ, HOIKUICT_ENV="test")
     def test_old_family_snapshot_cannot_be_reused_after_current_profile_is_corrected(self):
         prefix = self.create_export(submitted=True)
         with Session(self.engine) as session:

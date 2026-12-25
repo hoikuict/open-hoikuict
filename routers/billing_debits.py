@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlmodel import Session, select
 
 from auth import get_current_staff_user, require_admin, require_can_edit
+from billing_trial import is_legacy_trial, is_voided_trial
 from database import get_session
 from models import (
     BillingCycle,
@@ -75,6 +76,7 @@ def _row(family, child_id, claim, bank, *, can_manage, issue="", result=None):
         "name": family.family_name if family and family.family_name else f"家族 #{claim.family_id}",
         "bank": (bank.get("bank_name_kana") or bank.get("bank_code") or "未登録") if can_manage else "",
         "number": (bank.get("account_number") or "")[-4:] if can_manage else "",
+        "new_code": bank.get("new_code"),
         "issue": issue,
         "result": DEFAULT_RESULT_CODE_MAP.get(result),
     }
@@ -166,6 +168,8 @@ def monthly_debits(
             "failed": sum(c.result_code not in (None, "0") for c in plan.claims),
             "history": history,
             "exports": exports,
+            "voided_trials": {e.id for e in exports if is_voided_trial(e)},
+            "legacy_trials": {e.id for e in exports if is_legacy_trial(e)},
             "contract_log": contract_log,
             "message": request.query_params.get("message", ""),
             "error": request.query_params.get("error", ""),

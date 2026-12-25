@@ -28,12 +28,12 @@ class ContractSettingTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn("no-store", page.headers["cache-control"])
         ctx = page.context
-        self.assertEqual(len(ctx["fields"]), 21)
+        self.assertEqual(len(ctx["fields"]), 22)
         for f in ctx["fields"]:
             self.assertIn(f'name="{f.key}"', page.text)
         values = {
             **bank_values(bank_setting()), "title": "ひかり直接", "provider": "ひかり銀行",
-            "service": "bank", "format": "zengin", "target": "0005", "year_month": "2026-04",
+            "service": "bank", "format": "zengin", "new_code_policy": "standard", "target": "0005", "year_month": "2026-04",
             "start": "2026-04", "end": "", "date": "2026-05-27", "deadline": "2026-05-13",
             "version": ctx["version"], "csrf_token": ctx["csrf_token"],
         }
@@ -52,6 +52,19 @@ class ContractSettingTests(unittest.TestCase):
         self.assertEqual(r.status_code, 303)
         self.assertTrue(r.headers["location"].startswith(URL))
         return self.client.get(r.headers["location"])
+
+    def test_contract_requires_explicit_code_rule_and_signs_it(self):
+        for choice in ("", "bank", "1"):
+            page = self.client.post(URL+"/new/review", data=self.data(new_code_policy=choice))
+            self.assertEqual(page.status_code, 400)
+            self.assertIn("new_code_policy", page.context["errors"])
+        data = self.review(new_code_policy="zero")
+        changed = dict(data, new_code_policy="standard")
+        self.assertEqual(self.client.post(URL+"/new/save", data=changed).status_code, 409)
+        self.assertEqual(self.client.post(URL+"/new/save", data=data).status_code, 303)
+        with Session(self.engine) as s:
+            self.assertEqual(s.exec(select(BillingSetting)).one().contract_config["new_code_policy"], "zero")
+        self.assertIn("常に 0", self.client.get(URL).text)
 
     def test_multiple_contracts_and_legacy_cannot_bypass(self):
         legacy = self.fixture.reviewed()

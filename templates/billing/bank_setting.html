@@ -58,7 +58,7 @@
 {% set bank_fields = fields[-11:] %}
 {% set groups = [('委託者情報', 'id', bank_fields[:4]), ('園の振替口座', 'bank', bank_fields[4:10]), ('ファイル形式', 'doc', bank_fields[10:])] %}
 {% if contract %}
-  {% set groups = [('振替契約', 'doc', fields[:7]), ('請求月の日程', 'doc', fields[7:-11])] + groups %}
+  {% set groups = [('振替契約', 'doc', fields[:-14]), ('請求月の日程', 'doc', fields[-14:-11])] + groups %}
 {% endif %}
 {% set changes = namespace(count=0) %}
 {% for f in fields %}
@@ -135,7 +135,7 @@
       {% if prefix_changed %}
       <p class="bb-note">顧客番号用の施設コードが変わります。既存の家族の顧客番号は変わりません。</p>
       {% endif %}
-      <label class="bb-check"><input type="checkbox" id="verified" name="verified" value="1" required autocomplete="off">{% if contract %}提出先・対象金融機関・振替日・提出期限・{% endif %}委託者コード・名義・園口座・出力形式を契約内容と照合し、テスト値がないことを確認しました。</label>
+      <label class="bb-check"><input type="checkbox" id="verified" name="verified" value="1" required autocomplete="off">{% if contract %}提出先・新規コード・対象金融機関・振替日・提出期限・{% endif %}委託者コード・名義・園口座・出力形式を契約内容と照合し、テスト値がないことを確認しました。</label>
     </section>
     {% else %}
     <div class="bb-layout">
@@ -166,7 +166,7 @@
           {% elif label == '委託者情報' %}
           <p class="bb-note" id="bb-prefix"{% if not prefix_changed %} hidden{% endif %}>登録済みの家族の顧客番号は変わりません。新しく採番する家族から変更します。</p>
           {% elif label == '園の振替口座' %}
-          <p class="bb-kana">カナ欄は半角カナ、英大文字、数字、空白、記号 - . ( ) / に対応しています。</p>
+          <p class="bb-kana">半角カナの大文字・英大文字・数字・空白・記号 - . , ｢ ｣ ( ) / が使えます。例　ｼｮ→ｼﾖ、ｯ→ﾂ、ｰ→-、ｦ→ｵ。届出内容と照合してください。</p>
           {% endif %}
         </section>
         {% endfor %}
