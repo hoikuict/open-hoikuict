@@ -25,6 +25,8 @@ hide:
 
 [保護者の方へ：アプリ・登園・降園](manual-guide-preview/index.html#parents){ .home-button .home-button-secondary }
 
+[令和8年度 保育ICT推進加算の漫画・確認ガイド・Excel](ict-addition-r8.md){ .home-button .home-button-secondary }
+
 <p class="welcome-demo-help">Windows 11 x64のPCで試せます。<a href="download/">対応PC・配布内容はこちら</a></p>
 
 <p class="welcome-note">デモは架空の園児やご家庭のデータを使っています。<br>実際のお子さんやご家庭の名前・連絡先は入力しないでください。</p>
