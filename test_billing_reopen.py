@@ -97,10 +97,18 @@ class BillingReopenTests(unittest.TestCase):
             self.assertIsNone(claim.zengin_export_id)
             self.assertIsNone(claim.exported_at)
             self.assertEqual(claim.total_amount, 300)
+            self.assertTrue(session.get(BillingCycle, self.cycle_id).bank_review_required)
+        blocked = self.client.post(f'/billing/zengin/{self.cycle_id}/create')
+        self.assertEqual(blocked.status_code, 400)
+        empty = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table', data={})
+        self.assertEqual(empty.status_code, 400)
+        with Session(self.engine) as session:
+            self.assertTrue(session.get(BillingCycle, self.cycle_id).bank_review_required)
         edited = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table',
             data={f'amount_temp_photo_{self.child_id}': '500'}, follow_redirects=False)
         self.assertEqual(edited.status_code, 303)
         with Session(self.engine) as session:
+            self.assertFalse(session.get(BillingCycle, self.cycle_id).bank_review_required)
             new = create_zengin_export(session, self.cycle_id, created_by=self.user.name)
             self.assertNotEqual(new.id, self.export_id)
             self.assertEqual(new.total_amount, 500)
@@ -110,6 +118,36 @@ class BillingReopenTests(unittest.TestCase):
             with self.assertRaises(ZenginError):
                 self.cancel(session)
             self.assertEqual(session.get(BillingClaim, self.claim_id).zengin_export_id, new.id)
+
+    def test_old_test_export_can_be_canceled_and_rebuilt_without_rewriting_history(self):
+        with Session(self.engine) as session:
+            old = session.get(ZenginExport, self.export_id)
+            old.settings_snapshot = {"collector_code": "1234567890", "collector_name_kana": "HOIKU"}
+            session.commit()
+        prefix = f'/billing/zengin/exports/{self.export_id}'
+        self.assertEqual(self.client.get(prefix+'/download').status_code, 400)
+        page = self.client.get('/billing/')
+        self.assertIn(f'data-reopen-export="{self.export_id}"', page.text)
+        self.assertNotIn(f'href="{prefix}/download"', page.text)
+        cancel = self.client.post(prefix+'/cancel', data={
+            'reason': 'テスト設定で出力したため', 'confirmed_unsubmitted': 'true',
+        })
+        self.assertEqual(cancel.status_code, 200)
+        # Reconfirming the same amount must count, without requiring an artificial edit.
+        saved = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table',
+            data={f'amount_temp_photo_{self.child_id}': '300'}, follow_redirects=False)
+        self.assertEqual(saved.status_code, 303)
+        created = self.client.post(f'/billing/zengin/{self.cycle_id}/create')
+        self.assertEqual(created.status_code, 200)
+        new_id = created.json()['id']
+        self.assertNotEqual(new_id, self.export_id)
+        self.assertEqual(self.client.get(prefix+'/download').status_code, 400)
+        self.assertEqual(self.client.get(f'/billing/zengin/exports/{new_id}/download').status_code, 200)
+        with Session(self.engine) as session:
+            old = session.get(ZenginExport, self.export_id)
+            self.assertEqual(old.settings_snapshot['collector_code'], '1234567890')
+            self.assertEqual(old.status, ZenginExportStatus.canceled)
+            self.assertEqual(session.get(ZenginExport, new_id).total_amount, 300)
 
     def test_reason_and_actual_unsubmitted_confirmation_are_required(self):
         with Session(self.engine) as session:
@@ -216,7 +254,11 @@ class BillingReopenTests(unittest.TestCase):
                 response = self.client.post(f'/billing/zengin/exports/{self.export_id}/{suffix}',
                     data={'reason':'訂正', 'confirmed_unsubmitted':'true'})
                 self.assertEqual(response.status_code, 403)
-            self.assertNotIn('data-reopen-export=', self.client.get('/billing/').text)
+            dashboard = self.client.get('/billing/').text
+            self.assertNotIn('data-reopen-export=', dashboard)
+            self.assertNotIn('/billing/bank-setting', dashboard)
+            self.assertNotIn('0218640379', dashboard)
+            self.assertNotIn('ｱｵﾊﾞﾎｲｸｴﾝ', dashboard)
 
     def test_ui_error_keeps_reason_and_ui_success_returns_to_same_month(self):
         url = f'/billing/zengin/exports/{self.export_id}/cancel-ui'
@@ -240,6 +282,7 @@ class BillingReopenTests(unittest.TestCase):
         with Session(self.engine) as session:
             self.assertEqual(session.get(BillingClaim, self.claim_id).total_amount, 300)
             self.assertEqual(len(session.exec(select(BillingChargeLine)).all()), 1)
+            self.assertTrue(session.get(BillingCycle, self.cycle_id).bank_review_required)
 
     def test_locked_transferred_line_is_still_locked_after_reopen(self):
         with Session(self.engine) as session:
@@ -264,12 +307,40 @@ class BillingReopenMigrationAndRaceTests(unittest.TestCase):
                 with engine.begin() as conn:
                     conn.execute(text('CREATE TABLE zengin_exports (id INTEGER PRIMARY KEY, status VARCHAR, canceled_reason VARCHAR)'))
                     conn.execute(text("INSERT INTO zengin_exports VALUES (1, 'created', NULL)"))
+                    conn.execute(text('CREATE TABLE billing_settings (id INTEGER PRIMARY KEY, collector_code VARCHAR)'))
+                    conn.execute(text("INSERT INTO billing_settings VALUES (1, '0218640379')"))
+                    conn.execute(text('CREATE TABLE billing_cycles (id INTEGER PRIMARY KEY, status VARCHAR)'))
+                    conn.execute(text("INSERT INTO billing_cycles VALUES (1, 'confirmed')"))
+                    conn.execute(text('CREATE TABLE billing_claims (id INTEGER PRIMARY KEY, zengin_export_id INTEGER)'))
+                    conn.execute(text("INSERT INTO billing_claims VALUES (1, 1)"))
+                    conn.execute(text('CREATE TABLE family_billing_profiles (id INTEGER PRIMARY KEY, customer_number VARCHAR)'))
+                    conn.execute(text("INSERT INTO family_billing_profiles VALUES (1, '00500000000000000123')"))
                 with patch.object(database, 'engine', engine):
                     database._migrate_zengin_workflow()
                     database._migrate_zengin_workflow()
                 with engine.connect() as conn:
                     row = conn.execute(text('SELECT status, canceled_reason, canceled_by, canceled_at FROM zengin_exports')).one()
                     self.assertEqual(tuple(row), ('created', None, None, None))
+                    setting = conn.execute(text(
+                        'SELECT collector_code, verified_at, verified_by, verification_digest FROM billing_settings'
+                    )).one()
+                    self.assertEqual(tuple(setting), ('0218640379', None, None, None))
+                    cycle = conn.execute(text('SELECT status, bank_review_required FROM billing_cycles')).one()
+                    self.assertEqual(tuple(cycle), ('confirmed', 0))
+                    self.assertEqual(tuple(conn.exec_driver_sql(
+                        'SELECT contract_id, result_file_hash FROM zengin_exports'
+                    ).one()), (None, None))
+                    self.assertIsNone(conn.exec_driver_sql('SELECT contract_config FROM billing_settings').scalar_one())
+                    self.assertEqual(tuple(conn.exec_driver_sql(
+                        'SELECT zengin_export_id, bank_review_required FROM billing_claims'
+                    ).one()), (1, 0))
+                    self.assertEqual(tuple(conn.exec_driver_sql(
+                        'SELECT customer_number, debit_contracts FROM family_billing_profiles'
+                    ).one()), ('00500000000000000123', None))
+                    self.assertEqual(conn.exec_driver_sql(
+                        'PRAGMA foreign_key_list(zengin_exports)'
+                    ).one()[2:5], ('billing_settings', 'contract_id', 'id'))
+                    self.assertEqual(conn.exec_driver_sql('PRAGMA foreign_key_check').all(), [])
             finally:
                 engine.dispose()
 
@@ -285,6 +356,9 @@ class BillingReopenMigrationAndRaceTests(unittest.TestCase):
                     export_id = create_zengin_export(session, cycle_id, created_by='fixture').id
                     if other == 'create':
                         cancel_zengin_export_for_edit(session, export_id, reason='訂正', confirmed_unsubmitted=True, canceled_by='fixture')
+                        # Model a completed review so this still races two eligible creates.
+                        session.get(BillingCycle, cycle_id).bank_review_required = False
+                        session.commit()
                 barrier = Barrier(2)
 
                 def work(operation):

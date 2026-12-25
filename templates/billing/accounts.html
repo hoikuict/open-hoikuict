@@ -5,12 +5,84 @@
 <div class="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
   <div>
     <p class="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-600">Billing Accounts</p>
-    <h1 class="mt-1 text-2xl font-bold text-slate-900">口座情報管理</h1>
+    <h1 class="mt-1 text-2xl font-bold text-slate-900">{% if contract_mode %}家族口座{% else %}口座情報管理{% endif %}</h1>
     <p class="mt-2 text-sm text-slate-500">家族ごとの支払方法と口座振替情報を登録・変更します。</p>
   </div>
   <a href="/billing/" class="rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">請求入力へ戻る</a>
 </div>
 
+{% if contract_mode and latest_cycle %}
+<style>
+.ba-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px;font-size:14px}
+.ba-controls :is(a,button,select),.ba-family a{display:inline-flex;align-items:center;padding:8px 12px;background:white;border:1px solid #cbd5e1;color:#4338ca;border-radius:7px}
+.ba-controls form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ba-family{border:1px solid #dce4ef;background:white;border-radius:12px;color:#192941;overflow:hidden;font-size:14px}
+.ba-family .ba-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px}
+.ba-family h2{font-weight:700;font-size:16px}
+.ba-family .ba-row{display:grid;grid-template-columns:1.25fr 1.1fr 1.15fr 1.2fr 1fr 90px;gap:10px;align-items:center;padding:14px 16px;border-top:1px solid #dce4ef}
+.ba-family .ba-row>*{min-width:0;overflow-wrap:anywhere}
+.ba-family .ba-head{background:#f7f9fc;color:#536680;font-weight:600;font-size:12px;padding-block:8px}
+.ba-family .ba-row span:nth-last-child(-n+2){text-align:right}
+.ba-family small{display:block;color:#536680;font-size:12px}
+.ba-family small.ba-issue{color:#a22335}
+.ba-family .ba-ok{color:#087552}
+@media(max-width:850px){
+ .ba-family .ba-row{grid-template-columns:1fr 1fr;gap:12px}
+ .ba-family .ba-head{display:none}
+ .ba-family .ba-row span[data-label]:before{display:block;content:attr(data-label);font-size:12px;color:#536680;font-weight:400}
+ .ba-family .ba-row span:nth-last-child(2){text-align:left}
+}
+</style>
+{% if request.query_params.get("saved") == "1" %}
+<p role="status" class="mb-4 rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">家族口座と利用契約を保存しました。</p>
+{% endif %}
+<nav class="ba-controls" aria-label="口座情報管理">
+  <form method="get" action="/billing/accounts">
+    <label>請求月
+      <select name="cycle_id">
+        {% for cycle in cycles %}<option value="{{ cycle.id }}" {% if cycle.id == latest_cycle.id %}selected{% endif %}>{{ cycle.year_month }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">表示</button>
+  </form>
+  <a href="/billing/debits/{{ latest_cycle.id }}">月次振替</a>
+  {% if current_user.is_admin %}<a href="/billing/bank-setting/contracts">振替契約</a>{% endif %}
+</nav>
+<section class="ba-family">
+  <div class="ba-top">
+    <h2>家族と利用契約</h2>
+    <small>{{ account_rows|length }} 家族　／　きょうだいの請求は家族ごとにまとめます。</small>
+  </div>
+  <div class="ba-head ba-row">
+    <span>家族</span><span>引落銀行</span><span>利用契約</span><span>振替状態</span><span>請求額</span><span>操作</span>
+  </div>
+  {% for row in account_rows %}
+  <div class="ba-row">
+    <span><strong>{{ row.family.family_name if row.family else '家族ID ' ~ row.representative_child.family_id }}</strong>
+      <small>{% for child in row.children %}{{ child.full_name }}{% if not loop.last %}・{% endif %}{% endfor %}</small></span>
+    <span data-label="引落銀行">
+      {% if row.profile and row.profile.payment_method.name == 'direct_debit' %}
+      {{ row.profile.bank_name_kana or row.profile.bank_code or "未登録" }}
+      {% if row.profile.account_number %}<small>•••{{ row.profile.account_number[-4:] }}</small>{% endif %}
+      {% else %}—{% endif %}
+    </span>
+    <span data-label="利用契約">{{ row.contract_title }}<small>{{ row.payment_method_label }}</small></span>
+    <span data-label="振替状態">
+      {% if row.issued %}作成済み
+      {% elif row.has_test_value %}<small class="ba-issue">テスト値あり・全銀出力不可</small>
+      {% elif row.contract_issue %}<small class="ba-issue">{{ row.contract_issue }}</small>
+      {% elif row.profile and row.profile.payment_method.name != 'direct_debit' %}—
+      {% elif row.is_registered %}<strong class="ba-ok">{{ row.direct_debit_status_label }}</strong>
+      {% else %}<small class="ba-issue">未登録・入力途中</small>{% endif %}
+    </span>
+    <span data-label="請求額"><strong>{{ "{:,}".format(row.amount) }}円</strong></span>
+    <span><a href="/billing/cycles/{{ latest_cycle.id }}/child-charges/{{ row.representative_child.id }}#account-profile">{{ '詳細' if row.issued else '編集' }}</a></span>
+  </div>
+  {% else %}
+  <p class="p-5 text-sm text-slate-500">対象となる在園児がいません。</p>
+  {% endfor %}
+</section>
+{% else %}
 <div class="mb-5 grid gap-4 sm:grid-cols-3">
   <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
     <div class="text-xs text-slate-500">対象家族</div>
@@ -21,11 +93,16 @@
     <div class="mt-1 text-xl font-semibold text-emerald-900">{{ registered_count }} 家族</div>
   </div>
   <div class="rounded-xl border border-amber-200 bg-amber-50 p-4">
-    <div class="text-xs text-amber-700">未登録・入力途中</div>
+    <div class="text-xs text-amber-700">未登録・入力途中・要確認</div>
     <div class="mt-1 text-xl font-semibold text-amber-900">{{ unregistered_count }} 家族</div>
   </div>
 </div>
 
+{% if needs_bank_setting %}
+<p class="mb-5 rounded border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+  新しい家族の顧客番号を発行するには、先に管理者が「請求入力」の「園の振替口座設定」で登録・照合してください。登録済みの家族の口座は修正できます。
+</p>
+{% endif %}
 {% if not latest_cycle %}
 <div class="mb-5 rounded border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
   口座入力画面を開くには、先に請求入力で請求月を作成してください。
@@ -61,7 +138,9 @@
           <td class="px-5 py-3 text-slate-700">{{ row.payment_method_label }}</td>
           <td class="px-5 py-3 text-slate-700">{{ row.direct_debit_status_label }}</td>
           <td class="px-5 py-3">
-            {% if row.is_registered %}
+            {% if row.has_test_value %}
+            <span class="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">テスト値あり・全銀出力不可</span>
+            {% elif row.is_registered %}
             <span class="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">登録済み</span>
             {% else %}
             <span class="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">未登録・入力途中</span>
@@ -82,4 +161,5 @@
     </table>
   </div>
 </section>
+{% endif %}
 {% endblock %}

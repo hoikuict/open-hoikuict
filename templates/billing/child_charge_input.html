@@ -11,7 +11,7 @@
   </div>
   <div class="flex flex-wrap gap-2">
     {% if can_manage_billing_accounts %}
-    <a href="/billing/accounts" class="rounded border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100">口座情報一覧へ戻る</a>
+    <a href="/billing/accounts{% if contract_mode %}?cycle_id={{ cycle.id }}{% endif %}" class="rounded border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100">口座情報一覧へ戻る</a>
     {% endif %}
     <a href="/billing/cycles/{{ cycle.id }}/child-charges" class="rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">園児選択へ戻る</a>
   </div>
@@ -88,7 +88,7 @@
         <div class="flex justify-between gap-4"><dt class="text-slate-500">支払方法</dt><dd class="font-medium">{{ profile_summary.payment_method }}</dd></div>
         <div class="flex justify-between gap-4"><dt class="text-slate-500">振替状態</dt><dd class="font-medium">{{ profile_summary.direct_debit_status }}</dd></div>
         {% if can_manage_billing_accounts %}
-        <div class="flex justify-between gap-4"><dt class="text-slate-500">顧客番号</dt><dd class="font-mono text-xs font-medium">{% if profile %}{{ profile.customer_number }}{% else %}-{% endif %}</dd></div>
+        <div class="flex justify-between gap-4"><dt class="text-slate-500">顧客番号</dt><dd class="font-mono text-xs font-medium">{% if family_form %}{{ family_form.original.customer_number or '未割当' }}{% elif profile %}{{ profile.customer_number }}{% else %}-{% endif %}</dd></div>
         <div class="flex justify-between gap-4"><dt class="text-slate-500">銀行/支店</dt><dd class="font-medium">{% if profile %}{{ profile.bank_code or "-" }} / {{ profile.branch_code or "-" }}{% else %}-{% endif %}</dd></div>
         <div class="flex justify-between gap-4"><dt class="text-slate-500">口座番号</dt><dd class="font-medium">{% if profile and profile.account_number %}****{{ profile.account_number[-4:] }}{% else %}-{% endif %}</dd></div>
         <div class="flex justify-between gap-4"><dt class="text-slate-500">新規コード</dt><dd class="font-medium">{% if profile %}{{ profile.new_code }}{% else %}-{% endif %}</dd></div>
@@ -137,9 +137,19 @@
   </section>
 </div>
 
+{% if family_form %}
+  {% include 'billing/_family_mandate.html' %}
+{% elif contract_mode %}
+  <p id="account-profile" class="mt-5 text-sm text-amber-800">家族を登録すると口座の編集ができます。</p>
+{% else %}
 <section id="account-profile" class="mt-5 scroll-mt-4 rounded-xl border border-slate-200 bg-white shadow-sm">
   <div class="border-b border-slate-200 px-5 py-4">
     <h2 class="text-lg font-semibold text-slate-900">家族口座情報の編集</h2>
+    {% if needs_bank_setting %}
+    <p class="mt-2 text-sm text-amber-800">保存には顧客番号が必要です。先に管理者が「請求入力」の「園の振替口座設定」で登録・照合してください。</p>
+    {% elif has_test_value %}
+    <p class="mt-2 text-sm text-rose-800">家族口座にテスト値が残っています。銀行名、支店名、口座番号、口座名義を確認してください。このままでは全銀出力できません。</p>
+    {% endif %}
   </div>
   {% if can_manage_billing_accounts %}
   <form data-billing-edit method="post" action="/billing/cycles/{{ cycle.id }}/child-charges/{{ child.id }}/profile" class="grid gap-4 p-5 md:grid-cols-2 lg:grid-cols-4">
@@ -215,12 +225,13 @@
       <input name="note" value="{{ profile.note if profile and profile.note else '' }}" class="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
     </label>
     <div class="md:col-span-2 lg:col-span-4">
-      <button type="submit" class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">口座情報を保存</button>
+      <button type="submit" {% if needs_bank_setting %}disabled{% endif %} class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">口座情報を保存</button>
     </div>
   </form>
   {% else %}
   <p class="p-5 text-sm text-slate-500">口座情報は管理者または請求・口座情報管理権限を持つ職員が管理します。</p>
   {% endif %}
 </section>
+{% endif %}
 {% include 'billing/_reopen_controls.html' %}
 {% endblock %}

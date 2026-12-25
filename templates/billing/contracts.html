@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}振替契約 | open-hoikuict{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ static_asset_url('css/billing-bank.css') }}">
+<style>
+#billing-bank .contract-row {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1.2fr) auto auto;gap:14px;align-items:center;padding:18px 20px;border-top:1px solid var(--bb-rule)}
+#billing-bank .contract-row p {font-size:13px;margin-top:4px}
+#billing-bank .contract-row h3 {font-size:16px}
+#billing-bank .contract-row .bb-tag {justify-self:start}
+#billing-bank .contract-row .bb-btn {justify-self:end}
+#billing-bank .contract-nav {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+#billing-bank .contract-month {margin:0 0 16px}
+#billing-bank .contract-month input {padding:6px 8px;border:1px solid #c7d2e1;border-radius:7px;max-width:100%;background:white}
+@media(max-width:1000px) {
+  #billing-bank .contract-row {grid-template-columns:1fr auto;gap:10px;padding:14px 16px}
+  #billing-bank .contract-row .bb-tag {grid-area:1/2}
+}
+@media(max-width:440px) {
+  #billing-bank .contract-row {grid-template-columns:minmax(0,1fr) auto}
+  #billing-bank .contract-row>div {grid-column:1/-1}
+  #billing-bank .contract-row .bb-tag {grid-area:auto}
+}
+</style>
+{% endblock %}
+{% block content %}
+{% set path = '/billing/bank-setting/contracts' %}
+<div id="billing-bank">
+  <nav class="contract-nav" aria-label="請求入力">
+    <a href="/billing/" class="bb-link">請求・Zengin</a>
+    <a href="/billing/debits?year_month={{ year_month }}" class="bb-link">月次振替</a>
+    <a href="{{ path }}?year_month={{ year_month }}" class="bb-btn" aria-current="page">振替契約</a>
+    <a href="/billing/accounts{% if cycle_id %}?cycle_id={{ cycle_id }}{% endif %}" class="bb-link">家族口座</a>
+    {% if cycle_id %}<a href="/billing/debits/{{ cycle_id }}?history=true" class="bb-link">操作履歴</a>{% endif %}
+  </nav>
+  <div class="bb-heading">
+    <div>
+      <span class="bb-kicker">BILLING</span>
+      <h1>振替契約</h1>
+      <p>提出先ごとに契約と園の入金口座を登録します。</p>
+    </div>
+    {% if not legacy_pending %}
+    <a class="bb-btn bb-primary" href="{{ path }}/new?year_month={{ year_month }}">＋ 契約を追加</a>
+    {% endif %}
+  </div>
+  {% if message %}<div class="bb-notice bb-good" role="status">{{ message }}</div>{% endif %}
+  {% if legacy_pending %}<div class="bb-notice bb-bad" role="alert">{{ lock_message }}</div>{% endif %}
+  <form class="contract-nav contract-month" action="{{ path }}" method="get">
+    <label for="contract-month">請求月</label>
+    <input id="contract-month" type="month" name="year_month" required value="{{ year_month }}">
+    <button type="submit">表示する</button>
+  </form>
+  <section class="bb-card bb-list">
+    <div class="bb-strip"><h2>登録した契約</h2><span>{{ year_month }} の登録状況</span></div>
+    {% for row in rows %}
+      {% set v = row["values"] %}
+      <div class="contract-row">
+        <div>
+          <h3>{{ v.title or '従来の園口座設定' }}</h3>
+          {% if row.state == '契約未登録' %}
+            <p>既存の設定を確認し、契約情報を追加してください。</p>
+          {% else %}
+            <p>{{ v.provider }}　{{ {'bank':'直接契約','agency':'収納代行'}.get(v.service,'') }}</p>
+          {% endif %}
+          <p>委託者 •••{{ v.collector_code[-4:] }}　入金先 {{ v.withdrawal_bank_name_kana or v.withdrawal_bank_code }} •••{{ v.collector_account_number[-4:] }}</p>
+        </div>
+        <div>
+          <b>登録 {{ row.count }}家族</b>
+          <p>振替日　{{ v.date or '—' }}<br>提出期限　{{ v.deadline or '—' }}</p>
+        </div>
+        <span class="bb-tag {{ 'bb-good' if row.state == '照合済み' else 'bb-bad' if row.state == '要確認' else '' }}">{{ row.state }}</span>
+        <a class="bb-btn" href="{{ path }}/{{ row.id }}?year_month={{ year_month }}">{{ '詳細' if row.locked else '契約を登録' if row.state == '契約未登録' else '編集' }}</a>
+      </div>
+    {% else %}
+      <p class="bb-strip">振替契約はまだありません。「契約を追加」から登録できます。</p>
+    {% endfor %}
+  </section>
+  <p>同じ金融機関でも委託者コードが複数ある場合は契約を分けます。家族口座で利用契約を指定してください。</p>
+  <p>利用終了後も登録内容と過去の出力は残ります。締切時刻や振替日の扱いは契約先にご確認ください。</p>
+</div>
+{% endblock %}

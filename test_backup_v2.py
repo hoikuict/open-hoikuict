@@ -23,7 +23,7 @@ from scripts.backup_runtime import (
     convert_legacy, create_backup, verify_backup_set,
 )
 from scripts.backup_validation import CURRENT_CONTRACT, load_contract, schema_check
-from test_backup_support import full_databases
+from test_backup_support import full_databases, make_pre_debit_contract_fixture
 from time_utils import utc_now
 
 
@@ -121,6 +121,178 @@ def test_contract_covers_registered_application_schema():
     import plan_docs.db_models  # noqa: F401
     contract, _ = load_contract()
     assert contract["main"] == {name: sorted(table.columns.keys()) for name, table in SQLModel.metadata.tables.items()}
+
+
+def test_pre_debit_contract_restore_upgrades_only_the_isolated_copy(runtime, monkeypatch):
+    from datetime import date
+    from restore_data import schema, schema_compatible
+    from restore_family_archive import compatible, upgrade_copy
+    import database
+
+    engine = create_engine(runtime.config.database_url)
+    monkeypatch.setattr(database, "engine", engine)
+    try:
+        # Include the additional indexes created by startup on public installations.
+        database.create_db_and_tables()
+        with Session(engine) as session:
+            session.add(models.BillingSetting(
+                facility_name="架空園", collector_code="1234567890", collector_name_kana="HOIKU",
+                withdrawal_bank_code="0001", withdrawal_branch_code="001", collector_account_number="1234567",
+            ))
+            session.add(models.BillingCycle(
+                id=1, year_month="2026-12", period_start=date(2026, 12, 1),
+                period_end=date(2026, 12, 31), withdrawal_date=date(2027, 1, 27),
+            ))
+            session.add(models.FamilyBillingProfile(family_id=1, customer_number="04200000000000000001"))
+            session.add(models.BillingClaim(
+                family_id=1, billing_cycle_id=1, payment_method=models.BillingPaymentMethod.direct_debit,
+                total_amount=750, status=models.BillingClaimStatus.exported,
+            ))
+            session.commit()
+    finally:
+        engine.dispose()
+    current = runtime.root / "current.db"
+    shutil.copyfile(runtime.main, current)
+    make_pre_debit_contract_fixture(runtime.main)
+    execute(runtime.main, """INSERT INTO zengin_exports
+        (id, billing_cycle_id, withdrawal_date, file_name, total_count, total_amount, status,
+         content_hash, settings_snapshot, created_by, created_at)
+        VALUES (1, 1, '2027-01-27', 'archive.txt', 1, 750, 'submitted', ?, '{}', 'fixture', '2027-01-01')
+    """, ("a"*64,))
+    execute(runtime.main, "UPDATE billing_claims SET zengin_export_id=1")
+    check = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
+    assert set(check["missing"]) == {
+        "main.billing_setting_change_logs", "main.billing_cycles.bank_review_required",
+        "main.billing_settings.verified_at", "main.billing_settings.verified_by",
+        "main.billing_settings.verification_digest",
+        "main.billing_settings.contract_config", "main.family_billing_profiles.debit_contracts",
+        "main.billing_claims.bank_review_required", "main.zengin_exports.contract_id",
+        "main.zengin_exports.result_file_hash",
+    }
+    previous = "handwriting-20261220"
+    assert load_contract(previous)[1] == "2e4ae5c8a88b4f35adbdfff7f2868b98faa4b14453dc630f167aed5c5a33fdb3"
+    backup = create_backup(replace(runtime.config, schema_contract=previous))
+    assert verify_backup_set(backup)["verification"]["schema"]["contract_id"] == previous
+    source, staged = backup / "db/hoikuict.db", runtime.root / "staged.db"
+    original = source.read_bytes()
+    assert schema_compatible(source, current)
+    assert not schema_compatible(current, source)
+    shutil.copyfile(source, staged)
+    for _ in range(2):
+        upgrade_copy(staged, schema(current))
+    assert source.read_bytes() == original
+    assert schema_check(staged, runtime.facility, CURRENT_CONTRACT)["status"] == "ok"
+    # Exercise startup independently on the synthetic database, separate from its backup copy.
+    engine = create_engine(runtime.config.database_url)
+    monkeypatch.setattr(database, "engine", engine)
+    try:
+        for _ in range(2):
+            database.create_db_and_tables()
+    finally:
+        engine.dispose()
+    for upgraded in (runtime.main, staged):
+        assert schema_compatible(upgraded, current) and schema_compatible(current, upgraded)
+        assert rows(upgraded, "SELECT collector_code, verified_at, verified_by, verification_digest, "
+                    "contract_config FROM billing_settings") == [("1234567890", None, None, None, None)]
+        assert rows(upgraded, "SELECT bank_review_required FROM billing_cycles") == [(0,)]
+        assert rows(upgraded, "SELECT customer_number, debit_contracts FROM family_billing_profiles") == [
+            ("04200000000000000001", None)
+        ]
+        assert rows(upgraded, "SELECT zengin_export_id, total_amount, bank_review_required FROM billing_claims") == [
+            (1, 750, 0)
+        ]
+        assert rows(upgraded, "SELECT status, content_hash, contract_id, result_file_hash FROM zengin_exports") == [
+            ("submitted", "a"*64, None, None)
+        ]
+        assert rows(upgraded, "SELECT * FROM billing_setting_change_logs") == []
+        assert rows(upgraded, "PRAGMA foreign_key_check") == []
+    # Neither an incorrect reference nor a changed default is a supported migration.
+    for old, new in (("contract_id INTEGER REFERENCES billing_settings(id)",
+                      "contract_id INTEGER REFERENCES billing_cycles(id)"),
+                     ("bank_review_required BOOLEAN DEFAULT 0 NOT NULL",
+                      "bank_review_required BOOLEAN DEFAULT 1 NOT NULL")):
+        modified = [(*row[:3], row[3].replace(old, new)) for row in schema(staged)]
+        assert not compatible(modified, schema(current))
+
+
+def test_debit_contract_backup_round_trip_preserves_routing_and_result_history(runtime):
+    from datetime import date
+    from billing_bank_service import verify_setting
+
+    day = date(2027, 1, 20)
+    config = {
+        "title": "架空契約", "provider": "架空代行", "service": "agency", "format": "zengin",
+        "target": ["9880", "9881"], "start": "2026-04", "end": "",
+        "schedules": {"2027-01": {"date": day.isoformat(), "deadline": "2027-01-15"}},
+    }
+    engine = create_engine(runtime.config.database_url)
+    try:
+        with Session(engine) as session:
+            setting = models.BillingSetting(
+                id=1, facility_name="架空園", collector_code="0009871234", collector_name_kana="ｶｸｳｴﾝ",
+                withdrawal_bank_code="9880", withdrawal_branch_code="121", collector_account_number="0032145",
+                contract_config=config,
+            )
+            verify_setting(setting, "架空管理者")
+            session.add(setting)
+            session.add(models.BillingSettingChangeLog(
+                setting_id=1, changed_fields=["contract_config"], changed_by_name_snapshot="fixture",
+            ))
+            session.add(models.FamilyBillingProfile(
+                family_id=1, customer_number="04200000000000000001",
+                debit_contracts=[{"contract_id": 1, "customer_number": "00200000000000000001",
+                                  "start": "2026-04", "end": ""}],
+            ))
+            session.add(models.BillingCycle(
+                id=1, year_month="2027-01", period_start=day, period_end=day, withdrawal_date=day,
+            ))
+            session.flush()
+            session.add(models.BillingClaim(
+                billing_cycle_id=1, family_id=1, payment_method=models.BillingPaymentMethod.direct_debit,
+                bank_review_required=True, total_amount=500,
+            ))
+            session.add(models.ZenginExport(
+                billing_cycle_id=1, contract_id=1, withdrawal_date=day, file_name="fixture.txt",
+                total_count=1, total_amount=500, settings_snapshot={"contract_config": config},
+                content_hash="a"*64, result_file_hash="b"*64, created_by="fixture",
+            ))
+            session.commit()
+    finally:
+        engine.dispose()
+    backup = create_backup(runtime.config)
+    dest = runtime.root / "debit-restore"
+    prepare_restore(backup, dest, incident_ref="test-debit", isolated=True)
+    restored = dest / "runtime/data/hoikuict.db"
+    for table in ("billing_settings", "billing_setting_change_logs", "family_billing_profiles",
+                  "billing_claims", "zengin_exports"):
+        query = f"SELECT * FROM {table}"
+        original = rows(runtime.main, query)
+        assert original and rows(restored, query) == original
+    assert rows(restored, "PRAGMA foreign_key_check") == []
+
+
+@pytest.mark.parametrize("change", [
+    "ALTER TABLE billing_settings DROP COLUMN contract_config",
+    "ALTER TABLE family_billing_profiles DROP COLUMN debit_contracts",
+    "ALTER TABLE zengin_exports DROP COLUMN result_file_hash",
+    "ALTER TABLE billing_claims DROP COLUMN bank_review_required",
+    "DROP INDEX ix_billing_setting_change_logs_setting_id",
+    "DROP TABLE billing_setting_change_logs",
+    "ALTER TABLE billing_settings DROP COLUMN verified_at",
+    "ALTER TABLE billing_cycles DROP COLUMN bank_review_required",
+])
+def test_partial_bank_verification_schema_cannot_be_repaired_as_legacy(runtime, change):
+    from restore_data import schema, schema_compatible
+    from restore_family_archive import upgrade_copy
+
+    damaged = runtime.root / "partial.db"
+    shutil.copyfile(runtime.main, damaged)
+    execute(damaged, change)
+    before = damaged.read_bytes()
+    assert not schema_compatible(damaged, runtime.main)
+    with pytest.raises(ValueError):
+        upgrade_copy(damaged, schema(runtime.main))
+    assert damaged.read_bytes() == before
 
 
 def test_backup_before_staff_session_settings_keeps_recorded_contract(runtime):

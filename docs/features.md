@@ -22,7 +22,7 @@
 | 登降園 | 職員画面と専用キオスク、出欠確認、不整合アラート、CSV/Excel出力 | [日々の業務](daily-work.md) |
 | 打刻の訂正 | お迎え予定の変更履歴、理由付きの降園取消／登降園取消、競合検出。確定・転送済み料金などは保護 | [9月11日の変更](spec-improvements-2026-09-11.md) |
 | 延長料金 | 期間別の保育認定、標準時間・短時間別の朝夕料金、日別計算、月次確認、調整、請求転送 | [保育必要量](care-need-certification-spec.md)・[料金](extended-care-fee-spec.md) |
-| 請求 | 園児別請求、権限付き口座管理、全銀形式出力 | [請求転送](extended-care-billing-transfer-spec.md)・[権限](staff-permissions-and-billing-accounts-spec.md) |
+| 請求 | 園児別請求、園の振替契約と家族の口座管理、契約別の全銀出力・提出記録・結果照合。銀行での受付は各契約先に確認 | [振替契約と月次振替](billing-debit-contracts-proposal.md#workflow)・[請求転送](extended-care-billing-transfer-spec.md)・[権限](staff-permissions-and-billing-accounts-spec.md) |
 | 通知 | 出欠確認依頼のアプリ内通知、Web Push、任意のメール併用、本人端末へのテスト通知 | [通知ガイド](notifications.md) |
 | キオスク監視 | 専用端末の応答、監視時間・名称設定、管理者ホームの無応答警告 | [端末設定](chromebook-guardian-kiosk.md)・[日常運用](operations.md) |
 

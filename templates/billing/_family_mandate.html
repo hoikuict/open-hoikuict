@@ -1,0 +1,193 @@
+{% set fm = family_form %}
+{% set values = fm['values'] %}
+{% set errors = fm.get('errors', {}) %}
+{% set methods = {'direct_debit':'口座振替','cash':'現金','bank_transfer':'銀行振込','exempt':'免除'} %}
+{% set endpoint = '/billing/cycles/' ~ cycle.id ~ '/child-charges/' ~ child.id ~ '/profile' %}
+{% set fields = [
+  ('支払方法と利用契約', [
+    ('payment_method', '支払方法', methods, ''),
+    ('direct_debit_status', '口座振替状態', {'not_set':'未設定','paper_received':'依頼書回収済','active':'利用中','suspended':'停止中'}, ''),
+    ('contract_id', '利用契約', fm.contract_names, '依頼書と照合した契約を選びます。'),
+    ('customer_number', '顧客番号', 20, '契約ごとの半角20桁。先頭の0も入力します。'),
+    ('start', '適用開始月', 'month', '過去の月はその請求月から編集します。'),
+    ('end', '適用終了月', 'month', '終了が決まっていない場合は空欄にします。')
+  ]),
+  ('家族の引落口座', [
+    ('bank_code', '銀行コード', 4, '半角4桁'),
+    ('bank_name_kana', '銀行名カナ', 15, '任意・半角15バイト以内'),
+    ('branch_code', '支店コード', 3, '半角3桁'),
+    ('branch_name_kana', '支店名カナ', 15, '任意・半角15バイト以内'),
+    ('account_type', '預金種目', {'1':'普通','2':'当座','3':'納税準備','9':'その他'}, ''),
+    ('account_number', '口座番号', 7, '半角数字1〜7桁'),
+    ('account_holder_kana', '口座名義カナ', 30, '半角30バイト以内'),
+    ('new_code', '新規コード', {'0':'0 その他','1':'1 初回','2':'2 変更'}, '初回・口座変更時は確認画面で補正します。'),
+    ('mandate_received_on', '依頼書回収日', 'date', '任意'),
+    ('note', '備考', 500, '任意・500文字以内')
+  ])
+] %}
+{% macro readable(k,v,kind) -%}
+  {% if kind is mapping %}{{ kind.get(v, '未割当' if k == 'contract_id' else '—') }}{% else %}{{ v or '—' }}{% endif %}
+{%- endmacro %}
+<style>
+#account-profile{margin-top:20px;scroll-margin-top:15px;color:#192941;font-size:14px}
+#account-profile .mf-title,#account-profile .mf-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+#account-profile h2{font-size:21px;font-weight:700}
+#account-profile h3{font-size:16px;font-weight:700;padding:14px 18px;border-bottom:1px solid #dce4ef}
+#account-profile p,#account-profile small{color:#536680;line-height:1.65;font-size:13px}
+#account-profile .mf-errors{color:#9f2436}
+#account-profile .mf-box{background:white;border:1px solid #dce4ef;border-radius:12px;margin:14px 0}
+#account-profile .mf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 20px;padding:18px}
+#account-profile .mf-wide{grid-column:1/-1}
+#account-profile .mf-field{font-weight:600}
+#account-profile :is(select,input:not([type=checkbox])){display:block;width:100%;min-width:0;padding:9px;border:1px solid #c9d5e3;border-radius:7px;background:white;font-size:14px;font-weight:400;margin:5px 0 2px}
+#account-profile :is(select,input)[aria-invalid=true]{border-color:#ac3542}
+#account-profile small{font-weight:400;display:block;font-size:12px}
+#account-profile .mf-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:white;border:1px solid #c9d5e3;font-weight:600;border-radius:7px;padding:9px 14px;color:#4338ca}
+#account-profile .mf-primary{background:#4f46e5;color:white;border-color:#4f46e5}
+#account-profile button:disabled{opacity:.55}
+#account-profile .mf-actions{justify-content:flex-end}
+#account-profile .mf-compare{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:10px 16px;border-top:1px solid #dce4ef;overflow-wrap:anywhere}
+#account-profile .mf-compare:first-child{border-top:none;font-weight:600}
+#account-profile .mf-changed{background:#eef2ff}
+#account-profile .mf-notice{padding:13px 16px;border-radius:8px;margin:12px 0;background:#fff5dd;color:#874709}
+#account-profile .mf-notice[role=alert]{background:#fff0ef;color:#9f2436}
+#account-profile .mf-check{display:flex;align-items:center;gap:10px;padding:16px}
+#account-profile input[type=checkbox]{width:18px;height:18px;flex:none}
+#account-profile summary{cursor:pointer;font-weight:600;margin-top:14px}
+#account-profile .mf-suggest{margin-top:4px;color:#4338ca;font-size:13px}
+@media(max-width:1023px){ #account-profile{scroll-margin-top:84px}}
+@media(max-width:660px){
+ #account-profile .mf-grid{grid-template-columns:minmax(0,1fr);padding:14px}
+ #account-profile .mf-compare{padding:10px;font-size:12px;gap:6px}
+ #account-profile :is(select,input:not([type=checkbox])){font-size:16px}
+}
+</style>
+<section id="account-profile">
+  <div class="mf-title">
+    <div>
+      <h2>{{ '保存内容の確認' if fm.review else ('家族口座の詳細' if fm.locked else '家族口座情報の編集') }}</h2>
+      <p>{{ cycle.year_month }}　／　{{ child.full_name }} の家族（きょうだい共通）</p>
+    </div>
+    <a class="mf-button" href="/billing/accounts?cycle_id={{ cycle.id }}">家族口座へ戻る</a>
+  </div>
+  {% if fm.error %}<p role="alert" class="mf-notice">{{ fm.error }}</p>{% endif %}
+  {% if fm.claim_method and fm.claim_method != fm.original.payment_method and fm.original.payment_method %}
+  <p class="mf-notice">この月の請求は「{{ methods[fm.claim_method] }}」、家族口座は「{{ methods[fm.original.payment_method] }}」です。{% if fm.review %}保存すると、この月の請求と家族口座が「{{ methods[values.payment_method] }}」になります。{% else %}支払方法を確認し、家族口座とこの月の請求に適用する内容で再保存してください。{% endif %}</p>
+  {% endif %}
+  {% if fm.locked %}<p class="mf-notice">{{ fm.locked }}　表示している引落口座は現在の登録内容です。作成時の明細は<a class="underline" href="/billing/debits/{{ cycle.id }}">月次振替</a>で確認してください。</p>{% endif %}
+  {% if has_test_value and not fm.review %}<p class="mf-notice">家族口座にテスト値が残っています。銀行名・支店名・番号・名義を確認してください。</p>{% endif %}
+  {% if fm.history %}
+  <details>
+    <summary>登録済みの適用期間</summary>
+    {% for h in fm.history %}
+    <p>{{ h.start }} 〜 {{ h.end or '継続' }}　{{ fm.contract_names.get(h.contract_id|string,'契約を確認してください') }}　顧客番号末尾 {{ h.customer_number[-4:] }}</p>
+    {% endfor %}
+  </details>
+  {% endif %}
+  <form method="post" action="{{ endpoint }}/{{ 'save' if fm.review else 'review' }}" autocomplete="off" id="family-mandate">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token | default('') }}">
+    <input type="hidden" name="version" value="{{ fm.version }}">
+    {% if fm.review %}
+    <input type="hidden" name="review_token" value="{{ fm.token }}">
+    {% if values.payment_method == 'direct_debit' and (not values.contract_id or values.direct_debit_status != 'active' or values.start > cycle.year_month) %}
+    <p class="mf-notice">利用契約と振替状態が整うまで口座振替の作成は保留されます。</p>
+    {% endif %}
+    <p>口座情報は家族共通です。利用契約を変更すると、前の契約は新しい適用開始月の前月まで残ります。未割当にするとこの請求月から外れます。</p>
+    <div class="mf-box">
+      <div class="mf-compare"><span>項目</span><span>変更前</span><span>保存する内容</span></div>
+      {% for group, items in fields %}
+      {% for k, label, kind, hint in items %}
+      <div class="mf-compare {% if fm.original[k] != values[k] %}mf-changed{% endif %}">
+        <span>{{ label }}</span>
+        <span>{{ readable(k, fm.original[k], kind) }}</span>
+        <strong>{{ readable(k, values[k], kind) }}</strong>
+      </div>
+      <input type="hidden" name="{{ k }}" value="{{ values[k] }}">
+      {% endfor %}
+      {% endfor %}
+    </div>
+    <label class="mf-check mf-box"><input type="checkbox" name="verified" id="mf-verified" value="1" required>利用契約・適用期間と支払方法・口座情報を確認しました。</label>
+    {% else %}
+    {% for group, items in fields %}
+    <div class="mf-box">
+      <h3>{{ group }}</h3>
+      <div class="mf-grid">
+        {% for k, label, kind, hint in items %}
+        <div class="mf-field {% if k in ['account_holder_kana','note'] %}mf-wide{% endif %}">
+          <label for="mf-{{ k }}">{{ label }}</label>
+          {% if kind is mapping %}
+            <select name="{{ k }}" id="mf-{{ k }}" {% if fm.locked %}disabled{% endif %} {% if k in errors %}aria-invalid="true"{% endif %}>
+              {% if k == 'contract_id' %}<option value="">未割当</option>{% endif %}
+              {% for v, text in kind.items() %}
+              <option value="{{ v }}" {% if values[k] == v %}selected{% endif %}
+                      {% if k == 'contract_id' %}data-suggestion="{{ fm.suggestions.get(v, '') }}"{% endif %}>{{ text }}</option>
+              {% endfor %}
+            </select>
+          {% else %}
+            <input type="{{ 'text' if kind is number else kind }}" name="{{ k }}" value="{{ values[k] }}" id="mf-{{ k }}"
+                   {% if kind is number %}maxlength="{{ kind }}"{% endif %}
+                   {% if k in ['customer_number','bank_code','branch_code','account_number'] %}inputmode="numeric"{% endif %}
+                   {% if fm.locked %}disabled{% endif %} {% if k in errors %}aria-invalid="true"{% endif %}>
+          {% endif %}
+          {% if k in errors %}<small class="mf-errors">{{ errors[k] }}</small>{% elif hint %}<small>{{ hint }}</small>{% endif %}
+          {% if k == 'customer_number' and not fm.locked %}
+          <button class="mf-suggest" type="button" id="mf-suggest" hidden>新規用の顧客番号を入れる</button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+    {% if not fm.locked %}
+    <div class="mf-actions">
+      <a class="mf-button" href="/billing/accounts?cycle_id={{ cycle.id }}">取消</a>
+      {% if fm.review %}
+      <button type="submit" class="mf-button" formaction="{{ endpoint }}/modify" formnovalidate>修正に戻る</button>
+      <button type="submit" class="mf-button mf-primary" id="mf-save">保存する</button>
+      {% else %}
+      <button type="submit" class="mf-button mf-primary">保存内容を確認</button>
+      {% endif %}
+    </div>
+    {% endif %}
+  </form>
+</section>
+{% if not fm.locked %}
+<script>
+(() => {
+  const form = document.getElementById('family-mandate');
+  const submit = document.getElementById('mf-save');
+  const confirmation = document.getElementById('mf-verified');
+  let dirty = {{ 'true' if fm.review or fm.error else 'false' }};
+  form.addEventListener('input', () => { dirty = true; });
+  form.addEventListener('submit', () => { dirty = false; });
+  window.addEventListener('beforeunload', event => {
+    if (dirty) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+  if (confirmation) {
+    const refresh = () => { submit.disabled = !confirmation.checked; };
+    confirmation.addEventListener('change', refresh);
+    window.addEventListener('pageshow', () => { confirmation.checked = false; refresh(); });
+    refresh();
+    return;
+  }
+  const select = document.getElementById('mf-contract_id');
+  const input = document.getElementById('mf-customer_number');
+  const button = document.getElementById('mf-suggest');
+  const proposal = () => select.selectedOptions[0]?.dataset.suggestion;
+  const refresh = () => { button.hidden = !proposal() || !!input.value; };
+  button.addEventListener('click', () => {
+    if (input.value || !proposal()) return;
+    input.value = proposal();
+    dirty = true;
+    refresh();
+  });
+  select.addEventListener('change', refresh);
+  input.addEventListener('input', refresh);
+  refresh();
+})();
+</script>
+{% endif %}

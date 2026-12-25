@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}家族口座の確認 | open-hoikuict{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold text-slate-900">{{ child.full_name }} の家族口座</h1>
+{% include "billing/_family_mandate.html" %}
+{% endblock %}

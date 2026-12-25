@@ -10,7 +10,7 @@
 | --- | --- |
 | 対象版 | 新しい実装を含む確定Git SHA、app/worker image ID、実際のCompose hash |
 | バックアップ形式 | 新しい作成CLIは2。旧CLIは形式2を読めないため、作成・検査用imageも保管する |
-| schema契約 | 現行開発版の`handwriting-20261220`は、手書き文書の下書き・レイヤー・共有地図・提出履歴の4表を含む（[SD-120](spec-decisions.md#sd-120-main)）。直前の版は日案反省の締切履歴を含む`daily-reflection-deadlines-20261208`（[SD-103](spec-decisions.md#sd-103)）。過去の定義も保持し、形式2は保存時の契約IDとハッシュで検証する。 |
+| schema契約 | `billing-debit-20261225`は振替契約・口座照合・提出履歴に必要な列と園設定の変更履歴表を含む（[SD-142](spec-decisions.md#sd-142-implementation)）。手書き4表を追加した`handwriting-20261220`（[SD-120](spec-decisions.md#sd-120-main)）や、締切履歴を追加した`daily-reflection-deadlines-20261208`（[SD-103](spec-decisions.md#sd-103)）など過去の定義も保持し、形式2は保存時の契約IDとハッシュで検証する。 |
 | 実行方式 | 画面のworkerは稼働中の試験用。正式な取得はapp・worker・その他の書込みを止めたsnapshot/cloneを使用 |
 | 復元先 | 稼働runtimeと別の、未作成directory。公開経路・実メール・Pushから隔離 |
 | 秘密値 | 通常のbackup setへ入れず、別保管の暗号化recovery kitを使用 |

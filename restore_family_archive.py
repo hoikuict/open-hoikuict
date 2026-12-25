@@ -1,4 +1,4 @@
-"""Recognize the approved additive archive, plan and fee migrations."""
+"""Recognize the approved additive archive, plan, fee and billing migrations."""
 
 from contextlib import closing
 import re
@@ -34,6 +34,16 @@ ANNUAL_INDEXES = {
 FEE_COLUMNS = {
     "extended_care_fee_rules": {"fee_bands_json": "TEXT"},
     "extended_care_charges": {"fee_breakdown_json": "TEXT"},
+}
+BANK_COLUMNS = {
+    "billing_settings": {
+        "verified_at": "DATETIME", "verified_by": "VARCHAR",
+        "verification_digest": "VARCHAR(64)", "contract_config": "JSON",
+    },
+    "billing_cycles": {"bank_review_required": "BOOLEAN NOT NULL DEFAULT 0"},
+    "family_billing_profiles": {"debit_contracts": "JSON"},
+    "billing_claims": {"bank_review_required": "BOOLEAN DEFAULT 0 NOT NULL"},
+    "zengin_exports": {"contract_id": "INTEGER REFERENCES billing_settings(id)", "result_file_hash": "VARCHAR(64)"},
 }
 
 
@@ -205,6 +215,63 @@ def _fee_project(rows):
     return normalized, bool(found)
 
 
+def _bank_log_schema():
+    from models import BillingSettingChangeLog
+    return _indexed_schema((BillingSettingChangeLog,))
+
+
+def _bank_project(rows):
+    """The public upgrade adds all nine billing fields and the complete audit table together."""
+    logs = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "billing_setting_change_logs"}
+    if logs and logs != _bank_log_schema():
+        return None
+    normalized, found = [], set()
+    for row in rows:
+        if row[:3] in logs:
+            continue
+        if row[0] != "table" or row[1] not in BANK_COLUMNS:
+            normalized.append(row)
+            continue
+        tokens = _tokens(row[3])
+        for name, kind in BANK_COLUMNS[row[1]].items():
+            if name not in tokens:
+                continue
+            # create_all emits a table-level FK; SQLite ADD COLUMN uses an inline FK.
+            if name == "contract_id" and tokens.count(name) == 2:
+                fk = _tokens(", FOREIGN KEY(contract_id) REFERENCES billing_settings(id)")
+                second = tokens.index(name, tokens.index(name) + 1)
+                start = second - fk.index(name)
+                end = start + len(fk)
+                if (tokens[start:end] != fk or end >= len(tokens)
+                        or tokens[end] not in {",", ")"}):
+                    return None
+                del tokens[start:end]
+                kind = "INTEGER"
+            index = tokens.index(name)
+            declaration = [name, *_tokens(kind)]
+            # create_all uses an ORM default, ALTER TABLE needs a database default.
+            if (row[1] == "billing_cycles" and name == "bank_review_required"
+                    and tokens[index:index + len(declaration)] != declaration):
+                declaration = [name, "BOOLEAN", "NOT", "NULL"]
+            end = index + len(declaration)
+            if tokens.count(name) != 1 or tokens[index:end] != declaration or end >= len(tokens):
+                return None
+            if tokens[end] == ",":
+                del tokens[index:end + 1]
+            elif tokens[end] == ")" and tokens[index - 1] == ",":
+                del tokens[index - 1:end]
+            else:
+                return None
+            found.add((row[1], name))
+        normalized.append((*row[:3], " ".join(tokens)))
+    expected = {(table, name) for table, fields in BANK_COLUMNS.items() for name in fields}
+    if found and found != expected:
+        return None
+    if bool(logs) != bool(found):
+        return None
+    return normalized, bool(found)
+
+
 def _family_care_schema():
     from family_care_service import TABLES
     with closing(sqlite3.connect(":memory:")) as connection:
@@ -237,6 +304,10 @@ def _parent_contact_schema():
 
 
 def _project(rows):
+    bank = _bank_project(rows)
+    if bank is None:
+        return None
+    rows, has_bank = bank
     expected_handwriting = _handwriting_schema()
     tables = {key[2] for key in expected_handwriting}
     handwriting = {row[:3]: _tokens(row[3]) for row in rows if row[2] in tables}
@@ -312,7 +383,13 @@ def _project(rows):
     archive = _archive_project(normalized)
     if archive is None:
         return None
-    return archive[0], ({"parent_contact_fields"} if contact_rows else set()) | ({"weekly11"} if has_weekly else set()) | ({"reflections"} if reflection_rows else set()) | ({"family_care"} if has_care else set()) | ({"archive"} if archive[1] else set()) | ({"spec24"} if has_spec else set()) | ({"spec25"} if has_sharing else set()) | ({"monthly27"} if has_monthly else set()) | ({"annual28"} if has_annual else set()) | ({"fee_bands"} if has_fee else set()) | ({"handwriting"} if handwriting else set())
+    return archive[0], {key for key, present in (
+        ("parent_contact_fields", contact_rows), ("weekly11", has_weekly),
+        ("reflections", reflection_rows), ("family_care", has_care), ("archive", archive[1]),
+        ("spec24", has_spec), ("spec25", has_sharing), ("monthly27", has_monthly),
+        ("annual28", has_annual), ("fee_bands", has_fee), ("handwriting", handwriting),
+        ("billing_bank", has_bank),
+    ) if present}
 
 
 def _handwriting_schema():
@@ -357,6 +434,11 @@ def upgrade_copy(database, current_rows):
         with connection:
             connection.execute("BEGIN")
             expected = {}
+            if "billing_bank" in missing:
+                for table, fields in BANK_COLUMNS.items():
+                    for name, kind in fields.items():
+                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                expected.update(_bank_log_schema())
             if "handwriting" in missing:
                 expected.update(_handwriting_schema())
             if "parent_contact_fields" in missing:
