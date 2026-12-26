@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fffcf4">
+<meta name="description" content="保護者アプリで朝の体調やお休みを園へ伝える手順を、まんがと画面例で紹介します。送信の確認、修正、病欠と私用の違いもわかります。">
+<title>まんがでわかる日次連絡｜保護者の方へ｜オープン保育ICT</title>
+<style>
+:root{
+  --ink:#392a27;--paper:#fffcf4;--green:#09755d;--blue:#215b9c;--brown:#924721;
+  --yellow:#ffd44d;--edge:#d8c8b5;--wid:972px;
+  font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic","Meiryo",sans-serif;
+  color:var(--ink);background:var(--paper);line-height:1.7;overflow-wrap:anywhere;
+  scroll-padding-top:4.4rem;
+}
+*{box-sizing:border-box}
+body,h1,h2,h3,p{margin:0}
+body{background:radial-gradient(circle,#eadbc8 1px,transparent 1.2px) 0 0 / 12px 12px}
+a{color:var(--blue);text-underline-offset:.2em}
+:focus-visible{outline:3px solid #8153cb;outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+header,footer,#pdf{text-align:center;background:var(--paper)}
+header{padding:26px 10px 20px}
+header strong{display:inline-block;font-size:.96rem;letter-spacing:.1em;font-weight:800;
+  background:linear-gradient(transparent 65%,#ffe786 65%,#ffe786 97%,transparent 97%);padding:0 .55em;transform:rotate(-2deg)}
+header strong:before,header strong:after{content:"";position:absolute;width:3px;height:12px;border-radius:4px;background:var(--ink);top:.5em}
+header strong:before{left:-.5em;transform:rotate(-32deg)}
+header strong:after{right:-.5em;transform:rotate(32deg)}
+h1{font-size:clamp(1.8rem,8vw,2.65rem);line-height:1.45;letter-spacing:.025em;font-weight:900;margin:5px auto}
+h1 span,[href="#start"]{color:var(--green)}
+[href="#absence"]{color:var(--blue)}
+[href="#save"]{color:var(--brown)}
+header p{font-size:.95rem}
+nav{position:sticky;top:0;z-index:1;background:var(--paper);border-block:2px solid var(--ink)}
+nav div{display:flex;max-width:720px;margin:auto;align-items:stretch;justify-content:center}
+nav a{display:flex;align-items:center;justify-content:center;font-weight:800;
+  text-decoration:none;min-height:48px;flex:1;padding:4px 0;font-size:1rem;position:relative}
+nav a+a:before{content:"";height:54%;width:1px;background:var(--edge);position:absolute;left:0;top:23%}
+nav a:nth-child(2){flex:1.25}
+nav a:last-child{color:var(--ink);flex:.68}
+nav a:is(:hover,:focus-visible),summary:is(:hover,:focus-visible){background:#fff1ae}
+main{max-width:var(--wid);padding:22px 18px;margin:auto}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+section+section{margin-top:20px}
+.first-page{position:relative}
+.jump{position:absolute;top:93.9%;height:5.2%;min-height:32px;border-radius:7px}
+.jump:hover,.jump:focus-visible{outline:3px solid var(--blue)}
+.sick{left:32%;width:30%}
+.private{left:64%;width:30%}
+.note{border-top:1px solid var(--edge);padding:12px 18px;background:#fff7e5;font-size:.96rem}
+.note strong{color:var(--green)}
+article{background:var(--paper);border:1px solid var(--edge);box-shadow:2px 3px 0 #dacbb7}
+img{display:block;width:100%;height:auto}
+summary{min-height:46px;padding:10px 1em;text-align:center;cursor:pointer;border-top:1px dashed var(--edge);
+  font-weight:700;font-size:.95rem;background:#fff7e5}
+summary span{font-size:.85rem;font-weight:500;padding-right:.5em}
+details div{padding:1.15rem 1.45rem 1.4rem;font-size:1.07rem;line-height:1.85}
+h3{font-size:1.15em}
+ol{margin:0;padding-left:1.55em}
+li::marker{color:#b33f1e;font-weight:bold}
+details p,li{margin-top:.6em}
+details strong{background:linear-gradient(transparent 62%,#ffe786 62%)}
+#pdf{border-top:2px solid var(--ink);padding:1.8rem 14px .5rem}
+#pdf h2{font-size:1.23rem}
+#pdf div{display:flex;gap:12px;max-width:560px;margin:1rem auto 0}
+#pdf a{flex:1;display:flex;flex-direction:column;justify-content:center;text-decoration:none;color:var(--ink);
+  border:2px solid var(--ink);border-radius:8px;box-shadow:2px 3px var(--ink);padding:12px 3px;background:#fff}
+#pdf span{font-size:1.04rem;font-weight:bold}
+#pdf small{font-size:.8rem}
+#pdf a:is(:hover,:focus-visible){background:var(--yellow)}
+footer{padding:16px 12px 30px;font-size:.9rem}
+footer a{display:inline-block;padding:12px}
+@media(max-width:49rem){
+  :root{scroll-padding-top:3.4rem}
+  header{padding:16px 10px 14px}
+  header p{font-size:.88rem}
+  h1{font-size:clamp(1.52rem,7.75vw,2.6rem)}
+  main{max-width:510px;padding:14px 8px}
+  section{grid-template-columns:minmax(0,1fr);gap:16px}
+  section+section{margin-top:16px}
+  nav a{font-size:.94rem;min-height:44px}
+  #pdf div{flex-wrap:wrap}
+  #pdf a{min-width:149px}
+  #pdf span{font-size:.96rem}
+}
+@media(max-width:31rem){body{background:#f4ebdb}main{padding:0 0 14px}article{border:0;box-shadow:none}}
+@media(max-height:24rem){nav{position:static}}
+@media print{
+  @page{size:A4 portrait;margin:8mm}
+  body{background:white}
+  header,nav,footer,#pdf,details,.note,.jump{display:none}
+  main{max-width:none;padding:0}
+  section{display:block}
+  section:last-child article:last-child{break-after:auto}
+  section+section{margin:0}
+  article{border:0;box-shadow:none;break-after:page;break-inside:avoid}
+  img{height:278mm;width:auto;margin:auto}
+}
+</style>
+</head>
+<body>
+<header id="top">
+  <strong>保護者アプリの使い方</strong>
+  <h1>まんがでわかる<span>日次連絡</span></h1>
+  <p>朝の体調やお休みを園に伝えます。<br>園のアプリを開いて、一緒に進めましょう。</p>
+</header>
+<nav aria-label="読みたいところへ"><div>
+  <a href="#start">朝の入力</a><a href="#save">保存・修正</a>
+  <a href="#absence">お休み</a><a href="#pdf">PDF</a>
+</div></nav>
+<main>
+<section id="start" aria-labelledby="start-title">
+  <h2 class="sr" id="start-title">朝の連絡を始める</h2>
+  <article aria-label="1ページ　日付とお子さまを確認">
+    <div class="first-page">
+      <img src="page-1.webp" alt="「おはよう！」親子がアプリを開き、日付とお子さまの名前を確かめます。" width="1050" height="2305" fetchpriority="high">
+      <a class="jump sick" href="#absence" aria-label="病欠の連絡は7ページへ"></a>
+      <a class="jump private" href="#private" aria-label="私用の連絡は8ページへ"></a>
+    </div>
+    <details><summary><span>1ページ</span> 文字で読む</summary>
+      <div><h3>日付とお子さまを確認</h3>
+        <ol><li>ホームで連絡する日を確かめます。別の日なら日付を選んで「日付を変更」を押します。</li>
+        <li>上の青い欄には保護者の名前が出ます。下の「園児ごとの連絡・申請」でお子さまの名前を確かめ、<strong>「日次連絡を入力」</strong>を押します。</li></ol>
+        <p>きょうだいは1人ずつ入力します。送信済みの日は<a href="#save">「日次連絡を編集」</a>から確認できます。</p>
+        <p>お休みする日は<a href="#absence">病欠</a>または<a href="#private">私用</a>の手順へ進みます。</p>
+      </div>
+    </details>
+  </article>
+  <article aria-label="2ページ　出欠と緊急連絡先">
+    <img src="page-2.webp" alt="「今日はいつも通りね」保護者二人が同じスマホで緊急連絡先の順番を確認しています。" width="1050" height="2305">
+    <details><summary><span>2ページ</span> 文字で読む</summary>
+      <div><h3>出欠と緊急連絡先</h3>
+        <ol><li>園に行く日は「出席」、お休みする日は「欠席」を選びます。</li>
+        <li>緊急時に園から連絡してほしい順番を確認します。同じなら「いつもどおり」、変えるときは「今日は変更する」を選び、順番を直します。</li></ol>
+        <p>変更は<strong>この日、このお子さまだけ</strong>に反映されます。その日の連絡先が登録済みなら「この日の連絡先を変更」を開きます。</p>
+        <p>普段の順番が未登録なら「いつもの連絡順を登録」から始めます。</p>
+      </div>
+    </details>
+  </article>
+  <article aria-label="3ページ　お迎え・体温・睡眠">
+    <img src="page-3.webp" alt="「よく寝たよ！」お迎え予定は16時30分、朝の体温は36.6度の例です。" width="1050" height="2305" loading="lazy">
+    <details><summary><span>3ページ</span> 文字で読む</summary>
+      <div><h3>お迎え・体温・睡眠</h3>
+        <ol><li>お迎えの予定が分かったら「時」「分」の順で選びます。お迎えの人、補食の希望も分かる範囲で選んでください。</li>
+        <li>朝の体温を入れます。36.6度なら「36」、次に「.6」を押します。寝た時刻と起きた時刻も入れます。</li></ol>
+        <p>体温のエラーで出席の連絡を送れないときは、<strong>測った値を変えずに園にご相談ください。</strong></p>
+      </div>
+    </details>
+    <p class="note">園によっては、お迎え予定の前に「登園予定時刻」が表示されます。分かるときに入力してください。</p>
+  </article>
+  <article aria-label="4ページ　夕食と朝食を分けて入力">
+    <img src="page-4.webp" alt="「おいしいね！」朝食を食べるお子さま。12月23日に連絡する場合の食事の入力例です。" width="1050" height="2305" loading="lazy">
+    <details><summary><span>4ページ</span> 文字で読む</summary>
+      <div><h3>夕食と朝食を分けて入力</h3>
+        <ol><li><strong>夕食は前の日</strong>です。食欲を選び、「食べたもの」に内容を書きます。</li>
+        <li><strong>朝食は連絡する当日</strong>です。食欲を選び、朝食の内容を書きます。</li></ol>
+        <p>12月23日に連絡するなら、22日の夕食と23日の朝食を入れます。食欲を選び直すときは別の選択肢を、空欄に戻すときは「選択を消す」を押します。</p>
+      </div>
+    </details>
+  </article>
+</section>
+<section aria-labelledby="send-title">
+  <h2 class="sr" id="send-title">おうちでの様子と送信</h2>
+  <article aria-label="5ページ　おうちでの様子">
+    <img src="page-5.webp" alt="「ごきげんだね！」積み木で遊ぶお子さまを見ながら、機嫌や体調を入力します。" width="1050" height="2305" loading="lazy">
+    <details><summary><span>5ページ</span> 文字で読む</summary>
+      <div><h3>おうちでの様子</h3>
+        <ol><li>前日の夕方から連絡するまでの便の様子や回数、今の機嫌を入れます。</li>
+        <li>咳・鼻水・服薬の欄に、それぞれ症状やお薬のことを書きます。</li></ol>
+        <p>「夜中に何度か起きました」など、普段と違うことがあれば「体調メモ」に書きます。園によって表示される欄は異なります。</p>
+      </div>
+    </details>
+  </article>
+  <article id="save" aria-label="6ページ　保存と送信後の修正">
+    <img src="page-6.webp" alt="「送れたかな？」保存ボタンとホームの完了メッセージ、日次連絡を編集するボタンの位置を示しています。" width="1050" height="2305" loading="lazy">
+    <details><summary><span>6ページ</span> 文字で読む</summary>
+      <div><h3>保存して、送信を確認</h3>
+        <ol><li>伝えたいことがあれば「園への連絡事項」に書きます。画面の下の<strong>「保存する」</strong>を押してください。</li>
+        <li>ホームに「日次連絡を保存しました。」と表示されたら送信完了です。</li>
+        <li>確認や修正は同じ日付・お子さまの<strong>「日次連絡を編集」</strong>を開きます。直したら、もう一度保存します。</li></ol>
+        <p>園に着いたら、受付で<a href="../parent-attendance-comic/">登園の打刻</a>もお願いします。</p>
+      </div>
+    </details>
+    <p class="note">園によっては、修正したときに<strong>「変更を保存」</strong>と表示されます。「戻る」「変更を取り消して戻る」を押すと、修正内容は保存されません。</p>
+  </article>
+</section>
+<section id="absence" aria-labelledby="absence-title">
+  <h2 class="sr" id="absence-title">お休みの連絡</h2>
+  <article aria-label="7ページ　体調が悪くて休むとき">
+    <img src="page-7.webp" alt="「今日は休もうね」病欠の選び方と体温・症状の入力例です。" width="1050" height="2305" loading="lazy">
+    <details><summary><span>7ページ</span> 文字で読む</summary>
+      <div><h3>体調が悪くて休むとき</h3>
+        <ol><li>お休みの日とお子さまを確かめ、日次連絡で「欠席」→「病欠」を選びます。緊急連絡先も確認します。</li>
+        <li><strong>「現在の体温」と「症状」は必須です。</strong>医師から診断名を聞いていれば、そちらも記入します。</li>
+        <li>「保存する」を押します。「日次連絡を保存しました。」と出たら、ホームで「病欠」と表示されることを確かめます。</li></ol>
+        <p>家庭の用事で休む場合は<a href="#private">「私用」の手順</a>をご覧ください。</p>
+      </div>
+    </details>
+  </article>
+  <article id="private" aria-label="8ページ　家庭の用事で休むとき">
+    <img src="page-8.webp" alt="「ご連絡ありがとう！」先生が笑顔で応えます。私用での欠席と、出席に変わったときの案内です。" width="1050" height="2305" loading="lazy">
+    <details><summary><span>8ページ</span> 文字で読む</summary>
+      <div><h3>家庭の用事で休むとき</h3>
+        <ol><li>お休みの日とお子さまを確かめ、日次連絡で「欠席」→「私用」を選びます。緊急連絡先も確認します。</li>
+        <li>「備考」は必要なときだけ書きます。「保存する」を押し、ホームに「私用」と出たことを確かめます。</li></ol>
+        <p>出席に変わったら、同じ日の<a href="#save">「日次連絡を編集」</a>で「出席」に直して保存し、園にもお伝えください。</p>
+        <p>送れないときやお急ぎのときは、電話などで園にご連絡ください。</p>
+      </div>
+    </details>
+  </article>
+</section>
+</main>
+<aside id="pdf" aria-labelledby="pdf-title">
+  <h2 id="pdf-title">PDFで読む・印刷する</h2>
+  <div><a href="mobile.pdf"><span>スマホ用</span><small>PDF　8ページ · 7.7 MB</small></a>
+  <a href="print.pdf"><span>印刷用・A4両面</span><small>PDF　4ページ · 7.7 MB</small></a></div>
+</aside>
+<footer>
+  <p>名前・連絡先・体温などは架空の例です。<br>実際の連絡は園のアプリからお願いします。</p>
+  <a href="../index.html#parents">保護者ガイドへ</a>
+  <a href="../parent-attendance-comic/">登園・降園の打刻</a>
+  <a href="#top">先頭へ戻る</a>
+</footer>
+</body>
+</html>

@@ -1,6 +1,7 @@
 # 保護者アプリの使い方
 
 [スクショ付きの手順を開く](manual-guide-preview/index.html#parent-app){ .md-button .md-button--primary }
+[まんがでわかる日次連絡](manual-guide-preview/parent-daily-contact-comic/index.html){ .md-button }
 
 スマートフォンなどで、園への連絡やお知らせの確認をする方法です。短い手順ごとに読めます。
 
@@ -213,7 +214,7 @@
 
 ホームの見方と毎日の連絡に加え、Android・iPhoneの通知設定を案内しています。スマートフォン側の画像は公式案内をもとにした操作の図で、実機のスクリーンショットではありません。子ども情報変更申請・登録情報・パスワード変更は入口を案内し、詳しい手順は今後確認して追加します。
 
-[作成・確認の記録](spec-decisions.md#sd-019) · [ホーム案内の修正](spec-decisions.md#sd-020) · [日次連絡の入口の修正](spec-decisions.md#sd-021) · [お休みの手順の修正](spec-decisions.md#sd-022) · [お迎えの手順の修正](spec-decisions.md#sd-023) · [通知設定の追加](spec-decisions.md#sd-024) · [画像と説明の訂正](spec-decisions.md#sd-025) · [保護者用のホーム](manual-guide-preview/index.html#parents)
+[作成・確認の記録](spec-decisions.md#sd-019) · [日次連絡の漫画版](spec-decisions.md#sd-019-comic-publication) · [ホーム案内の修正](spec-decisions.md#sd-020) · [日次連絡の入口の修正](spec-decisions.md#sd-021) · [お休みの手順の修正](spec-decisions.md#sd-022) · [お迎えの手順の修正](spec-decisions.md#sd-023) · [通知設定の追加](spec-decisions.md#sd-024) · [画像と説明の訂正](spec-decisions.md#sd-025) · [保護者用のホーム](manual-guide-preview/index.html#parents)
 
 ## お子さまの基本医療情報を園に伝える
 

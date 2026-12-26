@@ -88,7 +88,7 @@ from audit_review_content import apply_review
 apply_review(articles)
 
 (HERE/'parent_app_articles.json').write_text(json.dumps(articles,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-doc=['# 保護者アプリの使い方','', '[スクショ付きの手順を開く](manual-guide-preview/index.html#parent-app){ .md-button .md-button--primary }','', 'スマートフォンなどで、園への連絡やお知らせの確認をする方法です。短い手順ごとに読めます。','', '登園・降園の受付は、[園にある受付画面](parent-attendance-manual.md)で行います。アプリで「出席」を選んだり、お迎え予定を保存したりするだけでは、登園・降園の受付は終わりません。','']
+doc=['# 保護者アプリの使い方','', '[スクショ付きの手順を開く](manual-guide-preview/index.html#parent-app){ .md-button .md-button--primary }', '[まんがでわかる日次連絡](manual-guide-preview/parent-daily-contact-comic/index.html){ .md-button }','', 'スマートフォンなどで、園への連絡やお知らせの確認をする方法です。短い手順ごとに読めます。','', '登園・降園の受付は、[園にある受付画面](parent-attendance-manual.md)で行います。アプリで「出席」を選んだり、お迎え予定を保存したりするだけでは、登園・降園の受付は終わりません。','']
 for id,a in articles.items():
     doc += ['## '+a['title'],'',a['summary'],'','[この手順をスクショ付きで読む](manual-guide-preview/index.html#article/'+id+')','',a['before'],'']
     for i,s in enumerate(a['steps'],1):
@@ -100,6 +100,6 @@ for id,a in articles.items():
         doc += ['',a['sourceNote'],'', '公式の案内：'+ ' · '.join(f'[{label}]({url})' for label,url in a['references']), '']
     doc += ['']
 
-doc += ['## 画面について','', '2026年11月3日に確認した配備版をもとに、説明用の名前や日付で撮影しています。このマニュアルの画像から、園へ連絡を送ることはできません。園の画面と違うときや、操作が分からないときは、園の職員に聞いてください。','', 'ホームの見方と毎日の連絡に加え、Android・iPhoneの通知設定を案内しています。スマートフォン側の画像は公式案内をもとにした操作の図で、実機のスクリーンショットではありません。子ども情報変更申請・登録情報・パスワード変更は入口を案内し、詳しい手順は今後確認して追加します。','', '[作成・確認の記録](spec-decisions.md#sd-019) · [ホーム案内の修正](spec-decisions.md#sd-020) · [日次連絡の入口の修正](spec-decisions.md#sd-021) · [お休みの手順の修正](spec-decisions.md#sd-022) · [お迎えの手順の修正](spec-decisions.md#sd-023) · [通知設定の追加](spec-decisions.md#sd-024) · [画像と説明の訂正](spec-decisions.md#sd-025) · [保護者用のホーム](manual-guide-preview/index.html#parents)','']
+doc += ['## 画面について','', '2026年11月3日に確認した配備版をもとに、説明用の名前や日付で撮影しています。このマニュアルの画像から、園へ連絡を送ることはできません。園の画面と違うときや、操作が分からないときは、園の職員に聞いてください。','', 'ホームの見方と毎日の連絡に加え、Android・iPhoneの通知設定を案内しています。スマートフォン側の画像は公式案内をもとにした操作の図で、実機のスクリーンショットではありません。子ども情報変更申請・登録情報・パスワード変更は入口を案内し、詳しい手順は今後確認して追加します。','', '[作成・確認の記録](spec-decisions.md#sd-019) · [日次連絡の漫画版](spec-decisions.md#sd-019-comic-publication) · [ホーム案内の修正](spec-decisions.md#sd-020) · [日次連絡の入口の修正](spec-decisions.md#sd-021) · [お休みの手順の修正](spec-decisions.md#sd-022) · [お迎えの手順の修正](spec-decisions.md#sd-023) · [通知設定の追加](spec-decisions.md#sd-024) · [画像と説明の訂正](spec-decisions.md#sd-025) · [保護者用のホーム](manual-guide-preview/index.html#parents)','']
 (HERE.parents[1]/'docs/parent-app-manual.md').write_text('\n'.join(doc),encoding='utf-8')
 print('Built 9 parent app articles and the text companion.')
