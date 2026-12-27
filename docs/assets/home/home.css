@@ -24,8 +24,7 @@ nav{gap:clamp(16px,2.45vw,36px);font-size:14px;font-weight:bold}
 .btn{display:inline-flex;background:var(--coral);color:white;gap:26px;justify-content:center;padding:17px 30px;border-radius:100px;border:1px solid transparent;font-size:20px;letter-spacing:.05em;transition:.2s}
 .btn span{font:22px/1 Arial}
 .btn:hover{background:#b73d21;text-decoration:none;transform:translateY(-2px)}
-.btn.small{font-size:15px;gap:12px;padding:11px 22px}
-.btn.small span{font-size:17px}
+.btn.small{padding:11px 22px}
 .menu{display:none}
 .hero{position:relative;isolation:isolate;background:var(--cream);padding:12px 0 62px}
 .mast{display:grid;grid-template-columns:1.025fr 1fr;gap:4%;align-items:center}
@@ -41,9 +40,8 @@ h1 em{font-style:normal;position:relative;display:inline-block;white-space:nowra
 h1 em:before{content:"";position:absolute;inset:auto -2% 6% -.5%;height:24%;background:#ffda79;border-radius:42% 20% 35% 15%;z-index:-1;transform:rotate(-1.2deg)}
 h1 span{color:var(--coral)}
 .intro{line-height:2;font-size:clamp(14px,1.25vw,17px);letter-spacing:.025em;font-weight:500;margin-bottom:26px}
-.hint,.caption,.warning,.note{font-size:13px;color:var(--muted)}
-.hint{margin:10px 0 0 3px}
-.quick{display:flex;gap:12px;margin-top:20px;max-width:442px}
+.caption,.warning,.note{font-size:13px;color:var(--muted)}
+.quick{display:flex;gap:12px;margin-top:18px;max-width:485px}
 .quick a,.quick button{display:flex;align-items:center;justify-content:center;gap:9px;border-radius:14px;background:#e0f2e7;color:#145542;font-weight:bold;font-size:16px;flex:1;min-height:59px;border:1px solid #b5dbc5;padding:9px}
 .quick button{background:#ffedcc;border-color:#f4d79b;color:#844715}
 .quick svg{width:28px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
@@ -53,7 +51,6 @@ h1 span{color:var(--coral)}
 #comics a:after{content:'↗';position:absolute;right:4px;top:24px}
 #comics small{color:var(--green);display:block}
 #comics button{display:block;margin:18px auto 0;padding:7px 23px;border-radius:100px;border:1px solid var(--line)}
-.hint span{padding-left:11px;margin-left:10px;border-left:1px solid #b8c3b7}
 .play{align-self:center;position:relative}
 .sheet{overflow:hidden;border-radius:30px;background:white;box-shadow:var(--shadow);border:1px solid #eae4d5}
 .play img{width:100%;height:auto;display:block}
@@ -165,19 +162,17 @@ nav a{padding:12px 0}
 .bar{gap:10px;min-height:67px}
 .logo{gap:6px;font-size:19px}
 .logo svg{width:30px}
-.btn.small{font-size:13px;gap:5px;padding:9px 15px}
 .menu{width:32px}
 .hero{padding:17px 0 52px}
 .mast,.story,.links,.guides{grid-template-columns:1fr;gap:20px}
 .lead{text-align:center}
-.quick{gap:8px;margin:14px auto 0}
+.quick{gap:8px;margin:15px auto 0}
 .quick a,.quick button{font-size:clamp(12px,3.5vw,16px);gap:5px;min-height:50px;padding:7px 3px}
 .quick svg{width:22px}
 .stamp{justify-content:center;font-size:13px}
 h1{font-size:clamp(36px,9.35vw,55px);margin:12px auto 16px}
 .intro{font-size:clamp(12px,3.4vw,16px);margin-bottom:21px;line-height:1.95}
 .btn{font-size:18px;padding:14px 25px}
-.hint{font-size:12px}
 .play{width:100%;max-width:510px;margin:0 auto}
 .sheet{border-radius:21px}
 #snack h2{font-size:clamp(19px,5.1vw,24px)}
@@ -206,7 +201,6 @@ footer span{width:100%;order:2}
 .logo{font-size:16px;gap:4px}
 .logo svg{width:25px}
 .bar{gap:6px}
-.bar .small{padding:10px 12px;font-size:12px}
 .intro{font-size:3.45vw}
 .notice{font-size:13px}
 .notice b{font-size:12px}
@@ -231,3 +225,75 @@ footer span{width:100%;order:2}
 .dark h1 em:before{background:#876431}
 .dark .wave path{fill:#142921}
 .dark footer{background:#0b2119}
+
+/* Windows版の入口と導入の流れ */
+.btn.green{background:#116651;color:#fff}
+.btn.green:hover{background:#094e3d}
+.dark .btn.green{background:#17795e;box-shadow:inset 0 0 0 1px #9dddbf88}
+.btn svg{flex:none;width:1.2em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bar .green{font-size:16px;min-height:45px;gap:10px;white-space:nowrap}
+.bar .green svg{width:17px}
+.starts{display:grid;grid-template-columns:1.15fr 1fr;gap:12px;max-width:485px;text-align:center}
+.starts .btn{width:100%;font-size:clamp(15px,1.38vw,19px);gap:10px;padding:16px 7px;letter-spacing:.02em;white-space:nowrap}
+.starts small{display:block;color:var(--muted);font-size:13px;font-weight:500;line-height:1.55;margin-top:9px}
+#install{padding-bottom:62px;border-bottom:1px solid var(--line)}
+#install:focus{outline:none}
+#install .desc{word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.steps{background:#edf7f1;border-radius:30px;padding:34px 0 36px;margin:0;display:grid;grid-template-columns:repeat(3,1fr);list-style:none}
+.steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:15px;padding:0 11%}
+.steps li:not(:last-child)::after{content:"";position:absolute;right:-6px;top:48%;width:13px;height:13px;border-right:3px solid #5a957e;border-top:3px solid #5a957e;transform:rotate(45deg)}
+.steps svg{width:100px;height:80px;fill:none;stroke:#185845;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.steps li>div{flex:1;display:flex;align-items:center;flex-direction:column}
+.steps h3{display:flex;align-items:center;justify-content:center;gap:10px;font-size:clamp(18px,1.7vw,23px)}
+.steps b{display:grid;place-items:center;background:#fff;color:#176952;font:bold 16px Arial;width:30px;height:30px;border-radius:50%}
+.steps p{font-size:15px;color:var(--muted);margin:9px 0 18px;text-align:left;line-height:1.85}
+.steps a{margin-top:auto;min-height:50px;display:inline-flex;align-items:center;justify-content:center;gap:10px;font-size:16px}
+.steps .btn{padding:10px 24px}
+.after-setup{color:var(--muted);font-size:15px;margin-top:26px;text-wrap:balance}
+.dark .steps{background:#223d34}
+.dark .steps b{background:#16332a;color:#adeccd}
+.dark .steps svg{stroke:#367560}
+@media(min-width:811px) and (max-width:1040px){
+  .starts{gap:6px}.starts small{font-size:11px}.starts .btn{font-size:15px;gap:6px}
+  .steps li{padding:0 8%}.steps a{font-size:14px;gap:7px}
+}
+@media(min-width:811px) and (max-width:940px){
+  .quick :is(a,button){gap:5px;padding:7px 3px;font-size:14px}
+  .quick svg{width:23px}
+  .picks button{gap:4px}
+  .picks svg{width:22px}
+}
+@media(max-width:810px){
+  .starts{margin:auto;gap:8px}
+  .starts .btn{font-size:clamp(14px,4.05vw,19px);gap:6px;padding:13px 3px;min-height:52px}
+  .starts .btn span{font-size:1em}
+  .starts small{font-size:clamp(11px,3vw,13px);margin-top:7px}
+  .bar .green{font-size:14px;min-height:42px;gap:5px;padding:9px 15px}
+  #install{padding-bottom:38px}
+  #install h2{word-break:keep-all;overflow-wrap:anywhere;font-size:clamp(23px,6.25vw,32px)}
+  #install .desc{max-width:100%;font-size:clamp(12px,3.55vw,15px)}
+  .steps{grid-template-columns:1fr;padding:0 5%;border-radius:22px;max-width:520px;margin:auto}
+  .steps li{padding:20px 0;gap:4%;flex-direction:row;align-items:flex-start;text-align:left}
+  .steps li:not(:last-child)::after{display:none}
+  .steps li+li{border-top:1px dashed #94b9a9}
+  .steps li>div{align-items:flex-start}
+  .steps h3{font-size:clamp(16px,4.5vw,21px);gap:7px}
+  .steps b{font-size:14px;width:24px;height:24px}
+  .steps svg{width:20%;margin-top:3px;height:auto}
+  .steps p{font-size:14px;line-height:1.6;margin:7px 0 9px}
+  .steps a{min-height:44px;font-size:14px;gap:6px}
+  .steps .btn{padding:9px 18px}
+  .after-setup,.after-setup a{font-size:14px}
+  .after-setup a{display:inline-block}
+}
+@media(max-width:415px){
+  .bar .green{font-size:13px;padding-inline:11px}
+  .bar .green svg{width:14px}
+}
+@media(max-width:355px){
+  .starts{gap:5px}.starts .btn{font-size:13px;gap:4px;letter-spacing:0}
+  .starts small{font-size:10px}
+  .bar .green{padding-inline:9px;font-size:12px}
+  .bar .green svg{display:none}
+  .steps li{gap:3%}.steps svg{width:17%}
+}

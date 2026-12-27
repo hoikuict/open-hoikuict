@@ -8,8 +8,8 @@ template: home.html
 <a class="skip" href="#main">本文へ</a>
 <header><div class="wrap bar">
 <a class="logo" href="#main" aria-label="オープン保育ICT ホーム"><svg viewBox="0 0 48 46" aria-hidden="true"><path d="M3 14q12 0 19 6v24Q13 38 3 38Z" fill="#22816a"/><path d="M45 14q-12 0-19 6v24q9-6 19-6Z" fill="#5ba67c"/><circle cx="24" cy="8" r="7.4" fill="#f69c40"/><path d="M8 22l8 2m16 0 8-2" stroke="white" stroke-width="2" stroke-linecap="round"/></svg><span>オープン保育<span>ICT</span></span></a>
-<nav id="nav" aria-label="メイン"><a href="#scenes">仕事から探す</a><a href="#try">デモの歩き方</a><a href="#guides">使い方・導入</a><a href="manual-guide-preview/index.html#parents">保護者の方へ</a></nav>
-<a class="btn small" href="https://demo.hoikuict.net/">デモを試す<span aria-hidden="true">↗</span></a>
+<nav id="nav" aria-label="メイン"><a href="#scenes">仕事から探す</a><a href="#try">デモの歩き方</a><a href="#guides">使い方ガイド</a><a href="manual-guide-preview/index.html#parents">保護者の方へ</a></nav>
+<a class="btn small green" href="#install">園に導入する<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
 <button class="menu" aria-expanded="false" aria-controls="nav" aria-label="メニューを開く"><i></i></button>
 </div></header>
 <main id="main">
@@ -19,8 +19,10 @@ template: home.html
 <p class="stamp"><i></i>保育園の現場から生まれました</p>
 <h1>保育園が、<br><em>本当に欲しかった</em><br>保育ICTを<span>。</span></h1>
 <p class="intro">先月のあの子の姿を見ながら、今月の指導案を。<br>去年の議事録を開いて、今年の行事の準備を。<br>先生たちが残した記録が、次の保育に生きます。</p>
-<a class="btn" href="https://demo.hoikuict.net/">デモ園に入ってみる<span aria-hidden="true">↗</span></a>
-<p class="hint">登録不要。先生を選ぶだけで試せます。</p>
+<div class="starts">
+<div><a class="btn green" href="download/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/></svg>Windows版を入手</a><small>Windows 11（x64）対応</small></div>
+<div><a class="btn" href="https://demo.hoikuict.net/">デモ園を試す<span aria-hidden="true">↗</span></a><small>登録不要・ブラウザーで体験</small></div>
+</div>
 <div class="quick" aria-label="マニュアルを開く">
 <button id="read" aria-haspopup="dialog"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M2 6Q10 4 17 9Q24 4 32 6V28Q24 26 17 30Q10 26 2 28Z" fill="white"/><path d="M17 9V30M6 12l7 2m-7 4 7 2m8-7 7-2v9l-7 2Z"/></svg>漫画で読む<span aria-hidden="true">›</span></button>
 <a href="manual-guide-preview/index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><rect x="2" y="4" width="30" height="21" rx="3" fill="white"/><path d="M17 26v4M11 30h12M2 10h30M7 7h1M8 20l5-5 4 4 3-2 5 4"/></svg>スクショで見る<span aria-hidden="true">›</span></a></div>
@@ -72,8 +74,34 @@ template: home.html
 <a class="btn" href="https://demo.hoikuict.net/">デモ園で試してみる<span aria-hidden="true">↗</span></a>
 <p class="warning">デモの園児や職員はすべて架空です。入力内容は、最後のアクセスから約2時間でリセットされます。<br>実際の園児・ご家庭・職員の情報や写真は入力しないでください。</p>
 </div></section>
+<section class="wrap block" id="install" aria-labelledby="intro-title" tabindex="-1">
+  <p class="label">導入の流れ</p>
+  <h2 id="intro-title">まずは、<wbr>園のパソコン1台から。</h2>
+  <p class="desc">Windows 11（x64）のパソコンで始められます。<wbr>準備は導入アプリが案内します。</p>
+  <ol class="steps">
+    <li>
+      <svg viewBox="0 0 104 84" aria-hidden="true"><rect x="17" y="11" width="70" height="50" rx="6" fill="#c5eadc"/><rect x="23" y="17" width="58" height="37" rx="2" fill="white" stroke="none"/><path d="M17 61h70l10 8q0 5-7 5H14q-7 0-7-5z" fill="#94d5b8"/><path d="M45 66h14"/><path d="M47 21v13h-9l14 14 14-14h-9V21Z" fill="#ffbb51"/><path d="M85 5l3-4m4 11 7-2M11 24l-6-2" stroke="#df8c25" stroke-width="3.3"/></svg>
+      <div><h3><b>1</b>対応PCを確認</h3>
+      <p>必要な容量を確認して、Windows用の導入アプリをダウンロードします。</p>
+      <a href="download/" class="btn green">Windows版を入手<span aria-hidden="true">→</span></a></div>
+    </li>
+    <li>
+      <svg viewBox="0 0 104 84" aria-hidden="true"><rect x="12" y="10" width="76" height="57" rx="7" fill="#fff"/><path d="M12 23h76V16q0-6-6-6H18q-6 0-6 6z" fill="#ffd38c"/><path d="M20 17h1m6 0h1m6 0h1" stroke-width="3.1"/><circle cx="34" cy="38" r="7" fill="#c8e7d6"/><path d="M22 56c0-13 24-13 24 0z" fill="#c8e7d6"/><path d="M54 36h22m-22 9h14m-14 9h10"/><circle cx="79" cy="61" r="17" fill="#28795f"/><path d="m71 61 6 6 10-12" stroke="white" stroke-width="4"/></svg>
+      <div><h3><b>2</b>このPCで試す</h3>
+      <p>管理者を登録してログインし、架空のデータで操作を試します。</p>
+      <a href="beta-quickstart/" class="text-link">初期設定の手順を見る <span aria-hidden="true">→</span></a></div>
+    </li>
+    <li>
+      <svg viewBox="0 0 104 84" aria-hidden="true"><path d="M6 73h92M17 73V43h70v30" fill="#ffedc2"/><path d="M11 43l10-18h62l10 18z" fill="#ffa48c"/><path d="M34 73V35l18-15 18 15v38" fill="white"/><path d="M29 37l23-20 23 20" stroke-width="4"/><path d="M52 16V3l16 5-16 5" fill="#ffbd55"/><path d="M44 73V55h16v18m-8-18v18" fill="#bce5cf"/><circle cx="52" cy="39" r="7" fill="#ffda86"/><path d="M52 35v4l3 1M23 53h5v7h-5zm53 0h5v7h-5z" fill="#a9dfd2"/><path d="M78 10q9-9 19 0M82 15q5-5 11 0m-6 5h1" stroke="#30866b" stroke-width="3.3"/></svg>
+      <div><h3><b>3</b>園内で使う</h3>
+      <p>試用データを引き継ぎ、ほかの端末からの接続やバックアップを設定します。</p>
+      <a href="windows-server-setup/" class="text-link">園内LANの準備を見る <span aria-hidden="true">→</span></a></div>
+    </li>
+  </ol>
+  <p class="after-setup">導入後の準備は、<a class="text-link" href="start-manual/">初期台帳の登録と保護者への案内</a>へ。</p>
+</section>
 <section id="guides" class="wrap block">
-<p class="label">使い方と導入</p><h2>自分の園で使いたくなったら。</h2>
+<p class="label">使い方ガイド</p><h2>知りたいことを探す</h2>
 <label class="search">ガイドを探す<input id="search" type="search" placeholder="例　保護者、導入、登録"></label><p id="found" role="status"></p>
 <div class="links">
 <div><h3>画面を見ながら覚える</h3>
@@ -90,10 +118,10 @@ template: home.html
 <a href="manual-guide-preview/parent-attendance-comic/">漫画でわかる登園・降園</a>
 </div>
 <div><h3>導入を担当する方へ</h3>
-<a href="start-manual/">導入から初期台帳登録まで</a>
-<a href="download/">対応PC・配布内容</a>
-<a href="https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe">Windows 11 x64 版を入手</a>
-<a href="technical-guide/">導入・運用・開発ガイド</a>
+<a href="start-manual/" data-keywords="初期設定 セットアップ 利用開始">導入から初期台帳登録まで</a>
+<a href="download/" data-keywords="導入 ダウンロード インストール セットアップ Windows パソコン アプリ 入手 初期設定">対応PC・配布内容</a>
+<a href="https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe" data-keywords="導入 ダウンロード インストール セットアップ PC パソコン アプリ">Windows 11 x64 版を入手</a>
+<a href="technical-guide/" data-keywords="サーバー 園内LAN">導入・運用・開発ガイド</a>
 </div></div>
 <p class="note">給食管理は標準配布版に含まれません。デモでは、食数やおやつの集計を体験できます。</p>
 <div id="face-to-face"><h3>顔の見える関係を、情報を守る仕組みに。</h3><p>園が保護者ご本人とお子さんとの関係を確認して、利用を承認します。見られるお子さんを指定するのも、パスワードの再設定を支えるのも、いつもの園です。</p><a class="text-link" href="security/#face-to-face">園で確かめて、情報を守る考え方 →</a></div>

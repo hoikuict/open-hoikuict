@@ -9,6 +9,7 @@
   }
   $('.menu').onclick = () => menu(!$('#nav').classList.contains('open'));
   $('#nav').onclick = () => menu(false);
+  $('.bar a[href="#install"]')?.addEventListener('click', () => menu(false));
   document.addEventListener('keydown',e => {
     if (e.key === 'Escape' && $('#nav').classList.contains('open')) {
       menu(false);
@@ -147,7 +148,8 @@
     const q = $('#search').value.trim().normalize('NFKC').toLowerCase();
     let n = 0;
     $$('.links a').forEach(a => {
-      a.hidden = !a.textContent.normalize('NFKC').toLowerCase().includes(q);
+      const terms = a.textContent + ' ' + (a.dataset.keywords || '');
+      a.hidden = !terms.normalize('NFKC').toLowerCase().includes(q);
       if(!a.hidden) n++;
     });
     $$('.links>div').forEach(div => div.hidden = !div.querySelector('a:not([hidden])'));
