@@ -6,6 +6,7 @@ repo_url: https://github.com/hoikuict/open-hoikuict
 edit_uri: edit/main/docs/
 theme:
   name: material
+  custom_dir: overrides
   language: ja
   icon:
     repo: fontawesome/brands/github
