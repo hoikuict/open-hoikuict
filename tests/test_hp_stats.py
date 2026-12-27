@@ -72,6 +72,12 @@ class StatsTests(unittest.TestCase):
         self.assertIn("2026-01-01 50 12 8 3 2026-01-02 0 2 0 0 延べ合計 50 14 8 3", report)
         self.assertNotIn(TOKEN, report)
 
+    def test_rollout_probes_excluded_from_the_first_day(self):
+        stats.fetch_day(date(2026, 12, 27), datetime(2026, 12, 28, tzinfo=stats.JST), ZONE, TOKEN)
+        variables = json.loads(self.connection.request.call_args.args[2])["variables"]
+        self.assertEqual(variables["start"], "2026-12-27T06:19:00Z")
+        self.assertEqual(variables["end"], "2026-12-27T15:00:00Z")
+
     def test_no_misleading_zeroes_or_private_error_data(self):
         for status, data in ((403, {}), (302, {}), (200, {"errors": [{"message": TOKEN}]}),
                              (200, {"data": {"viewer": {"zones": []}}}),

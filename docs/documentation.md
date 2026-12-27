@@ -83,7 +83,24 @@ git diff --check
 
 2026-11-03の画面付き・状況別マニュアルのモックは[SD-012](spec-decisions.md#sd-012)を参照します。`tools/staff-manual-preview/` は試用中の案です。画面付き3例の作成を、全マニュアルの整備完了や公開仕様への合意として扱わないでください。正式な改訂では職員の試用結果と対象配備版を確認し、公開中の目次・手順・手元の進捗表の状態をそれぞれ更新します。
 
-Windows導入アプリへのボタンは、公式GitHub Releasesの `releases/latest/download/OpenHoikuICT.exe` を参照します。配布版を更新するときは、公開するReleaseに同名の実行ファイルがあることと、[ダウンロードページ](download.md)の対応環境・版・サイズの説明を確認してください。
+### 公式HPの利用状況を確認する {#hp-stats}
+
+[SD-155](spec-decisions.md#sd-155)に従い、Windows導入アプリへのボタンは公式HPの `/get/windows` を参照します。通常のブラウザーで公式サイト内のリンクを操作した場合に公式GitHub Releasesの最新の `OpenHoikuICT.exe` へ転送します。配布版の更新時は同名のファイルがあることと、[対応環境・版・サイズ](download.md)を確認してください。
+
+集計にはCloudflareの[HTTPリクエストの分析](https://developers.cloudflare.com/analytics/account-and-zone-analytics/zone-analytics/)を使います。ホストは `open.hoikuict.net` です。パスや応答コードで絞り込めるプランでは、次の組み合わせでリクエスト数を確認できます。
+
+| 調べる項目 | メソッド | パス | 応答 |
+| --- | --- | --- | --- |
+| 日別の訪問ブラウザー数 | GET | `/hp-events/visitor` | 200 |
+| トップから配布案内へのクリック | POST | `/hp-events/guide` | 204 |
+| Windows版の配布先へ転送したクリック | GET | `/get/windows` | 302 |
+| 自動取得や直接アクセスなどによる拒否 | GET | `/get/windows` | 403 |
+
+手元で日別の表を確認するには、対象ゾーンのIDを `CLOUDFLARE_ZONE_ID`、同ゾーンの分析読み取り権限に限定したAPIトークンを `CLOUDFLARE_API_TOKEN` として環境変数に設定し、リポジトリで `python -X utf8 scripts/hp_stats.py --days 7` を実行します。トークンはサイトやリポジトリ、問い合わせの本文に掲載しないでください。期間の末日は `--end 2026-12-27` のように指定します。
+
+日本時間の1日ごとに集計します。2026年12月27日は切替前の試験を除くため15時19分以降が対象です。日をまたいだ集計は延べ数です。複数端末、サイトデータの削除、計測拒否や通信の失敗、Cloudflare側のサンプリング等で実人数と差が出ます。拒否件数には古いブラウザーなどの操作も含まれます。GitHubへの直接アクセスや実際の導入園数は対象外です。[利用状況の集計方針](privacy.md)も参照してください。
+
+### その他の公開手順
 
 共通ヘッダーの「HPへ戻る」は、利用者の依頼に基づき2026-11-23に削除しました。再生成時も追加しません。[変更の根拠・範囲](spec-decisions.md#sd-067)。
 

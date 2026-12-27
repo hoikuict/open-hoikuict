@@ -2,7 +2,7 @@
 
 WindowsのPCでの試用から、園内LAN、園外からの利用へと段階的に進める導入アプリです。開くとGitHubで公開している検証済みの最新版を確認し、必要なソフトをまとめて準備します。PythonやGitを個別にインストールする必要はありません。
 
-[Windows用アプリをダウンロード](https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe){ .md-button .md-button--primary }
+[Windows用アプリをダウンロード](https://open.hoikuict.net/get/windows){ .md-button .md-button--primary referrerpolicy="origin" rel="nofollow" }
 [利用開始マニュアルを読む](start-manual.md){ .md-button }
 
 | 項目 | 内容 |
@@ -49,7 +49,7 @@ WindowsのPCでの試用から、園内LAN、園外からの利用へと段階�
 
 | 状況 | 対応 |
 | --- | --- |
-| ボタンから取得できない | [配布ページ](https://github.com/hoikuict/open-hoikuict/releases/latest)を開き、Assetsの `OpenHoikuICT.exe` を選びます。 |
+| ボタンから取得できない | 最新版のEdgeやChromeでこのページを開き、上のボタンを押してください。ボタンのリンクだけをコピーして開いた場合や、自動アクセスと判定された場合はダウンロードできません。 |
 | 最新版の確認に失敗した | インターネット接続を確認し、導入画面の「もう一度確認」で再試行します。 |
 | Windowsの警告や組織の実行制限が出る | ファイル名と配布元を確認し、PCの管理者に相談します。 |
 | LAN設定の最初で「Windowsの設定操作を完了できませんでした」と出る | v2026.9.23.4で修正しました。旧画面の「導入アプリを終了」で閉じ、最新版を開き直して同じ保存先の設定を再開します。データフォルダーの削除や新規導入のやり直しは不要です。詳しくは[中断・再開](windows-server-setup.md)を参照してください。 |

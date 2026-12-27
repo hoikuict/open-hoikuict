@@ -2,7 +2,7 @@
 
 PCへの導入から、Excelの初期台帳、保護者の利用開始・停止・再開までを順番に進めるためのマニュアルです。2026年9月23日のWindows配布版と、その版に含まれる機能を基準にしています。
 
-[Windows用アプリをダウンロード](https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe){ .md-button .md-button--primary }
+[Windows用アプリをダウンロード](https://open.hoikuict.net/get/windows){ .md-button .md-button--primary referrerpolicy="origin" rel="nofollow" }
 [対応PCと配布内容](download.md){ .md-button }
 
 登録後の日々の業務や、記録・料金・運用の資料は[マニュアル目次](manual-index.md)から探せます。

@@ -120,7 +120,7 @@ template: home.html
 <div><h3>導入を担当する方へ</h3>
 <a href="start-manual/" data-keywords="初期設定 セットアップ 利用開始">導入から初期台帳登録まで</a>
 <a href="download/" data-keywords="導入 ダウンロード インストール セットアップ Windows パソコン アプリ 入手 初期設定">対応PC・配布内容</a>
-<a href="https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe" data-keywords="導入 ダウンロード インストール セットアップ PC パソコン アプリ">Windows 11 x64 版を入手</a>
+<a href="https://open.hoikuict.net/get/windows" referrerpolicy="origin" rel="nofollow" data-keywords="導入 ダウンロード インストール セットアップ PC パソコン アプリ">Windows 11 x64 版を入手</a>
 <a href="technical-guide/" data-keywords="サーバー 園内LAN">導入・運用・開発ガイド</a>
 </div></div>
 <p class="note">給食管理は標準配布版に含まれません。デモでは、食数やおやつの集計を体験できます。</p>

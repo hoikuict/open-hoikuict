@@ -2,7 +2,7 @@
 
 対象は Windows 11 x64 です。導入アプリは、GitHubの配布版と必要なソフトを取得します。Git・Python・Dockerを個別に入れる必要はありません。
 
-[Windows用アプリをダウンロード](https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe){ .md-button .md-button--primary }
+[Windows用アプリをダウンロード](https://open.hoikuict.net/get/windows){ .md-button .md-button--primary referrerpolicy="origin" rel="nofollow" }
 [配布内容・対応PC](download.md){ .md-button }
 
 [v2026.12.27.1（2026年12月27日）](spec-decisions.md#sd-153)の手順です。新規導入や試用から園内LANへの切替には、上のボタンで最新の導入アプリを取得してください。すでに運用中のサーバーは自動更新されません。運用中の設定を変更するときは、導入時に保存したアプリを使ってください。

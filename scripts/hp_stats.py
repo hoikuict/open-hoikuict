@@ -73,6 +73,9 @@ def utc_stamp(value):
 def fetch_day(day, now, zone_id, token):
     start = datetime.combine(day, time.min, tzinfo=JST)
     variables = {"zoneTag": zone_id, "start": utc_stamp(start), "end": utc_stamp(min(now, start + DAY))}
+    # Exclude acceptance checks made before the links went live.
+    if day == date(2026, 12, 27):
+        variables["start"] = utc_stamp(start.replace(hour=15, minute=19))
     body = json.dumps({"query": " ".join(QUERY.split()), "variables": variables})
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
     # Keep the credential on the Cloudflare API origin, even on redirects.

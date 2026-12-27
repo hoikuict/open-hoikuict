@@ -3,12 +3,12 @@
 このページでは、Windows 11の導入アプリで、まず架空データを使ってこのPCだけで試す手順を説明します。
 Python・Gitの個別導入、コマンド入力、設定ファイルの編集は不要です。
 
-[Windows用アプリをダウンロード](https://github.com/hoikuict/open-hoikuict/releases/latest/download/OpenHoikuICT.exe){ .md-button .md-button--primary }
+[Windows用アプリをダウンロード](https://open.hoikuict.net/get/windows){ .md-button .md-button--primary referrerpolicy="origin" rel="nofollow" }
 [対応PCと配布内容](download.md){ .md-button }
 
 ## はじめる
 
-1. [公式の配布ページ](https://github.com/hoikuict/open-hoikuict/releases/latest)から **OpenHoikuICT.exe** をダウンロードします。
+1. [公式の配布ページ](download.md)から **OpenHoikuICT.exe** をダウンロードします。
 2. 実行ファイルを開き、「このPCに導入する」を選びます。表示された版と変更内容を[配布情報](download.md)で確認します。
 3. ブラウザーで「次へ」を押し、**名前・メールアドレス・パスワード・確認**を入力します。
 4. 内容を確認して「ダウンロードして準備」を押します。必要なPythonとソフトも自動取得するため、初回はインターネット接続が必要です。
