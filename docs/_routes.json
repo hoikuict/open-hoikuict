@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/get/windows", "/hp-events/visitor", "/hp-events/guide"],
+  "exclude": []
+}
