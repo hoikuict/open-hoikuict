@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 from beta_setup.core import Cancelled, Installer, SetupError
 from beta_setup import releases
+from scripts.build_beta_bundle import SERVER_INSTALLER_PROTOCOL
+from windows_setup.operations import package_manifest
 
 
 class ReleaseTests(unittest.TestCase):
@@ -82,6 +84,21 @@ class ReleaseTests(unittest.TestCase):
         self.refresh_assets()
         self.manifest_bytes += b" "
         with self.assertRaises(SetupError): self.latest()
+
+    def test_server_release_requires_backup_v2_capable_launcher_before_lan_setup(self):
+        self.manifest.update(minimum_installer_protocol=SERVER_INSTALLER_PROTOCOL, server_protocol=1)
+        self.refresh_assets()
+        request = {"release_revision": self.latest()["revision"]}
+        with patch.object(releases, "platform_key", return_value="windows-x64"), patch.object(releases, "open_download", self.open):
+            self.assertEqual(package_manifest(request), self.manifest)
+            with patch.object(releases, "INSTALLER_PROTOCOL", 2), self.assertRaises(SetupError) as error:
+                package_manifest(request)
+            self.assertEqual(error.exception.code, "installer_outdated")
+
+    def test_previous_server_release_still_readable(self):
+        self.manifest.update(minimum_installer_protocol=2, server_protocol=1)
+        self.refresh_assets()
+        self.assertEqual(self.latest()["manifest"], self.manifest)
 
     def test_download_has_exact_size_hash_and_cancellation(self):
         release = self.latest()

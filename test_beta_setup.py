@@ -135,12 +135,26 @@ class SetupTests(unittest.TestCase):
 
     def test_payload_selection_excludes_workstation_data(self):
         for name in (".env", "hoikuict.db", "data/facility.sqlite", "storage/upload.pdf",
+                     "assets/.env", "class_kiosk/.env", "class_kiosk/test_router.py", "class_kiosk/notes.txt",
+                     "docs/manual-guide-preview/draft.pdf", "docs/manual-guide-preview/.private/photo.jpg",
+                     "docs/manual-guide-preview/export.db", "docs/other/manual.html", "private_extensions/plugin.py",
                      ".local-dev/secret.py", "test_staff_auth.py", "tests/test_other.py"):
             with self.subTest(name=name):
                 self.assertFalse(selected(name))
         self.assertTrue(selected("main.py"))
         self.assertTrue(selected("templates/staff_auth/login_password.html"))
         self.assertTrue(selected("gen_bunnrei/bunrei.sqlite"))
+
+    def test_payload_includes_class_kiosk_and_staff_manual_assets(self):
+        for name in ("class_kiosk/__init__.py", "class_kiosk/router.py", "class_kiosk/admin.html",
+                     "class_kiosk/index.html", "class_kiosk/sw.js", "docs/manual-guide-preview/index.html",
+                     "docs/manual-guide-preview/app.js", "docs/manual-guide-preview/style.css",
+                     "docs/manual-guide-preview/health/profile/index.html", "docs/manual-guide-preview/assets/page.jpg"):
+            with self.subTest(name=name):
+                self.assertTrue(selected(name))
+        for guide in ("parent-attendance-comic", "parent-daily-contact-comic"):
+            for filename in ("mobile.pdf", "print.pdf"):
+                self.assertTrue(selected(f"docs/manual-guide-preview/{guide}/{filename}"))
 
     def test_controller_requires_token_host_and_origin(self):
         server = SetupServer(self.manager)

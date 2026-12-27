@@ -59,6 +59,10 @@ def production_environment(lan: dict, root: Path, code: Path, legacy: dict, inst
         "HOIKUICT_GATEWAY_APP_PORT": str(ports(instance)["app"]),
         "HOIKUICT_ACTION_MAIL_SUSPENDED": "1" if suspended else "0",
     }
+    # Existing plan keys and revision hashes use the trial nursery. Backups
+    # and restore validation must continue to use the unique instance ID.
+    if "HOIKU_PLAN_NURSERY_REF" in legacy:
+        environment["HOIKU_PLAN_NURSERY_REF"] = legacy["HOIKU_PLAN_NURSERY_REF"]
     # Keep main's backup provenance and schema checks. A Windows release uses
     # its verified payload digest in the artifact identity slot, not a made-up
     # Docker image name. Preserve identities when changing public access.

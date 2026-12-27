@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -19,7 +18,7 @@ from models import (
     NoticeStatus,
     User,
 )
-from plan_docs.auth_adapter import DEFAULT_NURSERY_REF
+from plan_docs.auth_adapter import _nursery_ref
 from parent_auth import list_pending_parent_registrations
 from plan_docs.contracts import DOCUMENT_TYPE_LABELS, DocumentType
 from plan_docs.services.reflection_reminders import panel_context as reflection_reminder_context
@@ -167,7 +166,7 @@ def _render_staff_home(
         timeline_error = "タイムラインを取得できませんでした。再読み込みしてください。"
 
     try:
-        nursery_ref = os.getenv("HOIKU_NURSERY_REF", DEFAULT_NURSERY_REF)
+        nursery_ref = _nursery_ref()
         plan_notifications = list_review_notifications(
             session,
             recipient_user_id=staff_user.id,

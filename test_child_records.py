@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 from datetime import date, timedelta
@@ -27,7 +28,7 @@ from models import (
     User,
 )
 from plan_docs.contracts import DocumentType
-from plan_docs.db_models import PlanDocumentRow
+from plan_docs.db_models import PlanDocumentHeadRow, PlanDocumentRow
 
 
 class ChildRecordFeatureTests(unittest.TestCase):
@@ -37,6 +38,7 @@ class ChildRecordFeatureTests(unittest.TestCase):
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
+        self.addCleanup(self.engine.dispose)
         SQLModel.metadata.create_all(self.engine)
         self.app = FastAPI()
         self.app.include_router(router)
@@ -61,6 +63,7 @@ class ChildRecordFeatureTests(unittest.TestCase):
             child_records_router.get_current_staff_user
         ] = override_current_user
         self.client = TestClient(self.app)
+        self.addCleanup(self.client.close)
 
         with Session(self.engine) as session:
             classroom = Classroom(name="ひよこ組", display_order=1)
@@ -502,7 +505,7 @@ class ChildRecordFeatureTests(unittest.TestCase):
                     document_type=DocumentType.CHILD_PROGRESS_RECORD.value,
                     status="draft",
                     title="田中 花 児童票",
-                    nursery_ref="test-nursery",
+                    nursery_ref=child_records_router._nursery_ref(),
                     classroom_ref="ひよこ組",
                     owner_name="園長",
                     school_year=cycle["fiscal_year"],
@@ -541,6 +544,32 @@ class ChildRecordFeatureTests(unittest.TestCase):
         self.assertEqual(draft.status_code, 200)
         self.assertIn("田中 花", draft.text)
         self.assertNotIn("佐藤 空", draft.text)
+
+    @patch.dict(os.environ, {"HOIKU_PLAN_NURSERY_REF": "trial", "HOIKU_NURSERY_REF": "service"})
+    def test_migrated_progress_records_use_trial_scope_and_reject_other_scope_before_bootstrap(self):
+        url = f"/children/{self.child_id}/progress-records"
+        payload = {"period_start": "2026-07-01", "period_end": "2026-09-30",
+                   "body_progress_children_overview": "移行後の記録"}
+        self.assertEqual(self.client.post(url, data=payload, follow_redirects=False).status_code, 303)
+        with Session(self.engine) as db:
+            record = db.exec(select(PlanDocumentRow)).one()
+            self.assertEqual(record.nursery_ref, "trial")
+            foreign = PlanDocumentRow(
+                document_type=DocumentType.CHILD_PROGRESS_RECORD.value, status="draft", title="他園の記録",
+                nursery_ref="service", classroom_ref="ひよこ組", owner_name="園長", child_id=self.child_id,
+                period_start="2026-04-01", period_end="2026-06-30",
+            )
+            db.add(foreign)
+            db.commit()
+            foreign_id = foreign.id
+            self.assertEqual([r.id for r in child_records_router._progress_records(db)], [record.id])
+        response = self.client.get(url + "/new", params={"document_id": foreign_id})
+        self.assertEqual(response.status_code, 404)
+        response = self.client.post(url, data={**payload, "document_id": foreign_id, "lock_version": 1})
+        self.assertEqual(response.status_code, 404)
+        with Session(self.engine) as db:
+            self.assertIsNone(db.exec(select(PlanDocumentHeadRow).where(
+                PlanDocumentHeadRow.document_id == foreign_id)).first())
 
     def test_view_only_user_cannot_follow_progress_record_create_link(self):
         self.current_user = StaffUser(

@@ -1,11 +1,13 @@
 """Safety and data-preservation checks, with no SCM/firewall/DNS/mail mutation."""
 from contextlib import closing, nullcontext
+from datetime import timedelta
 import hashlib
 import http.client
 import os
 from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
+import sys
 import tempfile
 import threading
 import unittest
@@ -32,10 +34,8 @@ def values():
 class ServerSetupTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-
-    def tearDown(self):
-        self.temp.cleanup()
 
     def test_validation_rejects_unsafe_paths_networks_and_mail(self):
         for path in ['C:/', r'\\server\share', r'C:\x\..\y', r'C:\x\CON', r'C:\x\a:stream', 'relative']:
@@ -61,6 +61,22 @@ class ServerSetupTests(unittest.TestCase):
         with self.assertRaises(SetupError):
             model.normalize_public({'publicHostname': 'other.example.org', 'tunnelToken': 'abc'}, lan)
         self.assertEqual(model.hostname('HOIKUICT.HOME.ARPA', internal=True), 'hoikuict.home.arpa')
+
+    def test_lan_backup_path_includes_instance_and_recovery_drill_directories(self):
+        from pathlib import PureWindowsPath
+
+        parent = PureWindowsPath("C:/Backup")
+        suffix = (PureWindowsPath("open-hoikuict-" + INSTANCE)
+                  / ".open-hoikuict_20261213T134530123456Z_aaaaaaaaaaaa_12345678.partial"
+                  / "storage/message_attachments")
+        available = 247 - len(str(parent / suffix)) - 1
+        accepted = str(parent / ("a" * available))
+        with patch.object(model, "reject_links"):
+            self.assertEqual(model.local_directory(accepted), accepted)
+            for component in ("a" * (available + 1), "a" * (available - 1) + "🌷"):
+                with self.assertRaises(SetupError) as error:
+                    model.normalize_lan({**values(), "backupPath": str(parent / component)})
+                self.assertEqual(error.exception.code, "path_too_long")
 
     def test_every_changed_connection_value_invalidates_its_proof(self):
         original = values()
@@ -126,6 +142,217 @@ class ServerSetupTests(unittest.TestCase):
         settings.write_text(settings.read_text().replace('sqlite:///./hoikuict-beta-auth.db', 'sqlite:///other.db'))
         with self.assertRaises(SetupError):
             migration.legacy_keys(source)
+
+    def test_migration_cancels_trial_mail_before_dispatch_and_keeps_live_mail(self):
+        from sqlmodel import Session, create_engine, select
+        import database
+        from models import ParentAccount, ParentMailDelivery, StaffMailDelivery, User
+        from parent_auth import dispatch_pending_parent_mail
+        from staff_recovery import dispatch_pending_staff_mail
+        from time_utils import utc_now
+
+        source, target = self.trial(), self.root / 'service'
+        original = source / 'app/hoikuict-beta-auth.db'
+        engine = create_engine('sqlite:///' + original.as_posix())
+        self.addCleanup(engine.dispose)
+        with patch.object(database, 'engine', engine):
+            database.create_db_and_tables()
+        with Session(engine) as db:
+            parent = ParentAccount(display_name='trial', email='parent@example.test')
+            staff = User(display_name='trial', email='staff@example.test')
+            db.add_all([parent, staff])
+            db.flush()
+            for status in ('pending', 'processing', 'sent', 'captured', 'failed'):
+                job = dict(status=status, body='http://127.0.0.1/trial', subject='trial',
+                           lease_expires_at=utc_now() - timedelta(minutes=1))
+                db.add(ParentMailDelivery(parent_account_id=parent.id, message_type='invitation',
+                                          recipient=parent.email, **job))
+                db.add(StaffMailDelivery(staff_user_id=staff.id, message_type='password_reset_completed',
+                                         recipient=staff.email, expires_at=utc_now() + timedelta(hours=1), **job))
+            db.commit()
+        engine.dispose()
+        keys = migration.migrate(source, target)
+        env = configuration.production_environment(model.normalize_lan(values()), target, self.root / 'code',
+                                                    keys, INSTANCE, 'a'*40, release_manifest=RELEASE)
+        self.assertEqual(env['HOIKUICT_PARENT_MAIL_TRANSPORT'], 'smtp')
+        baseline = storage.read_json(target / 'data/windows-migration-baseline.json')
+        engine = create_engine(env['HOIKUICT_DATABASE_URL'])
+        self.addCleanup(engine.dispose)
+        with (patch.dict(os.environ, env), Session(engine) as db, closing(sqlite3.connect(original)) as old,
+              patch('parent_auth.send_auth_mail') as parent_mail, patch('staff_recovery.send_auth_mail') as staff_mail,
+              patch('smtplib.SMTP', side_effect=AssertionError('unexpected SMTP connection'))):
+            dispatch_pending_parent_mail(db)
+            dispatch_pending_staff_mail(db)
+            parent_mail.assert_not_called()
+            staff_mail.assert_not_called()
+            for delivery in (ParentMailDelivery, StaffMailDelivery):
+                table = delivery.__tablename__
+                self.assertEqual(baseline['cancelled_trial_mail'][table], 2)
+                self.assertEqual(old.execute(f"SELECT count(*) FROM {table} WHERE status IN ('pending','processing')").fetchone()[0], 2)
+                jobs = db.exec(select(delivery)).all()
+                self.assertCountEqual([job.status for job in jobs], ['cancelled', 'cancelled', 'sent', 'captured', 'failed'])
+                for job in jobs:
+                    if job.status == 'cancelled':
+                        self.assertEqual((job.failure_code, job.body, job.lease_expires_at), ('trial_migration', '', None))
+                    else:
+                        self.assertEqual(job.body, 'http://127.0.0.1/trial')
+
+    def _worker_scope(self, root, role, scope=None):
+        from windows_setup import worker, worker_entry
+        env = {'HOIKU_NURSERY_REF': INSTANCE, 'HOIKUICT_GATEWAY_APP_PORT': '20001'}
+        if scope:
+            env['HOIKU_PLAN_NURSERY_REF'] = scope
+        with (patch.object(storage, 'load_secrets', return_value={'environment': env}),
+              patch.object(sys, 'argv', ['worker_entry.py', str(root), role]),
+              patch.object(sys, 'path', sys.path.copy()), patch.object(os, 'chdir'),
+              patch.dict(os.environ, {'HOIKU_PLAN_NURSERY_REF': 'inherited'}),
+              patch.object(worker, 'run_service') as service, patch.object(worker, 'run_gateway') as gateway):
+            self.assertEqual(worker_entry.main(), 0)
+            (service if role == 'service' else gateway).assert_called_once()
+            self.assertEqual(os.environ['HOIKU_NURSERY_REF'], INSTANCE)
+            if role == 'gateway':
+                with patch.object(worker.subprocess, 'Popen') as process:
+                    worker.WindowsSupervisor().start('probe')
+                    return process.call_args.kwargs['env'].get('HOIKU_PLAN_NURSERY_REF')
+            return os.environ.get('HOIKU_PLAN_NURSERY_REF')
+
+    def test_older_launcher_is_prepared_once_and_live_servers_are_never_reclassified(self):
+        for live, counts in ((False, True), (False, False), (True, True), (True, False)):
+            with self.subTest(live=live, counts=counts):
+                target = self.root / f'service-{live}-{counts}'
+                data = target / 'data'
+                data.mkdir(parents=True)
+                journal = target / 'operation.json'
+                storage.atomic_json(journal, {'operation': 'lan', 'state': 'complete' if live else 'running'})
+                if counts:
+                    storage.atomic_json(data / 'windows-migration-baseline.json', {'copy_counts_verified': True})
+                with closing(sqlite3.connect(data / 'hoikuict.db')) as db:
+                    db.execute("CREATE TABLE parent_mail_deliveries(status TEXT)")
+                    db.execute("INSERT INTO parent_mail_deliveries VALUES ('pending')")
+                    db.commit()
+                    if live:
+                        (target / 'ready').touch()
+                    scope = None if live else migration.TRIAL_PLAN_NURSERY
+                    self.assertEqual(self._worker_scope(target, 'service'), scope)
+                    self.assertEqual(self._worker_scope(target, 'gateway'), scope)
+                    self.assertEqual(db.execute('SELECT status FROM parent_mail_deliveries').fetchone()[0],
+                                     'pending' if live else 'cancelled')
+                    storage.atomic_json(journal, {'operation': 'lan', 'state': 'complete'})
+                    (target / 'ready').touch()
+                    db.execute("INSERT INTO parent_mail_deliveries VALUES ('processing')")
+                    db.commit()
+                    self.assertEqual(self._worker_scope(target, 'service'), scope)
+                    self.assertEqual(self._worker_scope(target, 'gateway'), scope)
+                    self.assertEqual(db.execute("SELECT count(*) FROM parent_mail_deliveries WHERE status='processing'").fetchone()[0], 1)
+
+    def test_missing_ready_with_verified_old_copy_never_authorizes_live_mail_cancellation(self):
+        data = self.root / 'data'
+        data.mkdir()
+        baseline = data / 'windows-migration-baseline.json'
+        storage.atomic_json(baseline, {'copy_counts_verified': True})
+        with closing(sqlite3.connect(data / 'hoikuict.db')) as db:
+            db.execute('CREATE TABLE parent_mail_deliveries(status TEXT)')
+            db.execute("INSERT INTO parent_mail_deliveries VALUES ('pending')")
+            db.commit()
+            for operation in (None, {'operation': 'lan', 'state': 'complete'},
+                              {'operation': 'public', 'state': 'running'},
+                              {'operation': 'lan', 'state': 'rolled_back'}):
+                if operation:
+                    storage.atomic_json(self.root / 'operation.json', operation)
+                with self.subTest(operation=operation), self.assertRaises(SetupError):
+                    self._worker_scope(self.root, 'service')
+                self.assertEqual(db.execute('SELECT status FROM parent_mail_deliveries').fetchone()[0], 'pending')
+                self.assertEqual(storage.read_json(baseline), {'copy_counts_verified': True})
+
+    def test_ready_service_prefers_protected_settings_even_if_baseline_is_broken(self):
+        (self.root / 'ready').touch()
+        baseline = self.root / 'data/windows-migration-baseline.json'
+        baseline.parent.mkdir()
+        for raw in ('{', '{"cancelled_trial_mail": {}}',
+                    '{"cancelled_trial_mail": {}, "plan_nursery_ref": "stale"}'):
+            with self.subTest(raw=raw):
+                baseline.write_text(raw, encoding='utf-8')
+                self.assertEqual(self._worker_scope(self.root, 'service', 'configured'), 'configured')
+                self.assertEqual(self._worker_scope(self.root, 'gateway', 'configured'), 'configured')
+                self.assertEqual(baseline.read_text(encoding='utf-8'), raw)
+
+    def test_unknown_service_state_cannot_cancel_messages_and_failed_migration_is_atomic(self):
+        data = self.root / 'data'
+        data.mkdir()
+        with closing(sqlite3.connect(data / 'hoikuict.db')) as db:
+            db.execute('CREATE TABLE parent_mail_deliveries(status TEXT)')
+            db.execute("INSERT INTO parent_mail_deliveries VALUES ('pending')")
+            db.execute('CREATE TABLE staff_mail_deliveries(unrecognized TEXT)')
+            db.commit()
+            for state in ('complete', 'running'):
+                storage.atomic_json(self.root / 'operation.json', {'operation': 'lan', 'state': state})
+                with self.assertRaises(SetupError):
+                    migration.prepare_trial_for_service(self.root)
+                self.assertEqual(db.execute('SELECT status FROM parent_mail_deliveries').fetchone()[0], 'pending')
+                self.assertFalse((data / 'windows-migration-baseline.json').exists())
+
+    def test_configured_trial_nursery_is_preserved_without_using_it_as_backup_identity(self):
+        source, target = self.trial(), self.root / 'service'
+        with (source / 'app/.env.beta.local').open('a', encoding='utf-8') as stream:
+            stream.write("HOIKU_NURSERY_REF=test-trial\n")
+        keys = migration.migrate(source, target)
+        env = configuration.production_environment(model.normalize_lan(values()), target, self.root / 'code',
+                                                    keys, INSTANCE, 'a'*40, release_manifest=RELEASE)
+        self.assertEqual(env['HOIKU_NURSERY_REF'], INSTANCE)
+        self.assertEqual(env['HOIKU_PLAN_NURSERY_REF'], 'test-trial')
+        self.assertEqual(migration.prepare_trial_for_service(target), 'test-trial')
+
+    def test_trial_plans_and_facility_examples_remain_visible_after_lan_and_public_changes(self):
+        import database
+        from sqlmodel import Session, create_engine
+        from plan_docs.auth_adapter import _nursery_ref, DEFAULT_NURSERY_REF
+        from plan_docs.contracts import DocumentStatus, DocumentType
+        from plan_docs.models import PlanDocument
+        from plan_docs.services.bunrei import add_facility_example, selected_examples
+        from plan_docs.store import SqlModelDocumentRepository
+
+        source, target = self.trial(), self.root / 'service'
+        shared = self.root / 'shared.sqlite'
+        with closing(sqlite3.connect(shared)) as db:
+            db.execute('CREATE TABLE bunrei (id, plan_type, age_class, time_unit, month, item, ryoiki, '
+                       'direction, juu_no_sugata, text, needs_review)')
+        engine = create_engine('sqlite:///' + (source / 'app/hoikuict-beta-auth.db').as_posix())
+        self.addCleanup(engine.dispose)
+        with patch.object(database, 'engine', engine):
+            database.create_db_and_tables()
+        with Session(engine) as db:
+            repo = SqlModelDocumentRepository(db)
+            plan = repo.create(PlanDocument(0, DocumentType.DAILY_PLAN, '日案', DocumentStatus.DRAFT,
+                                            DEFAULT_NURSERY_REF, 'A', 'staff:trial', 'trial', [],
+                                            target_date='2026-12-01'))
+            before = repo.revisions(plan.id)[0].content_hash
+        engine.dispose()
+        with patch.dict(os.environ, {'HOIKU_FACILITY_BUNREI_DB_PATH': str(source / 'app/data/facility.sqlite')}):
+            example = add_facility_example(nursery_ref=DEFAULT_NURSERY_REF, plan_type='monthly', age_class='1',
+                                           item='test', text='架空の園文例')
+        keys = migration.migrate(source, target)
+        lan = model.normalize_lan(values())
+        env = configuration.production_environment(lan, target, self.root / 'code', keys, INSTANCE, 'a'*40,
+                                                    release_manifest=RELEASE)
+        public = configuration.production_environment(lan, target, self.root / 'code', env, INSTANCE, 'a'*40,
+                                                       {'publicHostname': 'garden.example.test'})
+        engine = create_engine(env['HOIKUICT_DATABASE_URL'])
+        self.addCleanup(engine.dispose)
+        for settings in (env, public):
+            self.assertEqual(settings['HOIKU_NURSERY_REF'], INSTANCE)
+            with (patch.dict(os.environ, {**settings, 'HOIKU_BUNREI_DB_PATH': str(shared)}),
+                  patch.object(database, 'engine', engine), Session(engine) as db):
+                database.create_db_and_tables()
+                repo = SqlModelDocumentRepository(db)
+                self.assertEqual([doc.id for doc in repo.list(nursery_ref=_nursery_ref())], [plan.id])
+                self.assertEqual(repo.revisions(plan.id)[0].content_hash, before)
+                examples = selected_examples({'section': [example.id]}, nursery_ref=_nursery_ref())
+                self.assertEqual([item.id for item in examples['section']], [example.id])
+        # Older live services already store all plans under their instance ID.
+        del env['HOIKU_PLAN_NURSERY_REF']
+        changed = configuration.production_environment(lan, target, self.root / 'code', env, INSTANCE, 'a'*40, suspended=True)
+        self.assertNotIn('HOIKU_PLAN_NURSERY_REF', changed)
+        self.assertEqual(changed['HOIKU_NURSERY_REF'], INSTANCE)
 
     def test_production_environment_preserves_authentication_and_enforces_security(self):
         from security_config import validate_runtime_security

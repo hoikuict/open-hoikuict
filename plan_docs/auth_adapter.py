@@ -77,7 +77,9 @@ class StaffUser:
 
 
 def _nursery_ref() -> str:
-    return os.getenv("HOIKU_NURSERY_REF", DEFAULT_NURSERY_REF)
+    # Windows trial promotion preserves existing plan, sheet and example
+    # identifiers separately from the installation's backup identity.
+    return os.getenv("HOIKU_PLAN_NURSERY_REF") or os.getenv("HOIKU_NURSERY_REF", DEFAULT_NURSERY_REF)
 
 
 def _classroom_refs(session: Session) -> tuple[str, ...]:

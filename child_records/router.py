@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from datetime import date, timedelta
 from typing import Any
 from types import SimpleNamespace
@@ -23,7 +22,7 @@ from database import get_session
 from models import Child, User
 from template_utils import create_templates
 from time_utils import local_today, utc_now
-from plan_docs.auth_adapter import DEFAULT_NURSERY_REF
+from plan_docs.auth_adapter import _nursery_ref
 from plan_docs.contracts import (
     DocumentStatus,
     DocumentType,
@@ -807,10 +806,24 @@ async def void_child_record(
 def _progress_records(session: Session, child_id: int | None = None):
     statement = select(PlanDocumentRow).where(
         PlanDocumentRow.document_type == DocumentType.CHILD_PROGRESS_RECORD.value,
+        PlanDocumentRow.nursery_ref == _nursery_ref(),
     )
     if child_id is not None:
         statement = statement.where(PlanDocumentRow.child_id == child_id)
     return session.exec(statement.order_by(PlanDocumentRow.updated_at.desc(), PlanDocumentRow.id.desc())).all()
+
+
+def _progress_document(repository: SqlModelDocumentRepository, child_id: int, document_id: int) -> PlanDocument:
+    # Repository.get may create the first revision of a legacy document.
+    # Check ownership before allowing that migration or an edit.
+    row = repository.session.get(PlanDocumentRow, document_id)
+    if (row is None or row.nursery_ref != _nursery_ref() or row.child_id != child_id
+            or row.document_type != DocumentType.CHILD_PROGRESS_RECORD.value):
+        raise HTTPException(404, "児童票が見つかりません")
+    document = repository.get(document_id)
+    if document is None:
+        raise HTTPException(404, "児童票が見つかりません")
+    return document
 
 
 def _same_period(records, start: date, end: date):
@@ -912,10 +925,9 @@ def new_child_progress_record_form(
     if not can_create_progress_record(session, current_user, child):
         return RedirectResponse(url=f"/children/{child_id}/progress-records?permission_denied=1", status_code=303)
     repository = SqlModelDocumentRepository(session)
-    document = repository.get(document_id) if document_id is not None else None
+    document = None
     if document_id is not None:
-        if document is None or document.child_id != child_id or document.document_type != DocumentType.CHILD_PROGRESS_RECORD:
-            raise HTTPException(404, "児童票が見つかりません")
+        document = _progress_document(repository, child_id, document_id)
         period_start, period_end = document.period_start, document.period_end
     cycle = _selected_cycle(child, config, target_month, period_start, period_end)
     start, end = cycle["period_start"], cycle["period_end"]
@@ -965,12 +977,10 @@ async def create_child_progress_record(
     raw_id = str(form.get("document_id") or "")
     if raw_id:
         try:
-            document = repository.get(int(raw_id))
+            document = _progress_document(repository, child_id, int(raw_id))
             version = int(str(form.get("lock_version") or ""))
         except ValueError as exc:
             raise HTTPException(422, "児童票を開き直してから保存してください") from exc
-        if document is None or document.child_id != child_id or document.document_type != DocumentType.CHILD_PROGRESS_RECORD:
-            raise HTTPException(404, "児童票が見つかりません")
         if (document.period_start, document.period_end) != (start.isoformat(), end.isoformat()):
             raise HTTPException(422, "保存済み児童票の対象期間は変更できません")
     elif not in_period(child, start, end):
@@ -1032,7 +1042,7 @@ async def create_child_progress_record(
             for definition in section_definitions(DocumentType.CHILD_PROGRESS_RECORD)]
         document_to_create = PlanDocument(id=0, document_type=DocumentType.CHILD_PROGRESS_RECORD,
             title=f"{child.full_name} 児童票（{start:%Y/%m/%d}〜{end:%Y/%m/%d}）", status=DocumentStatus.DRAFT,
-            nursery_ref=os.getenv("HOIKU_NURSERY_REF", DEFAULT_NURSERY_REF),
+            nursery_ref=_nursery_ref(),
             classroom_ref=child.classroom.name if child.classroom else "クラス未設定",
             actor_ref=f"staff:{current_user.user_id}" if current_user.user_id else None,
             owner_name=current_user.name, sections=sections, school_year=_fiscal_year(start),

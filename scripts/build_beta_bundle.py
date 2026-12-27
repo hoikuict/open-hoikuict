@@ -22,6 +22,9 @@ from packaging.utils import canonicalize_name
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Older launchers provision LAN services without the backup v2 provenance
+# required by the worker's recovery drill.
+SERVER_INSTALLER_PROTOCOL = 3
 
 
 def validate_dependencies(requirements: Path, libraries: Path) -> None:
@@ -42,17 +45,34 @@ def validate_dependencies(requirements: Path, libraries: Path) -> None:
 
 def selected(name: str) -> bool:
     path = Path(name)
-    if path.name.startswith("test_") or path.name == "conftest.py":
+    if path.name.startswith("test_") or path.name == "conftest.py" or any(part.startswith(".") for part in path.parts):
         return False
     if name in {"LICENSE", "requirements.txt", "gen_bunnrei/bunrei.sqlite", "gen_bunnrei/facility.sqlite"}:
         return True
     if len(path.parts) == 1:
         return path.suffix == ".py"
+    if path.parts[0] == "class_kiosk":
+        return path.suffix == ".py" or path.name in {"index.html", "admin.html", "sw.js"}
+    if path.parts[:2] == ("docs", "manual-guide-preview"):
+        if path.suffix.lower() == ".pdf":
+            return (len(path.parts) == 4 and path.parts[2] in {"parent-attendance-comic", "parent-daily-contact-comic"}
+                    and path.name in {"mobile.pdf", "print.pdf"})
+        return path.suffix.lower() in {".html", ".css", ".js", ".jpg", ".jpeg", ".png", ".webp", ".svg"}
     if path.parts[0] in {"routers", "child_records", "plan_docs", "scripts", "beta_setup", "windows_setup"}:
         if name == "windows_setup/components-lock.json":
             return True
         return path.suffix == ".py" or name.startswith("scripts/backup_contracts/") and path.suffix == ".json"
     return path.parts[0] in {"templates", "static", "assets"} and path.suffix.lower() not in {".db", ".sqlite", ".sqlite3", ".env"}
+
+
+def include_library(relative: Path) -> bool:
+    # CVE-2026-137940: neither the app nor its dependencies use ImageMath.
+    # Do not ship its optional native extension or wrapper with Pillow 13.0.0.
+    if relative.parent == Path("PIL") and (
+        relative.name == "ImageMath.py" or relative.name.startswith("_imagingmath.")
+    ):
+        return False
+    return "__pycache__" not in relative.parts and relative.suffix != ".pyc"
 
 
 def main() -> int:
@@ -106,15 +126,16 @@ def main() -> int:
         sources[f"runtime/{relative.as_posix()}"] = path
     lib_prefix = "runtime/Lib/site-packages" if os.name == "nt" else "runtime/lib/python3.12/site-packages"
     for path in libraries.rglob("*"):
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
-            sources[f"{lib_prefix}/{path.relative_to(libraries).as_posix()}"] = path
+        relative = path.relative_to(libraries)
+        if path.is_file() and include_library(relative):
+            sources[f"{lib_prefix}/{relative.as_posix()}"] = path
     manifest = {"format": 1, "platform": sys.platform, "python": version,
                 "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "packages": {d.metadata["Name"]: d.version for d in metadata.distributions(path=[str(libraries)])},
                 "files": {}}
     if args.release_tag:
         manifest.update(release_tag=args.release_tag, architecture="x64",
-                        minimum_installer_protocol=2 if args.server_components else 1, runtime_protocol=1)
+                        minimum_installer_protocol=SERVER_INSTALLER_PROTOCOL if args.server_components else 1, runtime_protocol=1)
     if args.server_components:
         manifest["server_protocol"] = 1
     archive = output / "payload.zip"

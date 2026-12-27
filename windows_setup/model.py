@@ -80,8 +80,13 @@ def local_directory(value: str) -> str:
         or any(re.search(r'[<>:"|?*]', part) or part.endswith((" ", ".")) for part in path.parts[1:])
         or any(PureWindowsPath(part).is_reserved() for part in path.parts[1:])):
         raise SetupError("ローカルドライブの専用フォルダーを指定してください。", "path_invalid")
-    if len(str(path)) > 180:
-        raise SetupError("保存先は階層の浅い短いフォルダー名にしてください。", "path_too_long")
+    # The required LAN recovery drill always creates a format-2 staging set.
+    # Count the generated directories too, in UTF-16 units as in check_bundle_paths.
+    instance = path / ("open-hoikuict-" + "0" * 32)
+    staging = instance / ".open-hoikuict_20000101T000000000000Z_000000000000_00000000.partial"
+    required = staging / "storage" / "message_attachments"
+    if len(str(required).encode("utf-16-le")) // 2 >= 248:
+        raise SetupError("バックアップ作成時のパスが長すぎます。階層の浅い保存先を指定してください。", "path_too_long")
     reject_links(Path(str(path)))
     return str(path)
 

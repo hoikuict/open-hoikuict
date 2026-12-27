@@ -21,6 +21,13 @@ def main() -> int:
     os.environ.update(settings["environment"])
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     role = sys.argv[2] if len(sys.argv) == 3 else "service"
+    if role in {"service", "gateway", "app"}:
+        # The service performs the one-time check before spawning any worker.
+        # Each child reloads settings.bin, which older launchers cannot extend.
+        from windows_setup.migration import prepare_trial_for_service
+        scope = prepare_trial_for_service(root, configured_scope=settings["environment"].get("HOIKU_PLAN_NURSERY_REF"))
+        if scope:
+            os.environ["HOIKU_PLAN_NURSERY_REF"] = scope
     if role == "service":
         from windows_setup.worker import run_service
         run_service(root, settings)

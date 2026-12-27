@@ -2,7 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from scripts.build_beta_bundle import validate_dependencies
+from scripts.build_beta_bundle import include_library, validate_dependencies
+
+
+def test_bundle_omits_optional_pillow_math_but_keeps_image_codecs():
+    for name in ("ImageMath.py", "_imagingmath.cp312-win_amd64.pyd", "_imagingmath.pyi"):
+        assert not include_library(Path("PIL") / name)
+    for name in ("Image.py", "_imaging.cp312-win_amd64.pyd", "JpegImagePlugin.py", "PngImagePlugin.py"):
+        assert include_library(Path("PIL") / name)
 
 
 def install_metadata(root: Path, name: str, version: str):
