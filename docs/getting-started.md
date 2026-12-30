@@ -10,6 +10,7 @@ Windowsの新しいPCで始める方は、[導入アプリのダウンロード]
 | Windows 11／Ubuntu 24.04 LTSにβを新規導入 | development・ローカルパスワード認証・β専用DB | [β版の導入手順書](beta-installation.md) |
 | 既存のローカル環境で認証設定を確認 | development・ローカルパスワード認証 | [ローカル環境の設定](environment-profiles.md) |
 | Windows PCを園内サーバーにし、必要に応じて園外公開 | production・HTTPS・SMTP・Windowsサービス・専用保存領域 | [Windowsの段階別導入手順](windows-server-setup.md) |
+| 片方が止まっても同じURLで使えるか試す | ミニPC 2台・Ubuntu Server・架空データ専用 | [おまかせキットのベータ版と試験結果](kit.md) |
 | TrueNASへ空の状態から導入 | production・HTTPS・SMTP・専用保存領域 | [TrueNAS導入ガイド](truenas-beginner-installation-guide.md) |
 | 稼働しているTrueNASを更新 | 現在のDB・秘密鍵・保存領域を継続使用 | [導入ガイドの更新手順](truenas-beginner-installation-guide.md#maintenance) |
 

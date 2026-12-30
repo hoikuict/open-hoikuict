@@ -99,6 +99,7 @@ template: home.html
     </li>
   </ol>
   <p class="after-setup">導入後の準備は、<a class="text-link" href="start-manual/">初期台帳の登録と保護者への案内</a>へ。</p>
+  <p class="after-setup">ミニPCが1台止まったら？<br><a class="text-link" href="kit/">おまかせキットの切替試験を見る <span aria-hidden="true">→</span></a></p>
 </section>
 <section id="guides" class="wrap block">
 <p class="label">使い方ガイド</p><h2>知りたいことを探す</h2>
@@ -122,6 +123,7 @@ template: home.html
 <a href="download/" data-keywords="導入 ダウンロード インストール セットアップ Windows パソコン アプリ 入手 初期設定">対応PC・配布内容</a>
 <a href="https://open.hoikuict.net/get/windows" referrerpolicy="origin" rel="nofollow" data-keywords="導入 ダウンロード インストール セットアップ PC パソコン アプリ">Windows 11 x64 版を入手</a>
 <a href="technical-guide/" data-keywords="サーバー 園内LAN">導入・運用・開発ガイド</a>
+<a href="kit/" data-keywords="導入 ミニPC 2台 ２台 Ubuntu 障害 故障 停電 自動切替 自動切り替え 同期 バックアップ 復旧 復元">おまかせキット（ベータ版）</a>
 </div></div>
 <p class="note">給食管理は標準配布版に含まれません。デモでは、食数やおやつの集計を体験できます。</p>
 <div id="face-to-face"><h3>顔の見える関係を、情報を守る仕組みに。</h3><p>園が保護者ご本人とお子さんとの関係を確認して、利用を承認します。見られるお子さんを指定するのも、パスワードの再設定を支えるのも、いつもの園です。</p><a class="text-link" href="security/#face-to-face">園で確かめて、情報を守る考え方 →</a></div>

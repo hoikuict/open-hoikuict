@@ -167,6 +167,7 @@ nav:
           - ライセンス・問い合わせ: license.md
       - 導入:
           - 導入方法を選ぶ: getting-started.md
+          - おまかせキット（ミニPC 2台）: kit.md
           - β版をかんたん導入: beta-quickstart.md
           - β版の導入手順書: beta-installation.md
           - β版導入（Windows 11）: beta-installation-windows.md
