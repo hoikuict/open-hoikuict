@@ -94,7 +94,21 @@ const kindName=k=>k==='map'?'散歩マップ':'手書きお便り';
 const reviewLabels={pending:'確認待ち',approved:'確認済み',returned:'差し戻し'};
 const timeText=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 const reviewBadge=r=>`<span class="kg-result kg-${r.status}">${reviewLabels[r.status]}</span>`;
-async function library(destination='drafts'){
+// Keep the source row, including a submission row that opens a different draft ID.
+function libraryPosition(button){
+  const row=button?.closest('.kg-row');
+  return {folder,tab,y:window.scrollY,id:row?.dataset.id,top:row?.getBoundingClientRect().top,
+    action:button?.dataset.act,thumb:button?.classList.contains('kg-thumb')};
+}
+function restoreLibrary(origin){
+  const row=origin?.id&&Array.from($('#rows').children).find(el=>el.dataset.id===origin.id);
+  if(!row){window.scrollTo(0,origin?.y||0);return;}
+  const control=row.querySelector(origin.thumb?'.kg-thumb':`.kg-actions [data-act="${origin.action}"]`);
+  control?.focus({preventScroll:true});
+  const top=Math.min(origin.top,window.innerHeight-row.offsetHeight-8);
+  window.scrollBy(0,row.getBoundingClientRect().top-top);
+}
+async function library(destination,origin=destination?null:current?.origin){
   if(current?.id && location.search)history.replaceState(null,'','/handwriting/');
   if(current)clearInterval(current.watch);
   current=null;document.body.classList.remove('immersive');
@@ -103,9 +117,11 @@ async function library(destination='drafts'){
   try{await desk.refresh();}
   catch(error){
     area.innerHTML='<div class="kg-error">'+escapeHtml(error.message)+btn('retry','再読込')+'</div>';
+    area.querySelector('[data-act=retry]').onclick=()=>library(destination,origin);
     return;
   }
-  folder=desk.person.canEdit?destination:desk.person.admin?'reviews':'shared';tab='all';
+  folder=desk.person.canEdit?(destination||origin?.folder||'drafts'):desk.person.admin?'reviews':'shared';
+  tab=folder===origin?.folder?origin.tab:'all';
   document.title='手書き文書｜open-hoikuict';
   area.innerHTML=`<div class="kg-library">
     <header class="kg-header"><h1>手書き文書</h1>${btn('guide',icon('help')+'使い方','plain')}</header>
@@ -126,7 +142,7 @@ async function library(destination='drafts'){
     <div id="rows"></div>
     <p class="kg-footnote">${credit('地図の出典　国土地理院「地理院タイル」')}　・　<a href="/document-reviews/">すべての文書の確認依頼へ</a></p>
     </div>`;
-  renderRows();window.scrollTo(0,0);
+  renderRows();restoreLibrary(folder===origin?.folder?origin:null);
 }
 function renderRows(){
   const reviewing=folder==='reviews',sharing=folder==='shared';
@@ -213,11 +229,11 @@ function describe(){
   $('#count').textContent=layers.length+'層';
   if(!map)$('#show-grid').checked=layers[1].isVisible;
 }
-function edit(doc) {
+function edit(doc,origin=libraryPosition()) {
   if(!desk.person.canEdit)return;
   clearTimeout(toastTimer);$('#toast').hidden=true;
   const map=doc.kind==='map';
-  const e=current={...doc,ready:false};
+  const e=current={...doc,ready:false,origin};
   document.body.classList.add('immersive');
   document.title=kindName(doc.kind)+'の編集｜open-hoikuict';
   window.scrollTo(0,0);
@@ -283,13 +299,13 @@ function edit(doc) {
   };
   frame.srcdoc='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body><script src="'+area.dataset.embed+'"></script></body></html>';
 }
-async function reOpen(id,copy=false){
+async function reOpen(id,copy=false,origin=null){
   if(busy||!desk.person.canEdit)return;
   busy=true;
   try{
     const r=await desk.draft(id);
     const project=await unpack(r.project);
-    edit(copy?{kind:r.kind,style:r.style,attribution:r.attribution,label:r.label,mm:r.mm,title:(r.title+' のコピー').slice(0,60),project}:{...r,project});
+    edit(copy?{kind:r.kind,style:r.style,attribution:r.attribution,label:r.label,mm:r.mm,title:copyTitle(r.title),project}:{...r,project},origin);
   }finally{busy=false;}
 }
 const toUrl=blob=>new Promise((resolve,reject)=>{
@@ -300,10 +316,12 @@ function resetError(){
   $('#edit-error [data-act=save-copy]')?.remove();
   document.querySelectorAll('#inspect .kg-error,#modal .kg-error').forEach(el=>el.remove());
 }
+const copyTitle=title=>[...title].slice(0,55).join('')+' のコピー';
 async function save(quiet=false,submission=null,action=submission?'submit':'draft'){
   if(!current?.ready||busy)return false;
   resetError();
-  const e=current,title=$('#doc-title').value.trim();
+  const e=current,copy=action==='copy',name=$('#doc-title').value.trim();
+  const title=copy?copyTitle(name):name;
   if(!title){
     fail('原稿名を入力してから保存してください。');
     if(!popup.open&&!inspector.open)$('#doc-title').focus();
@@ -318,20 +336,21 @@ async function save(quiet=false,submission=null,action=submission?'submit':'draf
   controls.forEach(b=>b.disabled=true);describe();
   try{
     const rev=e.tool.getRevision();
-    const result=await desk.save(e,title,action,submission);
+    // A failed copy must leave the current original and its version intact for retry.
+    const result=copy?await desk.save({...e,id:null,version:0},title,'draft'):await desk.save(e,title,action,submission);
+    if(copy){e.shared=null;$('#doc-title').value=title;}
     Object.assign(e,{id:result.id,title,version:result.version,savedRevision:rev});
     if(!quiet)feedback('自分の下書きに保存しました');
     return true;
   }catch(error){
-    if(error.status===409){
+    if(submission||(copy&&quiet))throw error;
+    if(error.status===409||copy){
       if(inspector.open)inspector.close();
       const errorBox=$('#edit-error');
       fail(error.message);
       errorBox.insertAdjacentHTML('beforeend',btn('save-copy','別の原稿として保存'));
-      if(submission)throw Error('別の画面で更新されています。キャンセルして「別の原稿として保存」を選んでください。');
       return false;
     }
-    if(submission)throw error;
     fail(error.message||'原稿を保存できませんでした。もう一度お試しください。');return false;
   }finally{busy=false;$('#klecks').inert=false;controls.forEach(b=>b.disabled=false);describe();}
 }
@@ -360,7 +379,10 @@ async function submitDialog(){
     if(current!==e)return;
     window.DrawingReview.compose({
       title,kind:e.kind,src,attribution:e.attribution,ownerName:desk.person.name,
-
+      onSaveCopy:async()=>{
+        if(current!==e||!await save(true,null,'copy'))throw Error('原稿を確認してもう一度お試しください。');
+        return e.title;
+      },
       onSubmit:async fields=>{
         if(current!==e||!await save(true,{...fields,image}))throw new Error('原稿を確認してもう一度お試しください。');
         await library('reviews');feedback('管理者に確認を依頼しました');
@@ -371,13 +393,13 @@ async function submitDialog(){
     if(current===e){$('.kg-editor').inert=false;describe();}
   }
 }
-async function reviewDetail(id){
+async function reviewDetail(id,origin){
   const item=await desk.review(id);
   if(!item)return;
   const draft=desk.own(item.draftId);
   window.DrawingReview.detail({
     item,isAdmin:!!desk.person.admin,isOwner:item.mine,
-    onEdit:draft&&desk.person.canEdit?()=>reOpen(draft.id).catch(()=>fail('下書きを開けませんでした。')):undefined,
+    onEdit:draft&&desk.person.canEdit?()=>reOpen(draft.id,false,origin).catch(()=>fail('下書きを開けませんでした。')):undefined,
     onDecide:async result=>{
       await desk.decide(id,result);await library('reviews');
       feedback(result.status==='approved'?'確認済みにしました':'差し戻しました');
@@ -463,14 +485,8 @@ document.addEventListener('click',async event=>{
   const id=b.closest('[data-id]')?.dataset.id,r=desk.own(id);
   try{
     switch(b.dataset.act) {
-      case 'retry':await library();break;
       case 'guide':guide();break;
-      case 'save-copy':{
-        const e=current;
-        e.id=null;e.version=0;e.shared=null;
-        $('#doc-title').value=($('#doc-title').value+' のコピー').slice(0,60);
-        b.remove();await save();break;
-      }
+      case 'save-copy':await save(false,null,'copy');break;
       case 'image':
         resetError();
         if(current.tool.getProject().layers.length>=16){fail('レイヤーは16層までです。不要な層を整理してから画像を追加してください。');break;}
@@ -498,9 +514,9 @@ document.addEventListener('click',async event=>{
       }
       case 'folder':folder=b.dataset.folder;tab='all';renderRows();break;
       case 'filter':tab=b.dataset.tab;renderRows();break;
-      case 'edit':case 'copy':if(r)await reOpen(r.id,b.dataset.act==='copy');break;
+      case 'edit':case 'copy':if(r)await reOpen(r.id,b.dataset.act==='copy',libraryPosition(b));break;
       case 'submit':await submitDialog();break;
-      case 'review-detail':await reviewDetail(id);break;
+      case 'review-detail':await reviewDetail(id,libraryPosition(b));break;
       case 'back':back();break;
       case 'discard':popup.close();library();break;
       case 'save':await save();break;

@@ -1,0 +1,143 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ダウンロード | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">ダウンロード</h1>
+<p>WindowsのPCでの試用から、園内LAN、園外からの利用へと段階的に進める導入アプリです。開くとGitHubで公開している検証済みの最新版を確認し、必要なソフトをまとめて準備します。PythonやGitを個別にインストールする必要はありません。</p>
+<p>Windows用アプリをダウンロード
+<a class="md-button" href="/manual/start-manual/">利用開始マニュアルを読む</a></p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>対応PC</td>
+<td>Windows 11・64ビット（x64）</td>
+</tr>
+<tr>
+<td>保存するファイル</td>
+<td><code>OpenHoikuICT.exe</code></td>
+</tr>
+<tr>
+<td>配布元</td>
+<td>公式GitHub Releases</td>
+</tr>
+<tr>
+<td>確認済みの配布版</td>
+<td>v2026.12.27.1（2026年12月27日）</td>
+</tr>
+<tr>
+<td>ダウンロードサイズ</td>
+<td>導入アプリは約10.8MBです。初回の準備時に本体約205.1MBを追加取得します。導入画面では換算方法の違いで「約196 MB」と表示されます。</td>
+</tr>
+<tr>
+<td>インターネット接続</td>
+<td>初回の最新版確認・取得に必要です。業務画面も外部配信の表示用ファイルを使用します。</td>
+</tr>
+</tbody>
+</table>
+<p>ボタンからは最新の公開版をダウンロードします。ブラウザーのダウンロード一覧で、ファイル名が <strong>OpenHoikuICT.exe</strong> になっていることを確認してください。</p>
+<h2 id="pc">初めてこのPCで試す場合</h2>
+<ol>
+<li><code>OpenHoikuICT.exe</code> を開き、「このPCに導入する」を選びます。</li>
+<li>導入する版と変更内容を確認し、まだ使っていない保存先を選びます。</li>
+<li>管理者の名前・メールアドレス・パスワードを入力します。</li>
+<li>確認画面で「ダウンロードして準備」を押します。</li>
+<li>準備が完了したら、導入ホームの「起動してログイン画面を確認」から、登録した情報でログインします。</li>
+</ol>
+<p>詳しい操作、停止・再起動、通信エラー時の対応は<a href="/manual/beta-quickstart/">かんたん導入</a>にあります。ログインできたら、<a href="/manual/start-manual/">利用開始マニュアル</a>に沿って台帳の準備へ進みます。</p>
+<h2 id="_2">すでに導入している場合</h2>
+<ul>
+<li><strong>9月版の試用から園内LANに切り替える</strong>場合は、旧アプリの「導入アプリを終了」を押し、上のボタンで取得した新版を開きます。試用データのある保存先を確認して、<a href="/manual/windows-server-setup/">園内LANの設定</a>に進んでください。保存先の削除や管理者の作り直しは不要です。</li>
+<li><strong>試用を続ける場合や、すでに園内LANで運用中の場合</strong>は、従来の保存先にあるアプリを使います。今回のダウンロードで、導入済みの本体は自動更新されません。</li>
+</ul>
+<h2 id="_3">このアプリで準備できる範囲</h2>
+<table>
+<thead>
+<tr>
+<th>段階</th>
+<th>アプリで進めること</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>このPCで試す</td>
+<td>管理者を作成し、架空データで操作を確認します。この段階では実メールを送りません。</td>
+</tr>
+<tr>
+<td>園内LANで使う</td>
+<td>データを引き継ぎ、Windowsサービス、自動起動、HTTPS、SMTP、定期バックアップを設定します。IPの固定予約・名前の登録・証明書の準備を順に案内します。</td>
+</tr>
+<tr>
+<td>園外からも使う</td>
+<td>園内の動作確認後にCloudflare Tunnelを設定し、公開URLと園外からの接続を確認します。</td>
+</tr>
+</tbody>
+</table>
+<p><a href="/manual/windows-server-setup/">Windowsの段階別導入手順</a>で、ルーターの設定、Gmailの準備、中断・再開も説明しています。ルーターやGoogle・Cloudflare側の設定、端末への証明書登録は画面の案内に沿って行います。キオスクとWeb Pushは別途設定が必要です。</p>
+<p>実際の園児・保護者の情報を扱う前に、利用端末からの接続、PC再起動後の接続、メール受信、バックアップと復元を園の環境で確認します。</p>
+<p>新規導入時と園内LANへの切替時に、導入アプリが配布版を検証して取得します。<a href="/manual/spec-decisions/#sd-153">今回の更新内容と検証範囲</a>もご確認ください。</p>
+<h2 id="_4">ダウンロード・準備が進まないとき</h2>
+<table>
+<thead>
+<tr>
+<th>状況</th>
+<th>対応</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ボタンから取得できない</td>
+<td>最新版のEdgeやChromeでこのページを開き、上のボタンを押してください。ボタンのリンクだけをコピーして開いた場合や、自動アクセスと判定された場合はダウンロードできません。</td>
+</tr>
+<tr>
+<td>最新版の確認に失敗した</td>
+<td>インターネット接続を確認し、導入画面の「もう一度確認」で再試行します。</td>
+</tr>
+<tr>
+<td>Windowsの警告や組織の実行制限が出る</td>
+<td>ファイル名と配布元を確認し、PCの管理者に相談します。</td>
+</tr>
+<tr>
+<td>LAN設定の最初で「Windowsの設定操作を完了できませんでした」と出る</td>
+<td>v2026.9.23.4で修正しました。旧画面の「導入アプリを終了」で閉じ、最新版を開き直して同じ保存先の設定を再開します。データフォルダーの削除や新規導入のやり直しは不要です。詳しくは<a href="/manual/windows-server-setup/">中断・再開</a>を参照してください。</td>
+</tr>
+<tr>
+<td>既存の保存先を使えない</td>
+<td>保存済みデータを残し、新規試用にはまだ存在しない専用フォルダーを指定します。</td>
+</tr>
+<tr>
+<td>LAN設定の最後で「サーバーの導入情報を読み取れません」と出る</td>
+<td>v2026.9.23.5で再発を防ぐ修正を行いました。旧版で発生した場合、サービス自体は設定済みの可能性があります。保存先を削除したり再導入したりせず、担当者が導入記録の読み取り権限を修復してから動作確認へ進みます。</td>
+</tr>
+<tr>
+<td>導入する版が変わったと表示された</td>
+<td>新しく表示された版と変更内容を確認してから進みます。</td>
+</tr>
+</tbody>
+</table>
+<p>macOS・Windows ARM向けの導入アプリは配布していません。Ubuntuは<a href="/manual/beta-installation-linux/">手動の導入手順</a>を参照してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

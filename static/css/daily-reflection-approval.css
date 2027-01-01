@@ -1,0 +1,109 @@
+.plan-docs-content .daily-reflection-date-guidance,
+.plan-docs-content .daily-reflection-audit {
+  padding: .75rem .9rem;
+  margin: .75rem 0;
+  border: 1px solid #e2c27a;
+  border-radius: .65rem;
+  background: #fff8e7;
+  color: #6b4700;
+  overflow-wrap: anywhere;
+}
+
+.plan-docs-content .daily-reflection-audit > * + * {
+  margin-top: .35rem;
+}
+
+.plan-docs-content .daily-reflection-audit .daily-reflection-reason {
+  white-space: pre-wrap;
+}
+
+.plan-docs-content :is(.daily-reflection-panel, .daily-whole-review) button:disabled {
+  cursor: not-allowed;
+  color: #475451;
+  background: #edf1ef;
+  border-color: #c4d0cc;
+}
+
+.daily-reflection-comparison > section:first-child {
+  background: #f5f8f7;
+}
+
+.daily-reflection-comparison > section > .field-note {
+  margin: .6rem 0;
+}
+
+.daily-reflection-approval-history {
+  margin-top: 1rem;
+}
+
+.daily-reflection-approval-history summary,
+.daily-reflection-cancel > summary {
+  cursor: pointer;
+}
+
+.daily-reflection-approval-history ul {
+  margin: .4rem 0 0 1.25rem;
+  list-style: disc;
+}
+
+.daily-reflection-approval-history li > a {
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.daily-reflection-cancel[open] {
+  margin: .75rem 0;
+}
+
+.daily-reflection-cancel form,
+.daily-reflection-cancel-dialog form {
+  display: grid;
+  gap: .8rem;
+}
+
+.daily-reflection-cancel-dialog {
+  box-sizing: border-box;
+  width: min(100% - 2rem, 40rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid #b9c8c2;
+  border-radius: .85rem;
+  background: white;
+  color: #193f36;
+}
+
+.daily-reflection-cancel-dialog::backdrop {
+  background: #102b2366;
+}
+
+.daily-reflection-cancel-dialog form {
+  margin: 0;
+}
+
+.daily-reflection-cancel-dialog :is(h2, label) {
+  margin: 0;
+}
+
+.daily-reflection-cancel-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.daily-reflection-cancel-dialog .form-actions {
+  justify-content: flex-end;
+}
+
+.plan-docs-content .daily-reflection-cancel-dialog .button,
+.plan-docs-content .daily-reflection-cancel .button {
+  white-space: normal;
+  max-width: 100%;
+}
+
+@media (max-width: 460px) {
+  .plan-docs-content .daily-reflection-panel .report-section__heading {
+    display: grid;
+    gap: .5rem;
+  }
+}

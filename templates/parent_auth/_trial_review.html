@@ -1,0 +1,48 @@
+<article class="practice-review rounded-lg border border-slate-200" id="practice-review">
+  <nav class="nqr-links"><a href="{{ auth_url }}#trial">認証管理に戻る</a></nav>
+  <h1><span class="practice-tag">テスト用</span> 提出内容の確認</h1>
+  {% if form_error %}<p class="nqr-error" role="alert">{{ form_error }}</p>{% endif %}
+  {% if notice %}<p class="nqr-ok" role="status">{{ notice }}</p>{% endif %}
+  <p class="font-semibold">在園児の保護者登録　{{ trial.child_name }}さん</p>
+  <p>招待先　{{ trial.name }}（{{ trial.relationship }}）　{{ trial.email }}</p>
+  <p class="practice-status">テスト登録です。提出した変更は園児台帳に反映されません。閲覧権限も変わりません。</p>
+  <p class="text-sm text-slate-600">招待時の台帳からの変更箇所は黄色で示します。</p>
+  <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+    {% for key, label in guardian_enrollment_field_labels.items() %}
+      {% set value = trial['values'].get(key) %}
+      {% set old = trial.originals.get(key) %}
+      {% set changed = value and (old or '')|trim != value %}
+      <div class="min-w-0 rounded {{ 'bg-amber-50' if changed else 'bg-slate-50' }} px-3 py-2">
+        <dt class="text-slate-500">{{ label.removeprefix('保護者・') }}</dt>
+        <dd class="mt-1 whitespace-pre-wrap break-words">{{ value or '未入力' }}</dd>
+        {% if changed %}<dd class="mt-1 break-words text-xs text-amber-900">台帳　{{ old or '未入力' }}</dd>
+        {% elif not value and old %}<dd class="mt-1 break-words text-xs text-slate-600">台帳の値を維持します</dd>{% endif %}
+      </div>
+    {% endfor %}
+  </dl>
+  <div class="mt-4 border-t border-slate-200 pt-4" data-named-qr-review>
+    <form method="post" action="{{ endpoint }}" autocomplete="off">
+      {{ fields(trial, 'approve') }}
+      <label class="flex items-start gap-2 text-sm font-semibold text-slate-800">
+        <input type="checkbox" name="confirmed" value="yes" class="mt-1" required>
+        招待先のメールアドレス、園児と保護者の関係、提出内容を確認しました。
+      </label>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button type="submit" disabled class="nqr-btn nqr-primary">承認</button>
+        <button type="button" data-open-rejection class="nqr-btn nqr-danger">却下</button>
+        <a href="{{ auth_url }}#trial" class="nqr-btn">確認を保留</a>
+      </div>
+    </form>
+    <form method="post" action="{{ endpoint }}" autocomplete="off" hidden>
+      {{ fields(trial, 'reject') }}
+      <label class="block text-sm font-semibold text-slate-700">却下理由（必須）
+        <textarea name="reason" required maxlength="500" rows="2" class="mt-2 w-full rounded border border-slate-300 px-3 py-2"></textarea>
+      </label>
+      <p class="mt-2 text-sm text-slate-600">却下すると、テスト用のパスワード設定メールは送信されません。</p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="submit" class="nqr-btn nqr-danger">却下を確定</button>
+        <button type="button" data-cancel-rejection class="nqr-btn">確認に戻る</button>
+      </div>
+    </form>
+  </div>
+</article>

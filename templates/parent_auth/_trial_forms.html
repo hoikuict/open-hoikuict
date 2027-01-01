@@ -1,0 +1,13 @@
+{% macro fields(trial, action) -%}
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="version" value="{{ trial.version }}">
+  <input type="hidden" name="target" value="{{ trial.target }}">
+  <input type="hidden" name="action" value="{{ action }}">
+{%- endmacro %}
+{% macro cancel(trial, endpoint) -%}
+  <form method="post" action="{{ endpoint }}" autocomplete="off" data-trial-cancel
+        data-confirm="今回のテストを取り消しますか？ 今回のテスト用紙、コード、入力画面、設定リンクだけが無効になります。">
+    {{ fields(trial, 'cancel') }}
+    <button class="practice-action" type="submit">今回のテストを取り消す</button>
+  </form>
+{%- endmacro %}

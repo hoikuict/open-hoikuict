@@ -24,9 +24,9 @@
   <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
     <div class="border-b border-slate-200 px-5 py-4"><h2 class="font-semibold text-slate-900">作成履歴</h2></div>
     <div class="divide-y divide-slate-100">
-      {% for record in records %}<a href="/plans/documents/{{ record.id }}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-slate-50"><div><p class="font-medium text-slate-900">{{ record.period_start }}〜{{ record.period_end }}</p><p class="mt-1 text-xs text-slate-500">{{ record.title }}</p></div><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{{ status_labels.get(record.status, record.status) }}</span></a>{% else %}<div class="px-5 py-10 text-center text-sm text-slate-500">児童票はまだ作成されていません。</div>{% endfor %}
+      {% for record in records %}<a href="/plans/documents/{{ record.id }}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-slate-50"><div><p class="font-medium text-slate-900">{{ record.period_start }}〜{{ record.period_end }}</p><p class="mt-1 text-xs text-slate-500">{{ record.title }}</p></div><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{{ record_status_labels.get(record.id, status_labels.get(record.status, record.status)) }}</span></a>{% else %}<div class="px-5 py-10 text-center text-sm text-slate-500">児童票はまだ作成されていません。</div>{% endfor %}
     </div>
   </section>
 </div>
-<script src="/static/js/child-progress.js" defer></script>
+<script src="{{ static_asset_url('js/child-progress.js') }}" defer></script>
 {% endblock %}

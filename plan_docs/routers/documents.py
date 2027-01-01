@@ -22,8 +22,10 @@ from ..services.daily_reflections import (
     reflection_state,
     reflection_state_label,
 )
-from ..services import daily_plan_revisions, reflection_reviews
-from .reflections import router as reflection_router
+from ..services import child_progress_lifecycle, daily_plan_revisions, reflection_reviews
+from ..services.execution_change_display import actor_names
+from .daily_date_changes import detail_date_context, router as date_change_router
+from .reflections import daily_reflection_context, router as reflection_router
 from ..store import (
     ConcurrentUpdateError,
     DocumentRepositoryDep,
@@ -156,7 +158,7 @@ def _require_plan_write_access(document, user, repository, request) -> None:
 def _document_write_response(updated, request, repository):
     if updated is None:
         raise HTTPException(404, "文書が見つかりません")
-    if updated.document_type == DocumentType.DAILY_PLAN and "application/json" in request.headers.get("accept", ""):
+    if updated.document_type in {DocumentType.DAILY_PLAN, DocumentType.CHILD_PROGRESS_RECORD} and "application/json" in request.headers.get("accept", ""):
         return {
             "document_id": updated.id,
             "status": updated.status.value,
@@ -315,6 +317,13 @@ def document_detail(
 def _document_detail_response(document_id, request, user, repository, *, review_missing=None,
                               weekly_review_error=None):
     document, lock_version = _visible_document_with_version(document_id, user, repository)
+    weekly_reflection = (reflection_reviews.state(repository.session, document, reflection_reviews.WEEKLY_PERIOD)
+                         if document.weekly_sheet else None)
+    document = reflection_reviews.weekly_display(repository.session, document)
+    child_revision = (child_progress_lifecycle.review_context(repository.session, document, user)
+                      if document.document_type == DocumentType.CHILD_PROGRESS_RECORD else None)
+    show_approval = (child_revision is None or document.status == DocumentStatus.APPROVED
+                     or child_revision["restore_status"] == DocumentStatus.APPROVED)
     monthly_boot = None
     annual_boot = None
     if document.annual_sheet is not None:
@@ -334,6 +343,11 @@ def _document_detail_response(document_id, request, user, repository, *, review_
         if document.document_type == DocumentType.DAILY_PLAN
         else None
     )
+    reflection_review = (
+        reflection_reviews.state(repository.session, document, reflection_reviews.DAILY_PERIOD)
+        if document.document_type == DocumentType.DAILY_PLAN else None
+    )
+    execution_changes = repository.list_execution_changes(document_id)
     return render_template(
         request,
         "documents/detail.html",
@@ -342,12 +356,15 @@ def _document_detail_response(document_id, request, user, repository, *, review_
         monthly_boot=monthly_boot,
         monthly_review_missing=review_missing,
         weekly_review_error=weekly_review_error,
+        weekly_reflection=weekly_reflection,
         annual_boot=annual_boot,
         status_options=list(DocumentStatus),
         lock_version=lock_version,
         revisions=repository.revisions(document_id) if document.document_type != DocumentType.DAILY_PLAN else [],
-        execution_changes=repository.list_execution_changes(document_id),
-        approval_details=_review_details(repository, document_id, DocumentStatus.APPROVED),
+        execution_changes=execution_changes,
+        execution_actor_names=actor_names(repository.session, execution_changes),
+        approval_details=_review_details(repository, document_id, DocumentStatus.APPROVED) if show_approval else None,
+        child_revision=child_revision,
         rejection_details=(
             _review_details(repository, document_id, DocumentStatus.REJECTED)
             if document.status == DocumentStatus.REJECTED else None
@@ -356,7 +373,7 @@ def _document_detail_response(document_id, request, user, repository, *, review_
         impact_labels=IMPACT_LABELS,
         changed_at_default=local_naive_now().strftime("%Y-%m-%dT%H:%M"),
         reflection=reflection,
-        reflection_review=reflection_reviews.state(repository.session, document, -1) if document.document_type == DocumentType.DAILY_PLAN else None,
+        reflection_review=reflection_review,
         reflection_state=reflection_state(reflection),
         reflection_state_label=reflection_state_label(reflection),
         reflection_reminder_time=document_deadline(repository.session, document.nursery_ref, document.target_date),
@@ -366,6 +383,8 @@ def _document_detail_response(document_id, request, user, repository, *, review_
             daily_plan_revisions.review_context(repository.session, document)
             if document.document_type == DocumentType.DAILY_PLAN else None
         ),
+        **detail_date_context(repository, user, document, request),
+        **(daily_reflection_context(repository, document, user, reflection_review) if reflection_review else {}),
     )
 
 
@@ -377,12 +396,15 @@ def save_reflection_draft(
     repository: DocumentRepositoryDep,
     reflection_body: Annotated[str, Form()] = "",
     reflection_version: Annotated[int, Form(ge=0)] = 0,
+    expected_target_date: Annotated[str | None, Form()] = None,
 ):
+    reflection_reviews.begin(repository.session)
     document = _visible_document(document_id, user, repository)
     _require_document_edit_access(document, user, repository, request)
     if document.document_type != DocumentType.DAILY_PLAN:
         raise HTTPException(status_code=404, detail="日案が見つかりません")
-    reflection_reviews.begin(repository.session)
+    if expected_target_date is not None and expected_target_date != document.target_date:
+        raise HTTPException(409, "日案の対象日が変更されました。対象日を確認してから反省を保存してください")
     reflection_reviews.save_draft(repository.session, document, -1, [reflection_body], reflection_version, user.actor_ref)
     repository.session.commit()
     reflection = reflection_for_document(repository.session, document_id)
@@ -398,14 +420,19 @@ def submit_daily_reflection(
     reflection_body: Annotated[str, Form()] = "",
     action: Annotated[str, Form()] = "submit",
     reflection_version: Annotated[int, Form(ge=0)] = 0,
+    expected_target_date: Annotated[str | None, Form()] = None,
 ):
+    reflection_reviews.begin(repository.session)
     document = _visible_document(document_id, user, repository)
     _require_document_edit_access(document, user, repository, request)
     if document.document_type != DocumentType.DAILY_PLAN:
         raise HTTPException(status_code=404, detail="日案が見つかりません")
-    if action == "submit" and not reflection_body.strip():
-        raise HTTPException(422, "振り返りを入力してください")
-    reflection_reviews.begin(repository.session)
+    if expected_target_date is not None and expected_target_date != document.target_date:
+        raise HTTPException(409, "日案の対象日が変更されました。対象日を確認してから反省を保存してください")
+    if action == "submit":
+        reflection_reviews.require_daily_submission_day(repository.session, document)
+        if not reflection_body.strip():
+            raise HTTPException(422, "振り返りを入力してください")
     reflection_reviews.save_draft(repository.session, document, -1, [reflection_body], reflection_version, user.actor_ref)
     repository.session.commit()
     target = f"/plans/documents/{document_id}/reflections/-1/confirm" if action == "submit" else reflection_reviews.input_url(document_id, -1)
@@ -511,7 +538,7 @@ async def update_document(
 
 
 @router.post("/documents/{document_id}/reopen")
-def reopen_daily_plan(
+def reopen_document(
     document_id: int,
     request: Request,
     user: CurrentUser,
@@ -521,18 +548,39 @@ def reopen_daily_plan(
 ):
     document = _visible_document(document_id, user, repository)
     require_admin(user, request)
-    if document.document_type != DocumentType.DAILY_PLAN:
-        raise HTTPException(404, "日案が見つかりません")
+    if document.document_type not in {DocumentType.DAILY_PLAN, DocumentType.CHILD_PROGRESS_RECORD}:
+        raise HTTPException(404, "対象の文書が見つかりません")
     reason = reason.strip()
     if not reason or len(reason) > 500:
         raise HTTPException(422, "修正に戻す理由を1～500文字で入力してください")
     try:
-        updated = repository.reopen_daily_plan(
+        reopen = (repository.reopen_child_progress_record if document.document_type == DocumentType.CHILD_PROGRESS_RECORD
+                  else repository.reopen_daily_plan)
+        updated = reopen(
             document_id,
             reason=reason,
             expected_lock_version=_lock_version(lock_version),
             actor_ref=user.actor_ref,
             actor_name=user.name,
+        )
+    except (ConcurrentUpdateError, InvalidStatusTransitionError) as exc:
+        _raise_repository_error(exc)
+    return _document_write_response(updated, request, repository)
+
+
+@router.post("/documents/{document_id}/restore")
+def restore_child_progress_record(
+    document_id: int, request: Request, user: CurrentUser, repository: DocumentRepositoryDep,
+    lock_version: Annotated[str, Form()],
+):
+    document = _visible_document(document_id, user, repository)
+    require_admin(user, request)
+    if document.document_type != DocumentType.CHILD_PROGRESS_RECORD:
+        raise HTTPException(404, "児童票が見つかりません")
+    try:
+        updated = repository.restore_child_progress_record(
+            document_id, expected_lock_version=_lock_version(lock_version),
+            actor_ref=user.actor_ref, actor_name=user.name,
         )
     except (ConcurrentUpdateError, InvalidStatusTransitionError) as exc:
         _raise_repository_error(exc)
@@ -586,8 +634,8 @@ def update_document_status(
         response.status_code = 422
         return response
     except NoReviewRecipientsError:
-        if document.document_type == DocumentType.DAILY_PLAN and "application/json" in request.headers.get("accept", ""):
-            raise HTTPException(409, "承認を依頼できる職員がいません")
+        if document.document_type in {DocumentType.DAILY_PLAN, DocumentType.CHILD_PROGRESS_RECORD} and "application/json" in request.headers.get("accept", ""):
+            raise HTTPException(409, "確認を頼める管理者がいません。園のアカウント担当者にお知らせください。")
         return RedirectResponse(f"/plans/documents/{document_id}?review_error=no_recipient#review-status", status_code=303)
     except (ConcurrentUpdateError, InvalidStatusTransitionError) as exc:
         _raise_repository_error(exc)
@@ -615,11 +663,15 @@ def create_execution_change(
     after_heading: Annotated[str, Form()] = "",
     after_time_label: Annotated[str, Form()] = "",
     after_details: Annotated[str, Form()] = "",
+    expected_target_date: Annotated[str | None, Form()] = None,
 ):
+    reflection_reviews.begin(repository.session)
     document = _visible_document(document_id, user, repository)
     _require_document_edit_access(document, user, repository, request)
     if document.document_type != DocumentType.DAILY_PLAN:
         raise HTTPException(status_code=409, detail="日案だけ実施変更を登録できます")
+    if expected_target_date is not None and expected_target_date != document.target_date:
+        raise HTTPException(409, "日案の対象日が変更されました。対象日を確認してから実施変更を保存してください")
     parsed_changed_at = ensure_utc_from_local(parse_local_datetime_input(changed_at) or local_naive_now())
     try:
         repository.create_execution_change(
@@ -721,6 +773,8 @@ def document_json(
 ):
     document = _visible_document(document_id, user, repository)
     payload = document_to_dict(document)
+    if document.weekly_sheet:
+        payload['reflection'] = reflection_reviews.state(repository.session, document, reflection_reviews.WEEKLY_PERIOD)
     head = repository.head(document_id)
     if head is not None:
         payload["public_id"] = head.public_id
@@ -847,3 +901,4 @@ def correct_execution_change_json(
     return _change_to_dict(change)
 
 router.include_router(reflection_router)
+router.include_router(date_change_router)

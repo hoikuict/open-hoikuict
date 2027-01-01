@@ -53,6 +53,20 @@ class ContractSettingTests(unittest.TestCase):
         self.assertTrue(r.headers["location"].startswith(URL))
         return self.client.get(r.headers["location"])
 
+    def test_return_to_saved_contract_and_selected_month(self):
+        form = self.review()
+        response = self.client.post(URL + "/new/save", data=form)
+        self.assertEqual(response.status_code, 303)
+        location = response.headers["location"]
+        self.assertTrue(location.endswith("#contract-1"))
+        self.assertIn("year_month=2026-04", location)
+        self.assertNotIn(form["collector_account_number"], location)
+        self.assertIn('id="contract-1"', self.client.get(location).text)
+        may = self.client.get(URL + "/1?year_month=2026-05")
+        self.assertEqual(may.context["back_url"], URL + "?year_month=2026-05#contract-1")
+        new = self.client.get(URL + "/new?year_month=2026-05")
+        self.assertEqual(new.context["back_url"], URL + "?year_month=2026-05")
+
     def test_contract_requires_explicit_code_rule_and_signs_it(self):
         for choice in ("", "bank", "1"):
             page = self.client.post(URL+"/new/review", data=self.data(new_code_policy=choice))

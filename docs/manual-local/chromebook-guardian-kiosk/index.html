@@ -1,0 +1,77 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一般のChromebookで保護者キオスクを使う | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="chromebook">一般のChromebookで保護者キオスクを使う</h1>
+<h2 id="manuals-20261220">関連する画面付き手順</h2>
+<ul>
+<li><a href="/manual-guide-preview/updates-20261220/">12月更新の画面付きマニュアルを開く</a></li>
+<li><a href="/manual-guide-preview/updates-20261220/guardian-token.html">保護者の打刻端末を有効にする</a></li>
+</ul>
+<p>Google管理コンソールに登録していないChromebookで、保護者の登園・降園受付を行うための手順です。アプリ側に専用入口 <code>/guardian/terminal</code> を追加しました。端末ではChromeのウェブアプリとしてインストールし、毎朝、職員がランチャーから起動します。</p>
+<p>この方式では、ChromeOSのログインや別アプリへの切り替えをロックしません。電源投入からの完全自動起動やOSの操作制限は管理端末向けの別設定です。一般端末でのウェブアプリ追加はGoogleのインストール手順、管理端末の自動起動はGoogleのキオスク設定を参照してください。</p>
+<h2 id="_1">サーバーの準備</h2>
+<p>既存のキオスク用トークン認証を使用します。本番環境には次の設定が必要です。設定済みの秘密鍵や登録トークンはそのまま使用してください。</p>
+<div class="highlight"><pre><span></span><code>HOIKUICT_KIOSK_ACCESS_MODE=token
+HOIKUICT_KIOSK_TOKEN=&lt;施設内で保管する既存の端末登録トークン&gt;
+HOIKUICT_SECRET_KEY=&lt;既存のアプリ秘密鍵&gt;
+HOIKUICT_COOKIE_SECURE=1
+HOIKUICT_CSRF_ENFORCE=1
+</code></pre></div>
+<p>施設のHTTPS URLで使用します。プロキシやCloudflare Accessなど既存の接続制限は維持し、端末からアクセスできることを確認してください。設定は職員画面の「保護者キオスク」からも確認できます。実際の設定値をURL、Git、チャットへ載せないでください。</p>
+<p>同梱の <code>deploy/truenas/compose.yaml</code> は <code>HOIKUICT_KIOSK_ACCESS_MODE: disabled</code> が初期値です。この構成では <code>.env</code> への追加だけでは有効になりません。実際に使用するComposeの <code>services.app.environment</code> に、次の設定を反映してください。他の環境変数は維持します。</p>
+<div class="highlight"><pre><span></span><code><span class="nt">HOIKUICT_KIOSK_ACCESS_MODE</span><span class="p">:</span><span class="w"> </span><span class="s">"token"</span>
+<span class="nt">HOIKUICT_KIOSK_TOKEN</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_KIOSK_TOKEN:?required}</span>
+</code></pre></div>
+<p><code>.env</code> 等の秘密値の保管先へ登録トークンを設定し、既存の更新手順でアプリコンテナーを再作成します。単なる再起動では環境変数は更新されません。本番更新の順序は<a href="/manual/truenas-beginner-installation-guide/#maintenance">TrueNAS導入手順の第18章</a>を参照してください。</p>
+<p>初回確認は本ページの手順に沿って行い、実際の配備版を管理者が記録してください。端末名・監視時間・無応答時の確認は<a href="/manual/operations/">日常運用</a>を参照します。</p>
+<h2 id="registration">端末を準備する</h2>
+<p>園の登録用トークンは、管理者が自分の職員画面で「設定」→「保護者端末の監視」→「デバイストークンを確認」を開き、自身のログインパスワードを入力して「確認して表示」を押すと確認できます。表示は5分間です。入力途中で「残り5分に戻す」を押すと、同じ値をその時点から5分間表示できます。共用端末への入力が済んだら、管理者の画面で「閉じる」を押します。別のタブやアプリへ切り替えた場合も非表示になり、再表示には本人確認が必要です。</p>
+<ol>
+<li>園の共用端末用GoogleアカウントでChromebookを使用します。個人のGoogleアカウント、ゲストモード、シークレットウィンドウは使用しません。</li>
+<li>Chromeで <code>https://施設のホスト名/guardian/terminal</code> を開きます。日付、園児ID、秘密値をURLに追加する必要はありません。</li>
+<li>「キオスク端末を有効化」が出たら、「デバイストークン」に管理者の画面に表示した値を入力して「有効化」を押します。打刻端末に職員パスワードは入力しません。過去に職員としてログインした端末なら、先に職員画面からログアウトしてください。すでにクラスが選べる場合は再登録せず次へ進みます。</li>
+<li>クラス選択画面が出たら、Chromeのメニューで「キャスト、保存、共有」→「ページをアプリとしてインストール」を選びます。アプリ名は「保護者キオスク」です。</li>
+<li>インストールしたアプリをランチャーから開き、当日の日付、クラス名、「接続済み」を確認します。画面下部の登録番号が管理者の「保護者端末の接続状況」にある番号と一致することを確認します。</li>
+<li>必要に応じてChromebookの全画面キーを使用します。アプリにも「全画面」ボタンがありますが、Webの全画面表示は画面遷移などで解除されることがあります。端末のキー操作はGoogleのキーボード案内を参照してください。</li>
+</ol>
+<p>「トークンが一致しません。」と出たら、管理者の画面で再度本人確認を行い、同じ園の値を見直して打刻端末に入力します。5分は管理者の画面に表示する時間です。「残り5分に戻す」を押しても値は変わりません。端末名や監視時間も変更した場合は、その端末の「保存」を押します。</p>
+<p>登録状態はブラウザーの署名付きCookieで保持します。有効期限は既存仕様の365日です。閲覧データの削除、Cookieの期限切れ、登録トークンや秘密鍵の変更後は再登録が必要になります。トークン変更は全登録端末に影響します。</p>
+<p>保護者への説明には、<a href="/manual/parent-attendance-manual/">登園・降園のやさしい手順</a>と<a href="/manual-guide-preview/#parents">画面付きマニュアル</a>を使えます。</p>
+<h2 id="_2">毎日の受付</h2>
+<ul>
+<li>職員がアプリを起動し、当日の日付と接続状態を確認します。</li>
+<li>保護者はクラス、園児を選んで「登園する」を押し、お迎え予定を入力・確認します。最後の「決定」で登園とお迎え予定を記録します。完了表示後は初期画面に戻ります。</li>
+<li>降園時は園児名を確認し、実際に迎えに来た人を選んで「降園する」を押します。この操作で記録し、完了表示後、約1秒で初期画面に戻ります。</li>
+<li>途中で操作をやめた場合は90秒で選択を解除します。残り15秒になると「操作を続ける」が表示されます。「最初に戻る」でも選択を解除できます。</li>
+<li>専用画面では職員メニューを表示せず、日付を当日に固定します。日付をまたいだ古い画面からの送信は保存せず、初期画面からの操作を案内します。</li>
+</ul>
+<p>画面消灯の抑止に対応するブラウザーでは、表示中にScreen Wake Lockを要求します。端末の電源設定や省電力状態によっては消灯するため、開園中の実機状態を確認してください。</p>
+<h2 id="_3">通信断と復旧</h2>
+<p>接続状態は画面を開いた時と30秒ごとに確認します。通信断や端末登録の無効化を検出すると送信操作を止めます。回復を確認すると初期画面へ戻ります。園児名や打刻内容をService Workerなどへ保存するオフライン機能、未送信の打刻を後から自動送信する機能は設けていません。</p>
+<p>通信断が続いたまま90秒の無操作時間を過ぎた場合は、園児の表示を隠して接続待ちにします。接続が戻ったことを確認してから初期画面を読み込みます。</p>
+<p>送信中に通信が切れた場合は、職員が出欠一覧で記録の有無を確認してください。「接続済み」は直近の接続確認結果であり、送信完了の保証ではありません。Cookieが無効な場合はアプリを開き直して職員が再登録します。</p>
+<h2 id="_4">検証方法</h2>
+<p>サーバー側の回帰テストは、仮想環境で <code>python -m pytest -q test_guardian_terminal.py test_guardian_kiosk.py test_security_controls.py</code> を実行します。</p>
+<p>ブラウザー確認は <code>node tools/test-guardian-terminal-browser.cjs</code> で行います。必要なら <code>TEST_PYTHON</code> に仮想環境のPython、<code>PLAYWRIGHT_MODULE</code> にPlaywrightの場所を指定します。テスト専用アプリと架空の園児データをメモリー上に作り、本番DBは使用しません。</p>
+<p>Chromebookでの受入確認では、アプリのインストールと再起動後の端末登録保持、タッチ操作、登園・お迎え予定・降園、90秒の無操作、Wi-Fi切断と復旧、スリープからの復帰、日付変更を確認してください。コードの実装とWindows上のChromiumでの検証は、Chromebook実機での受入確認とは区別します。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

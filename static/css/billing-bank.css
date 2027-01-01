@@ -63,7 +63,16 @@
 .bb-steps .bb-done b { color: #0a7151; background: #def6ed; }
 .bb-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(265px, 29%, 322px); align-items: start; gap: 20px; }
 .bb-stack, .bb-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
-.bb-side { position: sticky; top: 14px; }
+.bb-side {
+  --bb-offset: calc(var(--sb-bar-height, 0px) + 14px);
+  position: sticky;
+  top: var(--bb-offset);
+  max-height: calc(100dvh - var(--bb-offset) - var(--bb-actions-height, 67px) - 14px);
+  overflow-y: auto;
+}
+#billing-bank .contract-row { scroll-margin-top: calc(var(--sb-bar-height, 64px) + 12px); }
+#billing-bank .contract-row:target { background: #eff6ff; box-shadow: inset 4px 0 var(--bb-primary); }
+#billing-bank .contract-row [data-contract-message] { font-size: 13px; color: #047857; margin: 4px 0 0; }
 .bb-card { background: white; border: 1px solid var(--bb-rule); border-radius: 13px; box-shadow: 0 1px 2px #132c5005; padding: 21px 23px; }
 .bb-cardhead { padding-bottom: 15px; border-bottom: 1px solid #e7ecf4; margin-bottom: 17px; }
 .bb-icon { width: 31px; height: 31px; border-radius: 8px; display: grid; place-items: center; background: #eef2ff; color: var(--bb-primary); flex: none; }
@@ -158,11 +167,11 @@
   .bb-stack { gap: 14px; }
 }
 @media (max-width: 1023px) {
-  .bb-side { top: 78px; }
+  .bb-side { --bb-offset: 78px; }
 }
 @media (max-width: 880px) {
   .bb-layout { grid-template-columns: minmax(0, 1fr); }
-  .bb-side { position: static; grid-row: 1; }
+  .bb-side { position: static; grid-row: 1; max-height: none; overflow: visible; }
   .bb-steps, .bb-side .bb-checklist, .bb-side .bb-secondary, #billing-bank .bb-side .bb-link { display: none; }
   .bb-side .bb-card { padding: 13px 16px; }
   .bb-side .bb-cardhead { border: none; padding: 0; margin: 0; }

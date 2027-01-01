@@ -16,9 +16,11 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.engine import make_url
+
 from scripts.backup_validation import (
     CURRENT_CONTRACT, POLICY_VERSION, BackupError, document_attachments, identifier,
-    load_contract, photo_check, portable_schedule, read_json, read_schedule_source,
+    load_contract, photo_check, portable_schedule, private_checks, read_json, read_schedule_source,
     safe_path, schema_check,
 )
 
@@ -35,6 +37,7 @@ BUSINESS_COUNT_TABLES = {
     "child_profile_histories", "child_profile_change_requests", "notices", "notice_attachments",
     "messages", "message_attachments", "document_review_requests", "attendance_records",
     "daily_contact_entries", "child_observation_logs", "plan_documents", "plan_revisions",
+    "parent_health_records", "parent_health_record_events",
 }
 
 
@@ -80,7 +83,8 @@ def _sqlite_path_from_url(database_url: str) -> Path:
     prefix = "sqlite:///"
     if not database_url.startswith(prefix):
         raise BackupError("HOIKUICT_DATABASE_URLはfile-based SQLiteである必要があります")
-    raw_path = database_url[len(prefix) :].split("?", 1)[0].split("#", 1)[0]
+    # SQLAlchemy treats '#' as part of a SQLite filename.
+    raw_path = make_url(database_url).database
     if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:"):
         raise BackupError("memory DBまたはSQLite URIはbackup対象にできません")
     return Path(raw_path).expanduser().resolve()
@@ -220,7 +224,7 @@ def _copy_attachment_tree(source_root: Path, destination_root: Path) -> None:
 def _sqlite_integrity(database_path: Path, *, check_foreign_keys: bool) -> dict[str, Any]:
     try:
         with closing(
-            sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True)
+            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
             integrity_rows = [row[0] for row in connection.execute("PRAGMA integrity_check")]
             foreign_key_rows = (
@@ -250,7 +254,7 @@ def _table_names(connection: sqlite3.Connection) -> set[str]:
 def _table_counts(database_path: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
     with closing(
-        sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True)
+        sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
     ) as connection:
         for table_name in sorted(_table_names(connection)):
             escaped_name = table_name.replace('"', '""')
@@ -279,7 +283,7 @@ def _all_regular_files(root: Path) -> set[str]:
 def _attachment_verification(database_path: Path, storage_root: Path) -> dict[str, Any]:
     results: dict[str, Any] = {}
     with closing(
-        sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True)
+        sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
     ) as connection:
         tables = _table_names(connection)
         for table_name, directory_name in ATTACHMENT_TABLES.items():
@@ -335,6 +339,7 @@ def _attachment_verification(database_path: Path, storage_root: Path) -> dict[st
         results["document_review_requests"] = document_attachments(
             connection, storage_root / "document_reviews"
         )
+        results.update(private_checks(connection, storage_root))
     return results
 
 

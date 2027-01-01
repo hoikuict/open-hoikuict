@@ -1,0 +1,79 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>月案AI提案：実機Ollamaの接続・生成確認 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="aiollama">月案AI提案：実機Ollamaの接続・生成確認</h1>
+<p>この記録は画面連携前の疎通試験。その後の実装・実機での画面検証の完了結果は
+<a href="/manual/implementation-monthly-ollama-2026-09-27/">Ollama連携の実装記録</a> を参照。</p>
+<p>2026-09-27。ユーザーの「実機にはOLLAMAでAIがあるよ。それで検証できる？」に対して、
+既存実機へSSHで接続し、架空条件による生成を確認した。
+本体の配備・設定・DBは変更していない。この試験時点では月案画面のAIタブは未接続。</p>
+<h2 id="_1">確認結果</h2>
+<ul>
+<li>実機内の <code>http://127.0.0.1:11434</code> でOllama <code>0.30.0</code> が応答。</li>
+<li>モデル一覧に <code>qwen3:8b</code>、<code>Qwen3.6:35B-A3B</code>、<code>gemma3:12b</code> などを確認。</li>
+<li>試験は既に取得済みの <code>qwen3:8b</code> を使用。新しいモデルのダウンロードや設定変更はしていない。</li>
+<li>本体の稼働commitは <code>51ddae0ad1ff641310fdd4edb22f369385d0f45b</code>。
+  最新の保護者お知らせ並び順の配備記録と、イメージ・設定ハッシュが一致。</li>
+</ul>
+<p><code>POST /api/chat</code>、非ストリーム、<code>think: false</code>、JSON schemaで2件の候補を指定した。
+入力は架空の「3歳児・10月・養護・生命情緒・環境設定」の条件だけ。
+園児の名前、実記録、過去計画、実際の文例DBは送っていない。</p>
+<table>
+<thead>
+<tr>
+<th>試験</th>
+<th>全体</th>
+<th>モデル読み込み</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初回</td>
+<td>70.51秒</td>
+<td>59.81秒</td>
+<td>日本語2件、JSON検証成功。実績を述べる文体だった</td>
+</tr>
+<tr>
+<td>計画文体を指定して再実行</td>
+<td>12.16秒</td>
+<td>0.80秒</td>
+<td>日本語2件、JSON検証成功。「整える」「用意する」の計画文体</td>
+</tr>
+</tbody>
+</table>
+<p>2回目の例：「畳の上にクッションを並べ、静かな空間として整える。」
+出力は検証用の生成例であり、原文や実施済みの記録ではない。
+本試験はAPI疎通と短い生成の確認。全欄の品質評価・同時利用時の性能検証は未実施。</p>
+<h2 id="_2">月案画面につなぐ際の残作業</h2>
+<ul>
+<li>本体サーバーからOllamaへ接続するアダプターと、実行操作・待機・失敗表示。</li>
+<li>生成するタイミングと送信対象の明示。セルを選ぶだけで毎回自動生成しない。</li>
+<li>AI候補を過去の原文と区別し、モデル・生成結果・参照原文の有無を保存する契約。</li>
+<li>実機のアプリコンテナからの接続確認。ホストの <code>127.0.0.1</code> 疎通だけでは代用できない。</li>
+<li>初回読み込み時間を考慮したタイムアウトと、入力・選択欄を変えた際の応答の扱い。</li>
+</ul>
+<p>実行スクリプトと結果は <code>.local-dev/monthly-ollama-20260927/</code> に保存。
+API仕様：Ollama Chat API、
+モデル一覧。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -15,7 +15,7 @@
       <div class="calendar-month-events">
         {% for item in day_map[current_date] %}
         <button type="button"
-          hx-get="/events/{{ item.source_event_id }}?original_start_at={{ item.original_start_at | urlencode }}&mode={{ mode }}&date={{ anchor.isoformat() }}"
+          data-birthday="{{ 'true' if item.is_birthday else 'false' }}" hx-get="{% if item.is_birthday %}/calendar/birthdays/{{ item.child_id }}?year={{ item.birthday.year }}{% else %}/events/{{ item.source_event_id }}?original_start_at={{ item.original_start_at | urlencode }}&mode={{ mode }}&date={{ anchor.isoformat() }}{% endif %}"
           hx-target="#event-modal" hx-swap="innerHTML"
           class="calendar-month-event" data-all-day="{{ 'true' if item.is_all_day else 'false' }}"
           aria-label="{{ item.title }} {{ item.time_label }} {{ item.calendar_name }}"
@@ -29,7 +29,7 @@
       <a href="/calendar?mode=day&date={{ current_date.isoformat() }}"
          hx-get="/calendar/view?mode=day&date={{ current_date.isoformat() }}" hx-target="#calendar-main" hx-swap="outerHTML"
          aria-label="{{ current_date.isoformat() }}の予定 {{ day_map[current_date] | length }}件を表示"
-         class="calendar-mobile-count">{{ day_map[current_date] | length }}件</a>
+         class="calendar-mobile-count"><span>{{ day_map[current_date] | length }}件</span>{% set birthday_count = day_map[current_date] | selectattr("is_birthday", "defined") | selectattr("is_birthday") | list | length %}{% if birthday_count %}<span class="birthday-mobile-count">🎂 {{ birthday_count }}人</span>{% endif %}</a>
       {% endif %}
     </div>
     {% endfor %}

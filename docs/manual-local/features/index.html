@@ -1,0 +1,182 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>機能と実装状況 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">機能と実装状況</h1>
+<p><strong>12月25日に追加した口座振替の機能</strong>　<a href="/manual/spec-decisions/#sd-143">SD-143</a>で、カナの変換候補、契約ごとの新規コード、未送信の試運転の整理、資金不足の<a href="/manual/billing-debit-contracts-proposal/#retry">翌月再請求</a>を追加し、本番での模擬入金を停止しました。旧版（58e4549）には含まれません。園で使うには更新版の配備が必要です。</p>
+<p><strong>2026年12月25日に再確認したのは、日次連絡と園からの返信、請求と口座振替です。</strong> 公開版（GitHub の <code>main</code>）と手元の開発版で、架空の園児・家族を使って動作を確認しました。園の実機への反映状況や、銀行・収納代行会社でのファイル受付は今回の確認に含みません。</p>
+<p>その他の機能は2026年9月13日の一覧を基に、個別の変更記録を反映しています。各園の端末で使える機能は配備した版によって異なります。</p>
+<h2 id="_2">園児・家庭と保護者</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>現在の範囲</th>
+<th>操作・仕様</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>園児・家庭・クラス</td>
+<td>登録、編集、検索、家族への園児追加、変更履歴</td>
+<td><a href="/manual/daily-work/">日々の業務</a></td>
+</tr>
+<tr>
+<td>写真・園児の性別</td>
+<td>園児と保護者の任意写真、園児の帳票用性別。職員編集・保護者の変更申請、写真の差し替え・削除</td>
+<td><a href="/manual/daily-work/#profile-photos">写真と園児の性別</a></td>
+</tr>
+<tr>
+<td>保護者アカウント</td>
+<td>職員が登録、初回入力の招待、台帳と連絡先を同期</td>
+<td><a href="/manual/guardian-account-sync/">招待・家族プロフィール同期</a></td>
+</tr>
+<tr>
+<td>共通QR登録</td>
+<td>メール確認、初回入力、園による承認先選択、パスワード設定。受付は管理者が開始</td>
+<td><a href="/manual/parent-public-registration/">共通QR登録</a></td>
+</tr>
+<tr>
+<td>閲覧対象の指定</td>
+<td><code>ParentChildLink</code>で園児を明示指定。同じ家族への所属だけでは閲覧対象を増やさない</td>
+<td><a href="/manual/accounts/">アカウント</a></td>
+</tr>
+<tr>
+<td>データ取り込み</td>
+<td>職員・クラス・家庭・園児・保護者アカウント・園児紐付けのCSV/Excel。職員は管理者のみ。家庭CSVは保護者①②も扱う</td>
+<td><a href="/manual/family-guardian-csv-guide/">家庭・園児CSV</a></td>
+</tr>
+<tr>
+<td>認可施設帳票</td>
+<td>年度とExcelを指定し、台帳から年齢別人数・学級数を反映して出力。画面内プレビュー・補正は未実装</td>
+<td><a href="/manual/ninka-input-screen-spec/">帳票仕様</a></td>
+</tr>
+<tr>
+<td>日次連絡と園からの返信</td>
+<td>保護者が送った日次連絡に、編集権限を持つ職員が園児・日付ごとに返信できます。保護者の提出前に園から連絡することもできます。返信は公開すると保護者の日次連絡と履歴に表示されます。修正を下書き保存した場合は、再公開まで元の内容が表示されます。</td>
+<td><a href="/manual-guide-preview/refresh-20261123/daily-contact.html">連絡を受け取り、返信する手順</a></td>
+</tr>
+<tr>
+<td>保護者ポータル</td>
+<td>日次連絡と返信の履歴、お知らせ、アンケート、プロフィール、園児情報の変更申請</td>
+<td><a href="/manual/screen-transition-list/">画面一覧</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="_3">登降園・料金・通知</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>現在の範囲</th>
+<th>操作・仕様</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>登降園</td>
+<td>職員画面と専用キオスク、出欠確認、不整合アラート、CSV/Excel出力</td>
+<td><a href="/manual/daily-work/">日々の業務</a></td>
+</tr>
+<tr>
+<td>打刻の訂正</td>
+<td>お迎え予定の変更履歴、理由付きの降園取消／登降園取消、競合検出。確定・転送済み料金などは保護</td>
+<td><a href="/manual/spec-improvements-2026-09-11/">9月11日の変更</a></td>
+</tr>
+<tr>
+<td>延長料金</td>
+<td>期間別の保育認定、標準時間・短時間別の朝夕料金、日別計算、月次確認、調整、請求転送</td>
+<td><a href="/manual/care-need-certification-spec/">保育必要量</a>・<a href="/manual/extended-care-fee-spec/">料金</a></td>
+</tr>
+<tr>
+<td>請求と口座振替</td>
+<td>園児別の請求を家族単位で集計します。管理者が委託者コードと園の入金口座を登録し、口座管理の担当者が家族の引落口座に契約を割り当てます。銀行（1行・複数行）や収納代行会社との契約ごとに、全銀ファイルの作成、提出の記録、結果ファイルの照合・取込ができます。提出と受付確認は園が行います。</td>
+<td><a href="/manual/billing-debit-contracts-proposal/#workflow">振替契約と月次振替</a>・<a href="/manual/extended-care-billing-transfer-spec/">請求転送</a>・<a href="/manual/staff-permissions-and-billing-accounts-spec/">権限</a></td>
+</tr>
+<tr>
+<td>通知</td>
+<td>出欠確認依頼のアプリ内通知、Web Push、任意のメール併用、本人端末へのテスト通知</td>
+<td><a href="/manual/notifications/">通知ガイド</a></td>
+</tr>
+<tr>
+<td>キオスク監視</td>
+<td>専用端末の応答、監視時間・名称設定、管理者ホームの無応答警告</td>
+<td><a href="/manual/chromebook-guardian-kiosk/">端末設定</a>・<a href="/manual/operations/">日常運用</a></td>
+</tr>
+</tbody>
+</table>
+<p>Web Pushのブラウザー購読、Service Worker、実送信、再試行、表示・クリック報告は実装されています。OSごとの確認は<a href="/manual/parent-push-real-device-test/">実機確認手順</a>に沿って別途記録します。お知らせ・アンケートなどすべての更新を自動通知する機能はありません。</p>
+<h2 id="_4">記録・保育計画・職員の情報共有</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>現在の範囲</th>
+<th>制限・後続計画</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>健康管理</td>
+<td>健康プロフィール、アレルギー、優先管理事項、健診・成長記録</td>
+<td>感染症・与薬の専用管理などは後続</td>
+</tr>
+<tr>
+<td>子どもの記録</td>
+<td>観察ログ、訂正・無効化、タイムライン、設定の版管理</td>
+<td>個別指導計画との双方向参照などは後続</td>
+</tr>
+<tr>
+<td>児童票</td>
+<td>作成、根拠参照、進捗一覧、保育計画の文書基盤との連携</td>
+<td>保育要録、送付管理などは後続</td>
+</tr>
+<tr>
+<td>指導計画</td>
+<td>年案・月案・週案・日案、文例、版管理、状態変更、日案カレンダー・振り返り</td>
+<td>日案文例は別途コーパスを配置。<a href="/manual/daily-plan-sample-db-spec/">サンプルDBの任意導入</a>は計画。各仕様に後続フェーズあり</td>
+</tr>
+<tr>
+<td>職員の共有</td>
+<td>ホーム、要確認、カレンダー、職員ルーム、議事録、職員アンケート、園内記録・ハイライト・年度継続記録</td>
+<td>各機能の閲覧範囲・編集権限に従う</td>
+</tr>
+<tr>
+<td>文書の確認依頼</td>
+<td>本文または添付を管理者へ提出し、判定を記録。提出者と管理者が閲覧</td>
+<td>提出後の修正は新しい依頼として提出</td>
+</tr>
+</tbody>
+</table>
+<p>詳しい契約は<a href="/manual/specifications/">仕様一覧</a>へ進んでください。保育計画は本体の <code>/plans/</code> に統合されています。</p>
+<h2 id="_5">認証・運用基盤</h2>
+<p>職員と保護者にローカルパスワード認証、セッション管理、試行制限、初期設定・再設定、監査を実装しています。管理者のメールによるパスワード復旧もあります。<strong>TOTP MFA・回復コードと、認証済み職員の通常のパスワード変更画面は後続計画</strong>です。</p>
+<p>正式対応DBはSQLiteです。起動時のスキーマ更新、バックアップCLI、管理画面からの実行依頼・定期実行、TrueNAS向けComposeがあります。稼働中バックアップworkerは試験用の構成であり、正式な取得・復元条件は<a href="/manual/backup-restore-spec/">バックアップ仕様</a>と<a href="/manual/pilot-deployment-spec-v2/">運用試験仕様</a>を確認します。</p>
+<p>写真は主DBとともに保存されます。形式2では全添付・写真参照・必須schema・主要件数を検査し、定期実行設定も保存します。隔離先への復元・旧認証失効、複製・証跡・外部監視のCLIもあります。TrueNAS側の暗号化・別系統保存・運用受入は<a href="/manual/backup-restore-spec/#implementation-status">実装済みの範囲と未確認事項</a>で分けて案内しています。</p>
+<h2 id="_6">未実装の計画</h2>
+<ul>
+<li><a href="/manual/facility-settings-spec/">施設設定</a>: <code>FacilitySettings</code> と <code>/settings/facility</code>。</li>
+<li><a href="/manual/paid-leave-management-spec/">職員有給管理</a>: 有給台帳、申請、承認。</li>
+<li><a href="/manual/beta-production-data-migration-spec/">一括データ移行</a>: 移行元ID・マニフェストを使う複数CSV一括検証・一括確定。現在の家庭CSV取り込みとは別の計画。</li>
+<li>MFAなど、個別仕様に記載する将来設計。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

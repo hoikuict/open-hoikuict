@@ -1,0 +1,33 @@
+/* Keep the child's name legible while the amount columns scroll horizontally. */
+#billing-entry table { width: 100%; }
+#billing-entry th, #billing-entry td { padding: 7px 9px; }
+#billing-entry th, #billing-entry td:not(:first-child):not(.charge-cell),
+#billing-entry td:last-child a { white-space: nowrap; }
+#billing-entry tr > :first-child.sticky { min-width: 8rem; max-width: 11rem; overflow-wrap: anywhere; }
+#billing-entry td:first-child a { display: block; line-height: 1.35; }
+#billing-entry .charge-cell { position: relative; }
+#billing-entry .charge-cell input[type=number] { width: 6.25rem; min-height: 38px; }
+#billing-entry tr:focus-within td:first-child { background: #e0e7ff; }
+#billing-entry .charge-hint { display: none; }
+#billing-entry .charge-cell:focus-within .charge-hint {
+  display: block; position: absolute; bottom: calc(50% + 20px); right: 9px;
+  background: #3730a3; color: white; border-radius: 4px; padding: 2px 7px; font-size: 12px;
+  white-space: nowrap; pointer-events: none;
+}
+#billing-entry .charge-cell:has(.charge-error) { vertical-align: top; background: #fff1f2; }
+#billing-entry .charge-cell:has(.charge-error) .charge-hint { display: none; }
+#billing-entry input[aria-invalid=true] { border-color: #be123c; }
+#billing-entry .charge-error { width: 10rem; font-size: 13px; line-height: 1.5; color: #9f1239; white-space: normal; overflow-wrap: anywhere; }
+#billing-entry .charge-error strong, #billing-entry .charge-error label { display: block; margin-top: 5px; }
+#billing-entry .charge-error button { color: #3730a3; background: white; border: 1px solid #a5b4fc; border-radius: 5px; padding: 6px 10px; }
+#billing-entry .charge-error input { width: 18px; height: 18px; vertical-align: middle; }
+#billing-entry button:disabled { opacity: .45; }
+@media (max-width: 480px) {
+  #billing-entry tr > :first-child.sticky { min-width: 6rem; max-width: 6rem; }
+  #billing-entry .charge-error { width: 8rem; }
+}
+
+/* Direct transfer links land below the tablet menu, including on a cold load. */
+@media (max-width: 1023px) {
+  #billing-entry tr[id^="billing-child-"] { scroll-margin-top: 5rem; }
+}

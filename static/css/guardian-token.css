@@ -1,0 +1,119 @@
+form.device input[name=label] { max-width: calc(100% - 8px); }
+form.device input[type=checkbox] { margin-right: 5px; }
+.row-actions, .confirm-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.row-actions button { min-height: 42px; }
+.row-actions .remove {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;
+  border: 1px solid #fecdd3; background: white; color: #be123c; border-radius: 7px; padding: 8px 13px;
+}
+.row-actions .remove:hover { background: #fff1f2; border-color: #fb7185; }
+#confirm {
+  width: min(488px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto;
+  margin: auto; border: none; border-radius: 16px; color: #1e293b; padding: 24px;
+  box-shadow: 0 24px 80px #0f172a38;
+}
+#confirm::backdrop { background: #0f172a80; }
+#confirm h2 { font-size: 20px; line-height: 1.45; font-weight: 700; }
+#confirm dl {
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin: 16px 0;
+  padding: 14px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; font-size: 14px;
+}
+#confirm dt { color: #64748b; }
+#confirm dd { overflow-wrap: anywhere; }
+#confirm #name { font-weight: 700; font-size: 16px; }
+#confirm #number { font-family: ui-monospace, monospace; }
+#confirm p { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+#confirm p + p { margin-top: 8px; }
+#confirm p.caution {
+  color: #854d0e; background: #fffbeb; border-left: 3px solid #fbbf24;
+  border-radius: 4px; padding: 10px 12px; font-size: 14px;
+}
+#confirm #failed { color: #9f1239; background: #fff1f2; padding: 10px 12px; border-radius: 6px; }
+.confirm-actions { justify-content: flex-end; margin-top: 22px; }
+.confirm-actions button {
+  min-height: 44px; border: 1px solid #cbd5e1; border-radius: 8px;
+  padding: 9px 16px; font-size: 14px; font-weight: 600;
+}
+#cancel-remove:hover { background: #f1f5f9; }
+#accept { color: white; background: #be123c; border-color: #be123c; }
+#accept:hover { background: #9f1239; }
+#result:not([hidden]) {
+  margin: 16px 0; padding: 12px 14px; background: #ecfdf5; color: #065f46;
+  border: 1px solid #a7f3d0; border-radius: 10px; font-size: 14px; display: flex; align-items: center; gap: 12px;
+}
+#result span { overflow-wrap: anywhere; flex: 1; }
+#result button { padding: 5px; text-decoration: underline; }
+
+#registration {
+  display: flex; gap: 16px; align-items: center; justify-content: space-between;
+  padding: 16px 18px; border-radius: 12px; background: #fff; border: 1px solid #c7d2fe;
+}
+#registration h2 { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+#registration svg { width: 20px; height: 20px; color: #4f46e5; flex-shrink: 0; }
+#registration p { margin-top: 5px; color: #475569; font-size: 14px; }
+#registration code { font-size: 14px; color: #3730a3; overflow-wrap: anywhere; }
+#registration button, #token-dialog button {
+  font-size: 14px; font-weight: 600; min-height: 44px; border-radius: 8px;
+  line-height: 1.5; padding: 10px 16px; flex-shrink: 0; border: 1px solid #cbd5e1;
+}
+#registration button, #token-dialog button.primary { border-color: #4f46e5; background: #4f46e5; color: white; }
+#registration button:hover, #token-dialog button.primary:hover { background: #4338ca; }
+#token-dialog button:disabled, #confirm button:disabled { cursor: wait; opacity: .65; }
+#registration :focus-visible, #token-dialog :focus-visible, #confirm :focus-visible,
+.row-actions :focus-visible, #result button:focus-visible { outline: 3px solid #818cf8; outline-offset: 3px; }
+
+#token-dialog {
+  color: #1e293b; width: min(480px, calc(100vw - 28px)); max-height: calc(100dvh - 28px);
+  padding: 24px; margin: auto; overflow-y: auto; border: 0; border-radius: 16px;
+  box-shadow: 0 24px 80px #0f172a38;
+}
+#token-dialog::backdrop { background: #0f172a7d; }
+body:has(#token-dialog[open], #confirm[open]) { overflow: hidden; }
+#token-dialog h2 { font-size: 20px; font-weight: 700; }
+#token-dialog p { font-size: 14px; line-height: 1.65; margin-top: 8px; color: #475569; }
+#token-dialog label { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
+#admin-password { width: 100%; border: 1px solid #a5b4fc; border-radius: 8px; padding: 10px 12px; font-size: 16px; }
+#auth-error { margin-top: 8px; font-size: 14px; color: #be123c; }
+#token-dialog .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; align-items: center; }
+#token-value {
+  display: block; margin: 16px 0 8px; padding: 14px; background: #eef2ff; border-radius: 9px;
+  color: #312e81; font: 600 22px/1.65 ui-monospace, monospace;
+  overflow-wrap: anywhere; text-wrap: balance; user-select: all;
+}
+#token-dialog .display-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+#time-left { font-variant-numeric: tabular-nums; font-weight: 600; color: #475569; font-size: 15px; }
+#time-left.soon { color: #9a3412; }
+#token-dialog #extend-token { color: #4338ca; border-color: #c7d2fe; padding: 8px 12px; }
+#extend-token:hover { background: #eef2ff; }
+#extension-note { color: #047857; font-size: 13px; min-height: 1.5em; margin-top: 3px; }
+#token-notice {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #14253c;
+  color: white; font-size: 14px; border-radius: 10px; padding: 12px 16px; z-index: 70;
+  width: max-content; max-width: 94%; pointer-events: none;
+}
+#token-notice:empty { display: none; }
+@media (max-width: 800px) {
+  #registration { align-items: stretch; flex-direction: column; gap: 12px; padding: 16px; }
+}
+@media (max-width: 440px) {
+  #confirm { padding: 18px; }
+  #confirm h2 { font-size: 18px; }
+  #confirm dl { display: block; padding: 12px; }
+  #confirm dt { font-size: 12px; }
+  #confirm dt:not(:first-child) { margin-top: 7px; }
+  .confirm-actions { gap: 6px; }
+  .confirm-actions button { padding: 8px 10px; }
+  .row-actions .remove { padding: 8px; }
+}
+@media (max-width: 380px) {
+  #token-dialog { padding: 18px; }
+  #token-dialog button { padding: 9px; }
+  #token-value { font-size: 20px; }
+  #token-dialog #extend-token { padding: 8px; }
+  #token-dialog .actions { gap: 7px; }
+}
+@media print {
+  #registration, #token-dialog, #token-notice, #confirm, .row-actions .remove, #result { display: none !important; }
+}

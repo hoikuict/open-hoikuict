@@ -1,0 +1,147 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>アカウントと利用開始 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">アカウントと利用開始</h1>
+<p>職員と保護者は別のアカウント・ログイン入口を使います。家族プロフィールに保護者を登録することと、ログインできるアカウントを有効化することは別の操作です。</p>
+<p>画面ごとの操作は、<a href="/manual/staff-registration-manual/">職員登録マニュアル</a>と<a href="/manual/parent-registration-manual/">保護者登録マニュアル</a>を参照してください。管理者と本人の操作、登録完了の確認、メール未着・期限切れなどの対応をまとめています（2026-11-01更新）。</p>
+<h2 id="_2">職員の利用開始</h2>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>担当者</th>
+<th>入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>空DBの初期管理者を作る</td>
+<td>サーバー運用担当者</td>
+<td><code>python -m scripts.auth_user bootstrap-admin</code></td>
+</tr>
+<tr>
+<td>初期パスワードを設定する</td>
+<td>コードを受け取った職員本人</td>
+<td><code>/staff/activate</code></td>
+</tr>
+<tr>
+<td>職員を追加・編集する</td>
+<td>管理者</td>
+<td><code>/staff/users</code></td>
+</tr>
+<tr>
+<td>初期設定・再設定コードを発行する</td>
+<td>管理者</td>
+<td>職員管理の「認証管理」</td>
+</tr>
+<tr>
+<td>ロール・業務別権限を設定する</td>
+<td>管理者</td>
+<td><code>/staff/permissions</code></td>
+</tr>
+<tr>
+<td>担当クラスを設定する</td>
+<td>管理者</td>
+<td>職員管理の担当クラス画面</td>
+</tr>
+</tbody>
+</table>
+<p>CLIはパスワードを受け取りません。初期管理者の作成時に表示する有効化コードは6文字・30分有効で、本人がログインIDを確認し、8文字以上のパスワードを設定します。既存職員がいるDBでは <code>bootstrap-admin</code> は停止するため、対象を確認して <code>activate-staff</code> を使います。ローカルβでCLIへ正しい環境を渡す方法は<a href="/manual/environment-profiles/#bootstrap">環境設定</a>を参照してください。</p>
+<p>基本ロールは <code>admin</code>、<code>can_edit</code>、<code>view_only</code> です。園児台帳管理や請求口座管理などの追加権限と担当クラスを組み合わせます。園長・主任などの職名だけでシステム権限が決まるわけではありません。</p>
+<h2 id="_3">保護者の登録方法を選ぶ</h2>
+<table>
+<thead>
+<tr>
+<th>園の状況</th>
+<th>登録方法</th>
+<th>手順</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>共通の案内を配布して申し込みを受けたい</td>
+<td>共通QRからの初回申請</td>
+<td><a href="/manual/parent-public-registration/">共通QR登録</a></td>
+</tr>
+<tr>
+<td>子どもの名前とメールだけ確認できている</td>
+<td>「初回入力を依頼」で招待</td>
+<td><a href="/manual/guardian-account-sync/">招待・同期ガイド</a></td>
+</tr>
+<tr>
+<td>園児と家族プロフィールが登録済み</td>
+<td>園児詳細の対象保護者からアカウント登録・招待</td>
+<td><a href="/manual/guardian-account-sync/">招待・同期ガイド</a></td>
+</tr>
+<tr>
+<td>台帳の本人情報で照合したい</td>
+<td>登録メールへの招待と本人情報照合</td>
+<td><a href="/manual/parent-local-authentication-spec/">保護者認証設計</a></td>
+</tr>
+<tr>
+<td>紙・Excelから初めて台帳を作りたい</td>
+<td>初期台帳Excelを先に取り込み、保護者を招待</td>
+<td><a href="/manual/initial-ledger-guide/">初期台帳ガイド</a></td>
+</tr>
+<tr>
+<td>既存の家庭・園児CSVを取り込みたい</td>
+<td>CSVの形式と取込対象を確認し、保護者を招待</td>
+<td><a href="/manual/family-guardian-csv-guide/">CSVガイド</a></td>
+</tr>
+</tbody>
+</table>
+<p>共通QRは管理者が受付を開始するまで申請を受け付けません。メール確認と初回入力の後、園が本人・園児との関係・反映先を確認して承認し、本人がパスワードを設定してからログインします。</p>
+<p>招待・パスワード設定メールのリンクは、案内メールの登録コードを入力する方法でも進めます。再送後は最新のメールを使います。共通QRと、キオスク端末を有効化するトークンは別のものです。</p>
+<h2 id="_4">閲覧できる園児を指定する</h2>
+<p>保護者が閲覧・操作できる園児は、明示的に紐付けた <code>ParentChildLink</code> が基準です。同じ家族へ所属させたり、家族の住所を同期したりするだけでは、きょうだいの閲覧権限を増やしません。</p>
+<p>保護者アカウント編集では家族で候補を絞り、「この家族の園児をまとめて選択」を明示的に操作できます。保存前に対象園児を確認します。家族プロフィールの保護者とアカウントの同期も、指定した保護者について行います。</p>
+<h2 id="_5">パスワードを忘れた場合</h2>
+<table>
+<thead>
+<tr>
+<th>利用者</th>
+<th>現在の復旧方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一般職員</td>
+<td>管理者が本人確認後、職員の認証管理から再設定コードを発行。本人が <code>/staff/reset-password</code> で設定</td>
+</tr>
+<tr>
+<td>管理者</td>
+<td><code>/staff/forgot-password</code> から登録メールによる復旧。SMTPと施設URLの設定が必要</td>
+</tr>
+<tr>
+<td>保護者</td>
+<td>園が本人確認後、保護者の認証管理で「再設定コードを発行してメール送信」。本人が案内の <code>/parent-portal/reset</code> で設定</td>
+</tr>
+</tbody>
+</table>
+<p>保護者向けに現在発行する初期設定・再設定コードは24時間有効です。既存コードの期限は発行時の案内に従います。保護者はログイン中なら <code>/parent-portal/account/password</code> でパスワードを変更できます。</p>
+<p>職員本人による通常のパスワード変更画面、MFA・回復コードは未実装です。管理者のメール復旧を一般職員・保護者共通の自己復旧機能として案内しないでください。</p>
+<h2 id="_6">停止・異動と連絡先変更</h2>
+<p>保護者アカウントの停止・再開は「認証管理」の「利用停止・再開」で行います。通常の再開は現在のパスワードを維持し、本人に再ログインしてもらいます。所属家族・家族プロフィールの紐づけを外す操作では利用停止になりません。<a href="/manual/parent-account-lifecycle/">利用停止・再開の手順</a>で、卒園後に弟妹が入園する場合も説明しています。</p>
+<p>退職・退園などの際は、アカウントの有効状態、認証状態、担当クラス・園児リンクを確認します。メールアドレスの変更は、進行中の招待・未送信メールに影響しますが、連絡先の変更だけでログインIDやパスワードを変更しません。</p>
+<p>詳しい保存・失効の条件は<a href="/manual/local-authentication-spec/">ローカル認証設計</a>、<a href="/manual/parent-local-authentication-spec/">保護者認証設計</a>、<a href="/manual/guardian-account-sync/">プロフィール同期</a>を参照してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

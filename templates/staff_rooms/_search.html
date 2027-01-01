@@ -1,0 +1,18 @@
+<section class="timeline-search-panel" aria-label="連絡の検索">
+  <form id="timeline-search-form" role="search" action="/staff-rooms/" method="get">
+    <label for="timeline-search-input">連絡を検索</label>
+    <div class="timeline-search-row">
+      <input id="timeline-search-input" name="q" type="search" maxlength="200" value="{{ search_query }}"
+             placeholder="本文・返信・投稿者から探す" autocomplete="off" aria-describedby="timeline-search-help">
+      <button type="submit">検索する</button>
+      <button type="button" data-clear-timeline-search>条件をクリア</button>
+    </div>
+    <div class="timeline-period-row"><label for="timeline-period">最終更新の期間</label><select id="timeline-period" name="period">
+      {% for value, label in [('all','すべて'),('1','今日'),('7','直近7日'),('30','直近30日')] %}<option value="{{ value }}" {% if timeline_period == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select><span>投稿・返信のうち新しい日時が基準です</span></div>
+    <p id="timeline-search-help" class="timeline-search-help">スペースで区切ると、すべての言葉を含む連絡を検索します。</p>
+    <p id="timeline-search-error" class="timeline-search-error" role="alert" hidden></p>
+  </form>
+  <input id="timeline-applied-query" type="hidden" name="q" value="{{ search_query }}">
+  <p id="timeline-search-status" class="timeline-search-status" role="status" aria-live="polite"></p>
+</section>

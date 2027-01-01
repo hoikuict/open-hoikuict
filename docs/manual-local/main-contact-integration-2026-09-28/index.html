@@ -1,0 +1,51 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>保護者連絡一覧のmainへの統合（2026年9月28日） | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="main2026928">保護者連絡一覧のmainへの統合（2026年9月28日）</h1>
+<p>ユーザーの依頼により、ここまでの保護者連絡一覧に関する実装・モック・検証記録を保存し、mainへ反映する。</p>
+<h2 id="_1">対象と履歴</h2>
+<ul>
+<li>内容一覧、名前横の丸の削除、未送信から返信記入欄への移動。</li>
+<li>mainの基準は <code>304c3492a86911a1c9be3c988adfe841f63a73db</code>。</li>
+<li>本番コミット <code>33cee6a</code>、<code>f79846c</code>、<code>4581393</code> をこの順で適用。mainでの対応コミットは <code>256f95b</code>、<code>5549906</code>、<code>1bb1c00</code>。</li>
+<li>統合ブランチ：<code>codex/parent-contact-main-20260928</code>。</li>
+<li>配備版を示すローカルブランチ：<code>codex/contact-reply-jump-20260928-production</code>（<code>4581393</code>）。</li>
+<li>mainの既存開発機能を保持。別作業の月案の未コミット変更は取り込まず、そのまま保存する。</li>
+<li>本番にはすでに反映済み。今回の依頼ではGit履歴の保存・プッシュ・main統合を行う。</li>
+</ul>
+<h2 id="_2">統合時の整理</h2>
+<ul>
+<li>連絡一覧の重複import、同じ温度表示関数の二重定義、重複したテンプレート変数を整理。表示内容と処理は維持。</li>
+<li>テストの共通fixture参照と未使用importを整理。</li>
+<li>仕様、架空データによる操作見本、検証結果、本番更新記録を追加。資料ナビゲーションから参照可能にする。</li>
+<li><code>.local-dev</code> の配備資材やログ、実データ、秘密設定はコミットしない。モックの再生成にはREADMEに記載した配備基準の作業コピーが必要。</li>
+</ul>
+<h2 id="_3">検証</h2>
+<ul>
+<li>Ruffによる静的検査は成功。</li>
+<li>main全体の回帰テスト：1,121件成功、1件スキップ、失敗・エラー0件（734秒）。</li>
+<li>スキップは通常のWindowsセッションで明示的な有効化が必要な実ACLテスト。既存の非推奨警告は20件。</li>
+<li>MkDocs strictビルドは成功。</li>
+<li>検証結果は <code>.local-dev/contact-main-integration-20260928/</code> に保存する。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

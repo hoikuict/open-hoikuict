@@ -1,0 +1,83 @@
+{% macro origin(row, legacy=false) -%}
+  {% if legacy %}以前の家族登録　{% endif %}
+  {% if row.source == 'oral' %}口頭・{{ row.informant }}から／受付　{{ row.updated_by }}
+  {% elif row.source == 'admin' %}管理者による編集　{{ row.updated_by }}
+  {% else %}保護者　{{ row.updated_by }}{% endif %}
+{%- endmacro %}
+
+{% macro phones(rows, secondary=false) %}
+  {% if rows %}
+  <ol class="phone-list{% if secondary %} secondary{% endif %}">
+    {% for row in rows %}
+    <li><span class="rank">{{ loop.index }}</span><b>{{ row.label }}</b>
+      {% if row.day_only %}<span class="muted">この日だけ</span>{% endif %}
+      <span class="num">{{ row.phone }}</span></li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="info">電話番号が未登録です。ご家庭に確認してください。</p>
+  {% endif %}
+{% endmacro %}
+
+{% set day = emergency_day %}
+{% set md = '%d月%d日'|format(day.month, day.day) %}
+<section id="family-emergency" data-day="{{ day }}" data-panel-day="{{ day if not emergency_profile else '' }}"
+         data-url="/children/{{ child.id }}/emergency-contacts/editor" aria-label="病気のときの連絡先">
+{% if not emergency %}
+  <p class="info">提出時の家族登録と異なるため、連絡先は園児詳細で確認してください。</p>
+{% else %}
+  {% set usual, answer = emergency.usual, emergency.answer %}
+  <div class="call-box {{ 'changed' if emergency.changed else 'unset' if not usual and not emergency.historical else '' }}">
+    <div class="call-head">
+      <h3>病気のときの連絡先 <time datetime="{{ day }}">{{ md }}</time></h3>
+      {% if emergency.changed %}
+        <strong class="source" aria-label="{{ '今日は' if emergency.today else 'この日は' }}連絡順が変わっています">{{ '今日だけ変更' if emergency.today else md ~ 'のみ変更' }}</strong>
+      {% elif emergency.historical %}
+        <strong class="source">いつもどおりと回答</strong>
+      {% elif usual %}
+        <strong class="source"{% if emergency.today %} aria-label="今日はいつもどおりです"{% endif %}>いつもの連絡順</strong>
+      {% else %}
+        <strong class="source">{{ '連絡順は未登録' if emergency.normal else '連絡先未登録' }}</strong>
+      {% endif %}
+    </div>
+    <p class="note">
+      {% if emergency_profile %}{{ child.full_name }} さん　{% endif %}
+      {% if emergency.changed or emergency.historical %}
+        {% if emergency.historical %}回答時の連絡順　{% endif %}
+        {{ origin(answer, emergency.legacy_answer) }}　{{ answer.updated_at|jst_datetime('%m/%d %H:%M') }} 受付
+      {% elif usual %}
+        {% if emergency.past %}この日の変更記録はありません。現在の登録順です。
+        {% elif answer and answer.mode == 'usual' %}いつもどおりと回答済み
+        {% else %}この日の変更なし{% endif %}
+        ／　{{ origin(usual, emergency.legacy_usual) }}
+      {% elif emergency.normal %}台帳から表示しています。ご家庭の希望順は未登録です。{% endif %}
+    </p>
+    {{ phones(emergency.contacts) }}
+    {% if emergency.changed %}
+    <details><summary>{{ 'いつもの連絡順を見る' if usual else '台帳の番号を見る' }}</summary>
+      {% if emergency.legacy_usual %}<p class="muted">以前の家族登録</p>{% endif %}
+      {{ phones(emergency.normal, true) }}
+    </details>
+    {% endif %}
+    {% if current_user.can_edit %}
+    <div class="call-foot">
+      {% if current_user.is_admin %}
+      <button type="button" class="ecto main" data-order-open="usual">いつもの連絡順を{{ '編集' if usual else '登録' }}</button>
+      {% endif %}
+      <button type="button" class="ecto" data-order-open="day">口頭の連絡を記録</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if emergency_profile and emergency_history %}
+  <details class="changes"><summary>連絡順の変更履歴</summary>
+    {% for record in emergency_history %}
+    <article>
+      <b>{{ 'いつもの連絡順' if record.scope == 'usual' else record.scope ~ 'の連絡順' }}</b>
+      <p class="muted">{{ record.updated_at|jst_datetime('%Y/%m/%d %H:%M') }}　{{ origin(record) }}</p>
+      <p>{% for row in record.contacts %}{{ row.label }} {{ row.phone }}{% if not loop.last %} → {% endif %}{% else %}日付指定の変更を取り消しました。{% endfor %}</p>
+    </article>
+    {% endfor %}
+  </details>
+  {% endif %}
+{% endif %}
+</section>

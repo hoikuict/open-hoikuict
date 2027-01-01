@@ -187,6 +187,11 @@ def _screen(request, session, user, setting, *, values=None, errors=None, review
             items = "、".join(labels[k] for k in log.changed_fields if k in labels) or "照合のみ"
             changes.append(f"{format_jst_datetime(log.changed_at)}　{log.changed_by_name_snapshot}　{items}")
     action_url = f"{_CONTRACTS}/{setting.id if setting else 'new'}" if contract else "/billing/bank-setting"
+    back_url = "/billing/"
+    if contract:
+        back_url = f"{_CONTRACTS}?year_month={month}"
+        if setting:
+            back_url += f"#contract-{setting.id}"
     schedules = (setting.contract_config.get("schedules")
                  if contract and setting and isinstance(setting.contract_config, dict) else None)
     issue = setting_issue(setting)
@@ -199,7 +204,7 @@ def _screen(request, session, user, setting, *, values=None, errors=None, review
             "current_user": user, "private_billing": True,
             "review": review, "fields": fields, "values": values, "original": original,
             "contract": contract, "locked": locked, "action_url": action_url,
-            "back_url": f"{_CONTRACTS}?year_month={month}" if contract else "/billing/",
+            "back_url": back_url,
             "active_count": _active_counts(session, month).get(setting.id, 0) if contract and setting else 0,
             "schedules": schedules if isinstance(schedules, dict) else {},
             "original_encoding": setting.file_encoding if setting else "",
@@ -296,6 +301,7 @@ def update_bank_setting(request: Request, session: Session = Depends(get_session
         verify_setting(target, current_user.name)
         session.add(target)
         session.flush()
+        target_id = target.id
         session.add(BillingSettingChangeLog(
             setting_id=target.id, changed_fields=changed, changed_at=target.verified_at,
             changed_by_name_snapshot=current_user.name, changed_by_user_id=current_user.user_id,
@@ -314,7 +320,7 @@ def update_bank_setting(request: Request, session: Session = Depends(get_session
         raise
     if contract:
         params = urlencode({"year_month": values["year_month"], "message": "振替契約を保存しました。家族口座で利用契約を確認してください。"})
-        return RedirectResponse(f"{_CONTRACTS}?{params}", status_code=303, headers=BANK_PAGE_HEADERS)
+        return RedirectResponse(f"{_CONTRACTS}?{params}#contract-{target_id}", status_code=303, headers=BANK_PAGE_HEADERS)
     message = "園の振替口座を保存しました。過去の出力と家族の顧客番号は変わりません。"
     return RedirectResponse("/billing/?" + urlencode({"message": message}), status_code=303,
                             headers={"Cache-Control": "no-store"})

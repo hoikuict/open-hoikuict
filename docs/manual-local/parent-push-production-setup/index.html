@@ -1,0 +1,56 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrueNAS実機で保護者の通知を確認する | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="truenas">TrueNAS実機で保護者の通知を確認する</h1>
+<h2 id="_1">必要な設定</h2>
+<p><code>production</code>では既定値は引き続き<code>disabled</code>。<code>webpush</code>を明示設定すると、職員・保護者の<code>local_password</code>認証、Secure Cookie、CSRFなどの既存の本番検証に加え、次を起動時に検証する。<code>capture</code>は本番では使用しない。</p>
+<ul>
+<li><code>HOIKUICT_PUBLIC_ORIGIN</code>: 利用するHTTPSの施設URL。<code>HOIKUICT_ALLOWED_ORIGINS</code>と<code>HOIKUICT_PARENT_REGISTRATION_BASE_URL</code>に一致させる。</li>
+<li><code>HOIKUICT_PUSH_VAPID_PRIVATE_KEY</code>: アプリから読み取れるP-256秘密鍵のPEMファイルパス。</li>
+<li><code>HOIKUICT_PUSH_VAPID_PUBLIC_KEY</code>: 同じ秘密鍵から生成した、非圧縮公開鍵のbase64url表現（末尾の<code>=</code>なし）。</li>
+<li><code>HOIKUICT_PUSH_VAPID_SUBJECT</code>: 施設の連絡先。例: <code>mailto:admin@example.com</code>。</li>
+</ul>
+<p>鍵はTrueNAS内で生成し、秘密鍵をチャット・ログ・Gitへ出力しない。既存の鍵を再生成して置換すると、登録済み端末の再登録が必要になるため、再実行では同じ鍵を使用する。秘密鍵をアプリの実行UIDだけが読める0400にして読み取り専用でマウントする。復旧時も同じ鍵を利用できるよう、ランタイムとは別に権限を制限したバックアップに含める。</p>
+<p>新規構成では<code>deploy/truenas/compose.webpush.yaml</code>を基本Composeに重ねて使用する。TrueNASのCompose CLIでは、スタック直下へコピーし、<code>.env</code>に<code>COMPOSE_FILE=compose.yaml:compose.webpush.yaml</code>を設定できる。Dockge UIでの適用は未検証のため、この構成の起動・更新はSSHのCLIで行う。明示的な<code>-f</code>はこの指定を上書きする。</p>
+<p>有効化前に<code>docker compose --profile '*' config --format json</code>を<code>python3 /path/to/source/scripts/check_webpush_compose.py</code>へパイプし、通知の5項目と秘密鍵の読み取り専用マウントを確認する。出力を絞らないconfigや--environmentはSMTPパスワードなどを含むため共有しない。詳細は<a href="/manual/truenas-beginner-installation-guide/">初心者向け手順書の第17章</a>とDocker公式説明を参照。</p>
+<p>バックアップには基本Compose・通知用Compose・.envをまとめて保管する。複数ファイルを使う場合の本手順のBACKUP_COMPOSE_SHA256は、読み込み順に2ファイルを連結した内容のSHA-256とする。単一ファイル構成とは計算対象が異なることも運用記録へ残す。</p>
+<h2 id="_2">本人の端末で受信確認</h2>
+<ol>
+<li>保護者アカウントで施設URLにログインし、「通知設定」を開く。</li>
+<li>「この端末で通知を受け取る」を押し、ブラウザーの通知を許可する。権限要求は本人の操作時だけ行う。</li>
+<li>「この端末は登録済み」を確認する。画面を開き直した場合は、ブラウザー購読とサーバー上の本人の登録の両方を確認する。</li>
+<li>「プッシュ通知を利用する」をオンにして保存する。</li>
+<li>「この端末へテスト通知を送る」を押す。本人が今操作している登録端末1台だけに送り、他の登録端末や他の保護者には送らない。60秒に1回、1日10回まで。送信期限は5分。</li>
+<li>OSの通知表示と、タップして保護者ポータルへ戻れることを確認する。</li>
+</ol>
+<p>テスト通知は独立した<code>push_test</code>種別で保存する。園児の出欠を変更せず、出欠確認の依頼としても扱わない。業務通知の現在の対象は「出欠確認のお願い」。日次連絡、お知らせ、アンケートへのプッシュ通知追加はこの変更の対象外。</p>
+<p>画面の「通知サービスが受け付けました」は端末表示を保証しない。端末からの表示・クリック報告が届くと状態を更新する。Cloudflare Accessの認証が切れていると報告APIが認証画面へ転送されることがあるため、実際の表示・タップでも確認する。既存Accessの保護は解除しない。</p>
+<p>iPhone/iPadはiOS/iPadOS 16.4以降でサイトをホーム画面へ追加し、そのアイコンから開いて登録する。WebKitの説明</p>
+<h2 id="_3">配送時の確認</h2>
+<p>送信直前に、有効なアカウント・資格情報、購読の所有者・環境・状態、受信設定、通知の有効期限を確認する。園児に関する通知では、対象園児との明示的な紐付けが現在もあることを再確認する。明示ログアウト後の端末には配送しない。セッションの期限切れだけでは購読を失効させない。</p>
+<p>本番の送信先はブラウザーの通知サービス（FCM、Mozilla、Apple、WNS）に限定し、任意のHTTPSサーバーや内部IPへの購読は受け付けない。送信直前にも確認し、HTTPリダイレクトは追わない。公開鍵・購読鍵の形式も登録時に検証する。</p>
+<p>参考: pywebpush、Mozilla Autopush、Apple Web Push、Microsoft WNS。</p>
+<h2 id="_4">稼働中の環境を変更するとき</h2>
+<p>現在のイメージと構成、未完了の通知、DB・添付のバックアップを確認してから変更する。未送信の業務通知は有効化後に送信対象となるため、残件は内容を確認して別途扱う。通知を削除して通過させない。</p>
+<p>施設固有の接続先・送信元・実行履歴は、公開リポジトリに含めない園内の運用記録へ保存する。構成の準備と実機への反映、端末での受信確認は区別して記録する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

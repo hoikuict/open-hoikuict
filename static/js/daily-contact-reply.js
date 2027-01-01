@@ -1,4 +1,9 @@
 (() => {
+  // Reset only the navigation controls. Restoring a pending date on Back must
+  // never relabel the reply belonging to the day rendered by the server.
+  const navigation = document.querySelector('.reply-date-nav form');
+  navigation.reset();
+  window.addEventListener('pageshow', () => setTimeout(() => navigation.reset(), 0));
   const form = document.getElementById('daily-reply-form');
   if (!form) return;
   const fields = [...form.elements].filter(e => e.name.startsWith('reply_'));
@@ -7,9 +12,53 @@
   const leave = document.getElementById('reply-leave-dialog');
   const publish = document.getElementById('reply-publish-dialog');
   const error = document.getElementById('reply-save-error');
+  const editState = document.getElementById('reply-edit-state');
   const dirty = () => saved !== snapshot();
+  const reveal = (first, last = first, preferredTop) => {
+    const viewport = window.visualViewport;
+    const top = Math.max(viewport?.offsetTop || 0, document.querySelector('.sb-viewbar')?.offsetHeight || 0,
+      document.querySelector('header.sticky')?.offsetHeight || 0) + 12;
+    const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 12;
+    const current = first.getBoundingClientRect().top;
+    const height = last.getBoundingClientRect().bottom - current;
+    const target = Math.max(top, Math.min(preferredTop ?? current, bottom - height));
+    window.scrollBy(0, current - target);
+  };
+  let lastEdit, invalidField;
+  const remember = event => {
+    const field = event.target;
+    if (fields.includes(field) || field.matches('.reply-choices button')) {
+      lastEdit = {field, top: field.getBoundingClientRect().top};
+    }
+  };
+  form.addEventListener('focusin', remember);
+  form.addEventListener('click', remember);
+  const resume = () => {
+    navigation.reset();
+    if (invalidField) {
+      invalidField.focus({preventScroll: true});
+      reveal(error, invalidField);
+      return;
+    }
+    if (!lastEdit) return;
+    const {field, top} = lastEdit;
+    const {selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft} = field;
+    field.focus({preventScroll: true});
+    if (selectionStart != null) field.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    field.scrollTop = scrollTop;
+    field.scrollLeft = scrollLeft;
+    reveal(field, field, top);
+    // Programmatic focus also fires focusin, before the page has moved back.
+    lastEdit = {field, top: field.getBoundingClientRect().top};
+  };
+  const clearError = () => {
+    invalidField?.removeAttribute('aria-invalid');
+    invalidField?.removeAttribute('aria-describedby');
+    invalidField = null;
+    error.textContent = '';
+  };
   const update = () => {
-    document.getElementById('reply-edit-state').textContent = dirty() ? '未送信・編集中（変更はまだ保存されていません）' : '';
+    editState.textContent = dirty() ? '未送信・編集中（変更はまだ保存されていません）' : '';
     document.getElementById('reply-reset').hidden = !dirty();
     form.querySelectorAll('[data-choice-group]').forEach(group => group.querySelectorAll('button').forEach(button => {
       button.setAttribute('aria-pressed', String(form.elements[group.dataset.choiceGroup].value === button.dataset.replyChoice));
@@ -34,16 +83,21 @@
     if (!button) return;
     const input = form.elements.reply_temperature;
     const [whole = '', fraction = ''] = input.value.split('.');
+    if (button.closest('.reply-temperature') && invalidField === input) clearError();
     if (button.hasAttribute('data-temperature-whole')) input.value = `${button.dataset.temperatureWhole}.${fraction}`;
     if (button.hasAttribute('data-temperature-fraction')) input.value = `${whole}.${button.dataset.temperatureFraction}`;
     if (button.hasAttribute('data-temperature-clear')) input.value = '';
     update();
   });
-  form.addEventListener('input', update);
+  form.addEventListener('input', event => {
+    if (event.target === invalidField) clearError();
+    update();
+    remember(event);
+  });
   form.addEventListener('change', update);
   document.getElementById('reply-reset').addEventListener('click', () => {
     for (const [name, value] of JSON.parse(saved)) form.elements[name].value = value;
-    error.textContent = '';
+    clearError();
     update();
   });
   const save = async (action, dialog = null) => {
@@ -54,7 +108,7 @@
     busy = true;
     const buttons = [...form.querySelectorAll('button'), ...document.querySelectorAll('.reply-dialog button')];
     buttons.forEach(button => button.disabled = true);
-    error.textContent = '';
+    clearError();
     if (dialog) dialog.querySelector('[data-dialog-error]').textContent = '';
     try {
       const response = await fetch(form.getAttribute('action'), {method: 'POST', body: data, headers: {
@@ -62,17 +116,35 @@
       }});
       if (!response.headers.get('content-type')?.includes('application/json') || response.redirected) throw new Error('保存できませんでした。入力は残っています。ログイン状態を確認してください。');
       const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || '保存できませんでした。もう一度お試しください。');
+      if (!response.ok) {
+        invalidField = fields.find(field => field.name === result.field);
+        throw new Error(result.detail || '保存できませんでした。もう一度お試しください。');
+      }
       saved = submitted;
       form.elements.revision.value = result.revision;
       const state = document.getElementById('reply-state');
       if (state) state.textContent = result.status;
       update();
-      if (!dirty()) document.getElementById('reply-edit-state').textContent = result.notice;
+      if (!dirty()) {
+        editState.textContent = result.notice;
+        if (!dialog) reveal(editState);
+      }
       return true;
     } catch (reason) {
       error.textContent = reason.message;
-      if (dialog) dialog.querySelector('[data-dialog-error]').textContent = reason.message;
+      if (invalidField) {
+        invalidField.setAttribute('aria-invalid', 'true');
+        invalidField.setAttribute('aria-describedby', error.id);
+      }
+      if (dialog) {
+        const message = dialog.querySelector('[data-dialog-error]');
+        message.textContent = reason.message;
+        message.scrollIntoView({block: 'nearest'});
+      } else if (invalidField) resume();
+      else {
+        error.focus({preventScroll: true});
+        reveal(error);
+      }
       return false;
     } finally { busy = false; buttons.forEach(button => button.disabled = false); }
   };
@@ -91,7 +163,12 @@
     publish.showModal();
   });
   publish.querySelector('[data-publish=back]').addEventListener('click', () => publish.close());
-  publish.querySelector('[data-publish=confirm]').addEventListener('click', async () => { if (await save('publish', publish)) publish.close(); });
+  publish.querySelector('[data-publish=confirm]').addEventListener('click', async () => {
+    if (await save('publish', publish)) {
+      publish.close();
+      reveal(editState);
+    }
+  });
   const navigate = url => {
     if (!dirty()) { window.location.assign(url); return; }
     pendingUrl = url;
@@ -105,7 +182,7 @@
     event.preventDefault();
     navigate(anchor.href);
   });
-  document.querySelector('.reply-date-nav form').addEventListener('submit', event => {
+  navigation.addEventListener('submit', event => {
     event.preventDefault();
     const target = new URL(window.location.href);
     target.search = new URLSearchParams(new FormData(event.target)).toString();
@@ -118,6 +195,8 @@
     window.location.assign(pendingUrl);
   }));
   [leave, publish].forEach(dialog => dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); }));
+  leave.addEventListener('close', resume);
+  publish.addEventListener('close', () => { if (dirty() || invalidField) resume(); });
   window.addEventListener('beforeunload', event => { if (dirty() || busy) { event.preventDefault(); event.returnValue = ''; } });
   update();
 })();

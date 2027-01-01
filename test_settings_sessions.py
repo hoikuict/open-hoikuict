@@ -79,7 +79,7 @@ def login(session, actor):
     return authenticate_staff(session, login_id="settings", password=PASSWORD, request=request)
 
 
-@pytest.mark.parametrize("role,count", [(Role.ADMIN, 12), (Role.CAN_EDIT, 2), (Role.VIEW_ONLY, 2)])
+@pytest.mark.parametrize("role,count", [(Role.ADMIN, 13), (Role.CAN_EDIT, 2), (Role.VIEW_ONLY, 2)])
 def test_hub_respects_roles_and_opening_does_not_save(setup, role, count):
     app, client, session, actor, principal = setup
     principal.role = role
@@ -88,19 +88,31 @@ def test_hub_respects_roles_and_opening_does_not_save(setup, role, count):
     assert response.text.count('class="settings-item ') == count
     assert 'href="/classrooms/"' in response.text
     assert 'href="/extended-care-fees/settings"' in response.text
+    for url in ("/garden-diary/settings", "/settings/daily-reflection-deadline"):
+        assert (f'href="{url}"' in response.text) == (role == Role.ADMIN)
     assert session.get(StaffSessionPolicy, 1) is None
     assert session.exec(select(StaffSessionPolicyAudit)).all() == []
     if role != Role.ADMIN:
         assert 'href="/settings/staff-sessions"' not in response.text
-        assert 'href="/settings/daily-reflection-deadline"' not in response.text
-    else:
-        assert 'href="/settings/daily-reflection-deadline"' in response.text
+
+
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.CAN_EDIT, Role.VIEW_ONLY])
+def test_optional_facility_settings_entry_is_admin_only(setup, role):
+    app, client, _, _, principal = setup
+    principal.role = role
+    url = "/facility/example"
+    before = client.get("/settings").text
+    assert url not in before
+    app.state.facility_ui = {"settings": [{"url": url, "title": "追加設定", "description": "確認用"}]}
+    after = client.get("/settings").text
+    assert (f'href="{url}"' in after) == (role == Role.ADMIN)
+    assert after.count('class="settings-item ') == before.count('class="settings-item ') + int(role == Role.ADMIN)
 
 
 def test_disabled_parent_registration_link_hidden(setup, monkeypatch):
     monkeypatch.setenv("HOIKUICT_PARENT_AUTH_MODE", "disabled")
     response = setup[1].get("/settings")
-    assert response.text.count('class="settings-item ') == 11
+    assert response.text.count('class="settings-item ') == 12
     assert 'href="/parent-accounts/registration-qr"' not in response.text
 
 
@@ -232,6 +244,19 @@ def test_longer_policy_cannot_restore_invalid_sessions(setup, reason):
     session.commit()
     save_staff_session_policy(session, SessionPolicy(1440, 24), actor)
     assert resolve_staff_session(session, result.session_token) is None
+
+
+def test_background_requests_check_expiration_without_extending_it(setup):
+    app, client, session, actor, _ = setup
+    save_staff_session_policy(session, SessionPolicy(5, 1), actor)
+    result = login(session, actor)
+    start = ensure_utc(session.exec(select(AuthSession)).one().created_at)
+    app.dependency_overrides.pop(get_current_staff_user)
+    client.cookies.set(LOCAL_STAFF_SESSION_COOKIE, result.session_token)
+    for minute, expected in ((3, 200), (5, 401)):
+        with patch("local_auth.utc_now", return_value=start + timedelta(minutes=minute)):
+            response = client.get("/settings", headers={"X-Background-Request": "1"})
+            assert response.status_code == expected
 
 
 def test_minimum_idle_timeout_refreshes_during_active_use(setup):

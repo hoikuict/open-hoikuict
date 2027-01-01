@@ -17,13 +17,11 @@
 <button
   id="thread-toggle-{{ parent_message.id }}"
   data-reply-level="{{ reply_level }}"
-  data-focus-reply-input
+  data-thread-id="{{ parent_message.id }}"
+  aria-label="返信 {{ reply_count }}件を開く"
   type="button"
-  hx-get="/staff-rooms/threads/{{ parent_message.id }}"
-  hx-target="#thread-panel"
-  hx-swap="innerHTML"
   {% if oob_reply_count is defined and oob_reply_count %}hx-swap-oob="outerHTML"{% endif %}
   class="rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors {{ reply_style }}"
 >
-  返信 {{ reply_count }}件
+  返信を見る（{{ reply_count }}件）
 </button>

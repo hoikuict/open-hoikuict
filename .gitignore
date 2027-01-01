@@ -40,6 +40,9 @@ data/
 .env.local
 *.local
 .local-dev/
+/private_extensions/
+/tools/staff-lunch-preview/
+/tools/garden-manual-preview/
 
 # IDE
 .idea/

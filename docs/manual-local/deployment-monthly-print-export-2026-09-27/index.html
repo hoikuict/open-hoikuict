@@ -1,0 +1,88 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>月案の印刷・Excel出力の本番反映 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="excel">月案の印刷・Excel出力の本番反映</h1>
+<p>後続更新：2026-09-27 13:36 JSTに全様式へ主任印欄を追加した。
+13:54 JSTに画面へ古いJSが届く配信キャッシュの不具合を修正した。
+最新の稼働版は <code>5ae9e04</code>。<a href="/manual/deployment-monthly-asset-cache-2026-09-27/">最新の配備記録</a> を参照。
+以下は13:14時点の配備履歴。</p>
+<p>2026-09-27。ユーザーの「本番に反映しましょう」に基づく配備。
+状態：本番反映完了。2026-09-27 13:14:37 JSTに公開再開、13:14:40に稼働メタデータ、13:14:52に公開URLを独立して確認した。</p>
+<h2 id="_1">配備結果</h2>
+<ul>
+<li>稼働版：<code>696a8609d75a91da5f39c7a4d67d76a9d5dddd0f</code>。</li>
+<li>稼働イメージ：<code>sha256:69e9c87a9f85ba4b0c09e18d7205d369737713eb285bcd928a6ad067ba90d38c</code>。</li>
+<li>配備ソース：<code>/mnt/main/open-hoikuict-pilot/releases/696a8609d75a-20260927T040920Z</code>。</li>
+<li>更新後deployment.json SHA256：<code>6e79466f94b8345d8c2a798d6c7a1f760db7318c765e6f558eaba73c6b1b6090</code>。</li>
+<li>公開URL：https://hikarinomori.hoikuict.net/plans/monthly-library。</li>
+<li>本番Linuxイメージで112テスト成功。実際のgateway・workerを使った架空データの復元試験成功。</li>
+<li>本番DBコピーと切り替え後の読み取り専用検証で、6クラス・36条件の月案表示、印刷・Excelボタン、
+  架空本文によるPDFの日本語フォント埋め込みとExcelのA4横設定を確認した。本番帳票の生成・保存はしていない。</li>
+<li>文例検索とOllama <code>qwen3:8b</code> の2候補生成が成功。AIには架空の条件だけを送り、個人データは送っていない。</li>
+<li>既存バックアップ10件の互換性を確認。アプリ・gateway・backup-worker・restore-workerが正常。</li>
+<li>既存データ、添付13ファイル、Compose、日次02:00のバックアップ設定を保持。</li>
+<li>公開healthzは正常。配信されたJS・CSS・日本語フォントは更新資材とバイト一致。
+  月案ページの未認証アクセスはログイン画面へ遷移することを確認した。</li>
+<li>退避先：<code>/mnt/main/open-hoikuict-pilot/backups/before-monthly-export27-20260927T040920Z</code>。</li>
+<li>ZFS：<code>main/open-hoikuict-pilot/runtime@before-monthly-export27-20260927T040920Z</code>。</li>
+<li>最終証跡：同作業ディレクトリの<code>bundle/verified-completion.json</code>と<code>bundle/public-health-after.json</code>。</li>
+</ul>
+<h2 id="_2">対象と基準</h2>
+<ul>
+<li>対象は合意した印刷調整とExcel出力の13ファイル。検索の表記ゆれ・共有文例追加のモックは含めない。</li>
+<li>実機の稼働版を読み取り確認：<code>579e683c77000ad2238be2cdd3fc3df7513bf8b6</code>。</li>
+<li>基準イメージ：<code>sha256:de594c07a5f75c6512a42932ad9578e2a78436f0457196de956827f22e4e2d52</code>。</li>
+<li>基準deployment.json SHA256：<code>92cc5a31cec887ff9ed56904bfe5db4a09bc956a1705fada5af9bb43f12c799d</code>。</li>
+<li>Compose SHA256：<code>f3cddda31ac5c20b7b7633fa6427e3cce28e21de02d0cb87c7d3d6812a611817</code>。内容は変更しない。</li>
+<li>更新版：<code>696a8609d75a91da5f39c7a4d67d76a9d5dddd0f</code>。</li>
+<li>本番基準の独立した作業コピー：<code>.local-dev/truenas-monthly-export-20260927/source</code>。
+  既存の配備用コピーやモックが参照するソースは変更していない。</li>
+<li>ブランチ：<code>codex/monthly-print-export-20260927-production</code>。</li>
+</ul>
+<h2 id="_3">準備と検証</h2>
+<ul>
+<li>本番基準のコードで、印刷・Excel・月案・AI・通知順・出欠確認・バックアップ・復元等の112テスト成功。</li>
+<li>実機へ約10.6MBのコード、公開依存パッケージ、日本語フォント、配備ツールを転送。
+  実データ、文例コーパス、本番秘密設定は転送していない。</li>
+<li>転送先で28ファイルのSHA256、構文、配備手順10テスト、Compose不変を確認。</li>
+<li>PythonにはReportLab 4.4.9とXlsxWriter 3.2.9だけをオフライン追加。
+  既存パッケージのバージョン不変をビルド時に検証する。</li>
+<li>フォントライセンスは原文を保持。ライセンス原文内の末尾空白は変更していない。</li>
+</ul>
+<h2 id="_4">実行手順</h2>
+<p>転送先：<code>/home/truenas_admin/monthly-export-20260927-696a860</code>。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>python3<span class="w"> </span>/home/truenas_admin/monthly-export-20260927-696a860/start-systemd.py
+</code></pre></div>
+<p>systemdユニット：<code>hoikuict-monthly-export-20260927-696a860</code>。
+開始済みの場合は再実行せず、同ディレクトリの<code>status.json</code>を確認する。</p>
+<p>上記コマンドはユーザーが実行済み。再実行しない。
+スクリプトは実機の基準版・設定・全対象ソースを再照合し、別イメージをビルドする。
+本番停止前に112テスト、架空データでの復元試験、DBコピーでの既存画面と印刷・Excel生成、
+既存バックアップの互換性、文例検索とOllama接続を検証する。
+実機での出力確認には架空の本文だけを使い、本番の園児名簿・帳票本文は出力しない。</p>
+<p>合格後に短時間の公開停止、ZFSスナップショットとDBコピーを取り、アプリとワーカーを切り替える。
+スキーマ変更はなく、既存データ・添付ファイル・バックアップ設定の不変を確認する。
+公開再開前の異常は旧コード・設定へ戻す。DBを過去の状態へ自動上書きしない。</p>
+<p>証跡：<code>.local-dev/truenas-monthly-export-20260927/</code>。
+実プリンターとデスクトップExcelでの最終確認は別途必要。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

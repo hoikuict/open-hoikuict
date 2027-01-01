@@ -1,6 +1,15 @@
-{% from 'shared/_emergency_order.html' import numbers %}
+{% macro daily_numbers(rows) %}
+<ol class="my-2 list-decimal space-y-2 pl-6 text-base font-normal">
+  {% for row in rows %}
+    <li>{{ row.label }}　{{ row.phone }}{% if row.day_only %}（この日だけ）{% endif %}</li>
+  {% endfor %}
+</ol>
+{% endmacro %}
 {% set usual = emergency.usual %}
 {% set answer = emergency.answer if emergency.answer and emergency.answer.mode != 'withdraw' else none %}
+{% set candidates = usual.contacts if usual else [] %}
+{% set use_usual = answer and answer.mode == 'usual' and emergency.use_current_usual %}
+{% set initial = candidates if not answer or use_usual else answer.contacts %}
 {% set mode = form_data.get('emergency_mode', '') %}
 <section data-day-emergency class="rounded-xl border bg-slate-50 p-4">
   <h2 class="font-bold">{{ target_day.month }}月{{ target_day.day }}日の緊急連絡先</h2>
@@ -10,17 +19,19 @@
   {% if answer %}
     <p>この日の連絡先は登録済みです。{{ answer.updated_at|jst_datetime('%m/%d %H:%M') }}　{{ '園で口頭受付' if answer.source == 'oral' else answer.updated_by }}{% if emergency.legacy_answer %}（以前の家族登録）{% endif %}</p>
     <strong>{{ 'この日は連絡順が変わっています' if answer.mode == 'change' else 'いつもどおりです' }}</strong>
-    {{ numbers(answer.contacts) }}
+    {% if use_usual and answer.contacts != initial %}
+      <p class="text-sm">「いつもの連絡順」に登録されている現在の順番を表示しています。</p>
+    {% endif %}
+    {{ daily_numbers(initial) }}
     <details {% if mode %}open{% endif %}><summary>この日の連絡先を変更</summary>
-  {% elif usual %}<p>いつもの連絡順{% if emergency.legacy_usual %}（以前の家族登録）{% endif %}</p>{{ numbers(usual.contacts) }}
+  {% elif usual %}<p>いつもの連絡順{% if emergency.legacy_usual %}（以前の家族登録）{% endif %}</p>{{ daily_numbers(usual.contacts) }}
   {% else %}<p>いつもの連絡順は未登録です。<a class="underline" href="/parent-portal/children/{{ child.id }}/emergency-contacts">いつもの連絡順を登録</a></p>{% endif %}
   <div class="my-3 flex flex-wrap gap-3">
     {% if usual %}<label><input type="radio" name="emergency_mode" value="usual" {% if mode == 'usual' %}checked{% endif %}> {{ 'いつもの順番に戻す' if answer and answer.mode == 'change' else 'いつもどおり' }}</label>{% endif %}
     <label><input type="radio" name="emergency_mode" value="change" {% if mode == 'change' %}checked{% endif %}> 今日は変更する</label>
     {% if answer and not usual %}<label><input type="radio" name="emergency_mode" value="withdraw" {% if mode == 'withdraw' %}checked{% endif %}> この日の回答を取り消す</label>{% endif %}
   </div>
-  {% set candidates = usual.contacts if usual else [] %}
-  {% set initial = answer.contacts if answer and answer.mode == 'change' else candidates %}
+  {% set can_cancel_order = answer is not none %}
   {% include 'parent_portal/_emergency_editor.html' %}
   {% if answer %}<button type="button" data-cancel-emergency class="mt-2 underline">変更をやめる</button></details>{% endif %}
 </section>

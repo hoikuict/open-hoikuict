@@ -1,13 +1,14 @@
 import base64
 import unittest
 import os
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
 from auth import Role, StaffUser
@@ -18,10 +19,10 @@ from testing_helpers import authenticate_mock_staff
 
 class MeetingNoteRouterTests(unittest.TestCase):
     def setUp(self):
+        self.database_folder = tempfile.TemporaryDirectory(prefix='meeting-note-tests-')
         self.engine = create_engine(
-            "sqlite://",
+            'sqlite:///' + str(Path(self.database_folder.name) / 'notes.sqlite'),
             connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
         )
         SQLModel.metadata.create_all(self.engine)
 
@@ -45,6 +46,7 @@ class MeetingNoteRouterTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
         self.engine.dispose()
+        self.database_folder.cleanup()
 
     def test_staff_can_create_and_save_meeting_note(self):
         create_response = self.client.post("/meeting-notes/", follow_redirects=False)
@@ -62,7 +64,7 @@ class MeetingNoteRouterTests(unittest.TestCase):
         save_response = self.client.post(
             f"/meeting-notes/api/{note.id}/save",
             json={
-                "editor_version": 2,
+                "editor_version": 3,
                 "title": "朝会メモ",
                 "content_base64": base64.b64encode(sample_state).decode("utf-8"),
                 "plain_text": "今日の連絡事項を確認しました。",
@@ -89,12 +91,12 @@ class MeetingNoteRouterTests(unittest.TestCase):
         note_id = int(created.headers['location'].rsplit('/', 1)[1])
         revision = self.client.get(f'/meeting-notes/api/{note_id}/content').json()['revision']
         first = self.client.post(f'/meeting-notes/api/{note_id}/save', json={
-            'editor_version': 2,
+            'editor_version': 3,
             'title': '先に保存', 'content_base64': 'AQID', 'plain_text': '新しい本文', 'base_revision': revision,
         })
         self.assertEqual(first.status_code, 200)
         stale = self.client.post(f'/meeting-notes/api/{note_id}/save', json={
-            'editor_version': 2,
+            'editor_version': 3,
             'title': '古い画面', 'content_base64': 'BAUG', 'plain_text': '古い本文', 'base_revision': revision,
         })
         self.assertEqual(stale.status_code, 409)
@@ -105,7 +107,7 @@ class MeetingNoteRouterTests(unittest.TestCase):
             self.assertEqual(note.title, '先に保存')
             self.assertEqual(note.search_text, '新しい本文')
         retried = self.client.post(f'/meeting-notes/api/{note_id}/save', json={
-            'editor_version': 2,
+            'editor_version': 3,
             'title': '統合して保存', 'content_base64': 'BwgJ', 'base_revision': stale.json()['revision'],
         })
         self.assertEqual(retried.status_code, 200)
@@ -208,6 +210,41 @@ class MeetingNoteRouterTests(unittest.TestCase):
         self.assertIn("検索結果: <span", title_response.text)
         self.assertIn("一致する議事録がありません", missing_response.text)
 
+    def test_numeric_search_uses_text_even_when_not_a_valid_id(self):
+        digits = "20261225202612262026"
+        with Session(self.engine) as session:
+            session.add(MeetingNote(id=42, title="進行確認", search_text=f"受付{digits} 出席者²"))
+            session.commit()
+        for query in (digits, "²", "００４２", "0" * 98 + "42"):
+            with self.subTest(query=query):
+                response = self.client.get("/meeting-notes/", params={"q": query})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("進行確認", response.text)
+        for query in (str(2**63 - 1), str(2**63), "9" * 100):
+            with self.subTest(query=query):
+                response = self.client.get("/meeting-notes/", params={"q": query})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("一致する議事録がありません", response.text)
+
+    def test_search_round_trip_keeps_query_and_row_without_accepting_redirects(self):
+        from lxml import html
+        from urllib.parse import parse_qs, urlsplit
+
+        query = "研修 & A+B#1/?state=trashed"
+        with Session(self.engine) as session:
+            session.add(MeetingNote(id=37, title=query, lifecycle_status="archived"))
+            session.commit()
+        params = {"q": query, "state": "archived"}
+        listing = self.client.get("/meeting-notes/", params=params)
+        url = html.fromstring(listing.text).get_element_by_id("meeting-note-37").get("href")
+        self.assertEqual(urlsplit(url).path, "/meeting-notes/37")
+        detail = self.client.get(url)
+        link, = html.fromstring(detail.text).xpath('//a[normalize-space(.)="一覧へ戻る"]/@href')
+        target = urlsplit(link)
+        self.assertEqual(target.path, "/meeting-notes/")
+        self.assertEqual(target.fragment, "meeting-note-37")
+        self.assertEqual(parse_qs(target.query), {k: [v] for k, v in params.items()})
+
     def test_websocket_broadcasts_updates_to_other_editors(self):
         with Session(self.engine) as session:
             note = MeetingNote(title="共同編集テスト")
@@ -222,8 +259,8 @@ class MeetingNoteRouterTests(unittest.TestCase):
                 user_id=UUID("00000000-0000-0000-0000-000000000002"),
                 name="別ブラウザー職員",
             )
-            with self.client.websocket_connect(f"/meeting-notes/ws/{note_id}?editor_version=2") as ws_one:
-                with second_browser.websocket_connect(f"/meeting-notes/ws/{note_id}?editor_version=2") as ws_two:
+            with self.client.websocket_connect(f"/meeting-notes/ws/{note_id}?editor_version=3") as ws_one:
+                with second_browser.websocket_connect(f"/meeting-notes/ws/{note_id}?editor_version=3") as ws_two:
                     payload = b"\x00\x01\x02sync"
                     ws_one.send_bytes(payload)
                     self.assertEqual(ws_two.receive_bytes(), payload)

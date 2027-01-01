@@ -1,0 +1,52 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>よくある質問 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">よくある質問</h1>
+<h2 id="_2">現在どこまで使えますか？</h2>
+<p>園児・家庭、登降園、日次連絡、健康記録、保育計画、請求、職員の共有に加え、職員・保護者のパスワード認証、共通QR登録、Web Push、端末監視などを実装しています。<a href="/manual/features/">機能と実装状況</a>で制限と後続計画を確認できます。</p>
+<p>TrueNASでの実機検証・更新記録もありますが、施設での利用開始には<a href="/manual/pilot-deployment-spec-v2/">運用試験の受入条件</a>と復元確認が必要です。</p>
+<h2 id="db">空DBで起動すると職員を選べません</h2>
+<p>通常起動は業務デモデータを投入しません。画面確認用のモックは<a href="/manual/demo-data/">専用DBへのデモ投入</a>、認証版は<a href="/manual/environment-profiles/#bootstrap">初期管理者作成</a>へ進みます。すでに職員がいるDBを初期化する必要はありません。</p>
+<h2 id="start_betaps1">start_beta.ps1が仮想環境を見つけません</h2>
+<p>スクリプトは <code>venv\Scripts\python.exe</code> を使います。<code>.venv</code> で作成している場合は、そのPythonからUvicornを起動する方法を<a href="/manual/environment-profiles/">環境設定</a>で確認してください。</p>
+<h2 id="db_1">β用DBに作ったはずの管理者が見つかりません</h2>
+<p>CLIへβ用の環境変数が渡っているか確認します。<code>scripts.auth_user</code> はアプリのdotenv読込を通りません。<a href="/manual/environment-profiles/#bootstrap">β設定を読んでからCLIをimportする手順</a>を使い、アプリと同じDBを指定してください。</p>
+<h2 id="_3">同じ家族なのに、きょうだいが表示されません</h2>
+<p>家族への所属は園児の閲覧許可を意味しません。園が保護者アカウントから対象園児を明示的に紐付けます。<a href="/manual/accounts/">アカウントガイド</a>を参照してください。</p>
+<h2 id="_4">保護者登録のメールが届きません</h2>
+<p>ローカルβの既定は実送信しない <code>capture</code> です。実機ではSMTP設定、登録アドレス、迷惑メール、認証管理の配送履歴を確認します。共通QR受付の状態や再送制限は<a href="/manual/parent-public-registration/">共通QR登録</a>を参照してください。</p>
+<h2 id="_5">お知らせやアンケートも自動でプッシュされますか？</h2>
+<p>現在の業務通知は「出欠確認のお願い」が対象です。すべてのお知らせやアンケートへの自動通知はありません。<a href="/manual/notifications/">通知ガイド</a>にプッシュ・メールの条件をまとめています。</p>
+<h2 id="_6">通知サービスが受け付けたら、端末に届いたと判断できますか？</h2>
+<p>サービス受付と端末表示は別です。実際の表示・タップと、表示・クリック報告を確認します。<a href="/manual/parent-push-real-device-test/">実機確認手順</a>を使って端末ごとに記録してください。</p>
+<h2 id="csv">CSVで全データを移行・バックアップできますか？</h2>
+<p>通常のCSV/Excelはマスタ系データが対象で、認証情報・履歴・添付などを網羅しません。<a href="/manual/family-guardian-csv-guide/">家庭・園児CSV</a>はファイルごとの検証・確定です。移行元IDを使うCSV一式の一括移行は未実装です。復旧用には<a href="/manual/backup-restore-spec/">バックアップ・復元</a>を使います。</p>
+<h2 id="_7">延長料金が過去分まで変わりません</h2>
+<p>設定や計算モードの変更だけでは過去の料金を再計算しません。対象月の状態を確認して再計算します。確定・調整・転送済みの保護条件は<a href="/manual/extended-care-fee-spec/">料金仕様</a>と<a href="/manual/extended-care-billing-transfer-spec/">請求転送仕様</a>を確認します。</p>
+<h2 id="postgresql">PostgreSQLで使えますか？</h2>
+<p>正式対応はSQLiteです。非SQLiteの外部スキーマ管理には明示設定が必要で、正式なマルチDB移行手順はありません。<a href="/manual/architecture/">コード構成・データ保存</a>を参照してください。</p>
+<h2 id="_8">デモや不具合報告に実データを使ってよいですか？</h2>
+<p>架空データを使ってください。スクリーンショットやログにも名前・連絡先・健康情報・秘密値を含めません。<a href="/manual/privacy/">個人情報・ダミーデータ</a>を確認してください。</p>
+<h2 id="_9">ライセンスと連絡先は？</h2>
+<p>リポジトリにはMIT Licenseを置いています。不具合・改善案はGitHub Issues、セキュリティ問題は非公開のメール窓口へ連絡してください。<a href="/manual/license/">ライセンス・問い合わせ</a>に案内があります。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

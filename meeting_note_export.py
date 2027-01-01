@@ -1,5 +1,6 @@
 """Convert the visible Quill document to DOCX or Markdown without changing the note."""
 import base64
+import math
 from io import BytesIO
 import re
 from urllib.parse import quote, urlsplit
@@ -35,7 +36,15 @@ def normalize_table(value):
         for cell in row:
             if not isinstance(cell, str) or len(cell) > 16000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", cell):
                 raise ValueError("表のセルの内容を確認してください。")
-    return {"version": 1, "header": value["header"], "rows": rows}
+    result = {"version": 1, "header": value["header"], "rows": rows}
+    if "column_widths" in value:
+        widths = value["column_widths"]
+        if (not isinstance(widths, list) or len(widths) != columns
+                or any(type(width) not in (int, float) or not math.isfinite(width) or not 0 < width <= 100 for width in widths)
+                or abs(sum(widths) - 100) > .001):
+            raise ValueError("表の列幅を確認してください。")
+        result["column_widths"] = widths
+    return result
 
 
 def blocks_from_ops(ops):
@@ -190,15 +199,15 @@ def export_note(title, ops, format_name):
             output_table = document.add_table(rows=len(table["rows"]), cols=len(table["rows"][0]))
             output_table.style = "Table Grid"
             output_table.autofit = False
-            width = Mm(166 / len(table["rows"][0]))
-            for column in output_table.columns:
+            widths = [Mm(166 * fraction / 100) for fraction in table.get("column_widths", [100 / len(table["rows"][0])] * len(table["rows"][0]))]
+            for column, width in zip(output_table.columns, widths):
                 column.width = width
             for index, (output_row, values) in enumerate(zip(output_table.rows, table["rows"])):
                 properties = output_row._tr.get_or_add_trPr()
                 properties.append(OxmlElement("w:cantSplit"))
                 if table["header"] and index == 0:
                     properties.append(OxmlElement("w:tblHeader"))
-                for cell, text in zip(output_row.cells, values):
+                for cell, text, width in zip(output_row.cells, values, widths):
                     cell.width = width
                     cell.text = text
                     if table["header"] and index == 0:

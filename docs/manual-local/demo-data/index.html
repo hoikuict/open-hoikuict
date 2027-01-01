@@ -1,0 +1,200 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>100人規模デモデータ仕様 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="100">100人規模デモデータ仕様</h1>
+<ul>
+<li>現況確認日: 2026年9月13日</li>
+<li>外国籍想定家庭・照合用氏名データ: 実装済み</li>
+<li>保護者登録状態サンプル: seedへの追加は計画（認証・登録の機能自体は実装済み）</li>
+</ul>
+<h2 id="_1">概要</h2>
+<p>このデモデータは、定員100人規模の保育園を想定した架空データです。開発、画面確認、デモ、テストデータ設計のたたき台として利用できます。</p>
+<h2 id="_2">クラス構成</h2>
+<table>
+<thead>
+<tr>
+<th>クラス</th>
+<th style="text-align: right;">人数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ひよこ組（0歳児）</td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr>
+<td>りす組（1歳児）</td>
+<td style="text-align: right;">12</td>
+</tr>
+<tr>
+<td>うさぎ組（2歳児）</td>
+<td style="text-align: right;">18</td>
+</tr>
+<tr>
+<td>ぱんだ組（3歳児）</td>
+<td style="text-align: right;">22</td>
+</tr>
+<tr>
+<td>きりん組（4歳児）</td>
+<td style="text-align: right;">22</td>
+</tr>
+<tr>
+<td>ぞう組（5歳児）</td>
+<td style="text-align: right;">20</td>
+</tr>
+<tr>
+<td>合計</td>
+<td style="text-align: right;">100</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_3">含まれるデータ</h2>
+<ul>
+<li>園児100人</li>
+<li>家庭84世帯</li>
+<li>保護者アカウント156件</li>
+<li>外国籍想定家庭9世帯（全家庭の10.7％）</li>
+<li>同梱CSVの登降園・日次連絡は2026-04-13〜2026-05-15。seedでは実行日基準の期間も動的生成（後述）</li>
+<li>欠席、病欠、私用欠席、連絡未提出のケース</li>
+<li>登降園時刻、迎え予定者、予定降園時刻</li>
+<li>延長保育料金ルール、日別自動計算、確認・調整済みサンプル</li>
+<li>出欠確認と不整合アラート</li>
+<li>お知らせ配信、既読</li>
+<li>職員、カレンダー、施設予定</li>
+<li>健康情報、アレルギー、健診記録</li>
+<li>園児情報変更申請</li>
+<li>保護者アンケート</li>
+</ul>
+<h2 id="_4">ファイル構成</h2>
+<ul>
+<li><code>demo_data/import_compatible/</code>: 既存のインポート機能に合わせたCSV</li>
+<li><code>demo_data/full/</code>: 各モデルに近い列名の詳細CSV</li>
+<li><code>scripts/seed_demo_100.py</code>: 詳細CSVをSQLite DBへ投入するスクリプト</li>
+<li><code>scripts/materialize_demo_identity_scenarios.py</code>: 固定9家庭の氏名シナリオをCSVへ再反映する保守スクリプト</li>
+<li><code>demo_data/summary.json</code>: 件数と生成条件</li>
+</ul>
+<h2 id="_5">使い方</h2>
+<p><a href="/manual/development/">開発手順</a>で専用DBの <code>HOIKUICT_DATABASE_URL</code> を設定してから実行します。CLIを実行するシェルにもDB設定が必要です。アプリの通常起動はシードを実行しません。</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>scripts.seed_demo_100<span class="w"> </span>--wipe-all
+uvicorn<span class="w"> </span>main:app<span class="w"> </span>--reload
+</code></pre></div>
+<p><code>--wipe-all</code> は対応テーブルの既存データを削除します。ローカルのデモDB以外では使わないでください。</p>
+<h2 id="_6">既存インポート機能で読み込む場合</h2>
+<p>以下の順番で <code>demo_data/import_compatible/</code> のCSVを読み込んでください。</p>
+<ol>
+<li><code>classrooms.csv</code></li>
+<li><code>families.csv</code></li>
+<li><code>children.csv</code></li>
+<li><code>parent_accounts.csv</code></li>
+<li><code>parent_child_links.csv</code></li>
+</ol>
+<p>この方法では、登降園・保護者連絡・健康情報などの詳細データは入りません。詳細データまで入れる場合は seed スクリプトを使います。</p>
+<h2 id="_7">整合性の前提</h2>
+<ul>
+<li>カレンダー予定は、実行月の前後2か月（合計5か月）に月6件ずつ動的生成します。</li>
+<li>登降園・出欠確認・アラートは、実行日の3か月前から当日までの平日と、曜日にかかわらず実行当日に動的生成します。</li>
+<li>保護者からの日次連絡も同じ期間に生成し、出席・病欠・私用欠席を出欠確認と一致させます。未提出状態の確認用に、一部は意図的に生成しません。</li>
+<li>登園、病欠、私用欠席、未確認を一定割合で混ぜています。同じ園児・日付では同じ擬似ランダム結果になり、再実行しても重複しません。</li>
+<li>園児名と保護者アカウント名の同姓同名は、それぞれ最大2組・各2人までです。seed 時にもこの上限を検証します。</li>
+<li>延長保育料金ルールと日別料金は、seed スクリプトが登降園記録から生成します。</li>
+<li><code>import_compatible/</code> のCSVは、既存インポート画面で新規登録する想定のため、ID列を空欄にしています。</li>
+<li><code>full/</code> の <code>created_by</code> や <code>reviewed_by</code> には、ユーザーIDではなく画面表示用の担当者名を入れている列があります。</li>
+</ul>
+<h2 id="_8">外国籍想定家庭と氏名表記</h2>
+<p>保護者メール招待と氏名照合の確認用に、84家庭のうち9家庭（10.7％）を外国籍想定シナリオとする。この割合は園児数ではなく家庭数を分母にする。</p>
+<p>ここでいう「外国籍想定」は架空データのシナリオ分類であり、認可や認証に使う<code>nationality</code>項目は追加しない。次の条件で対象家庭を判定する。</p>
+<ul>
+<li>家庭内の保護者または園児に<code>registration_verification_name_type=latin</code>が1件以上あれば対象家庭と数える。</li>
+<li>対象9家庭は固定し、seed実行のたびにランダムで入れ替えない。</li>
+<li>原則として対象家庭の保護者・園児には英字の照合用氏名を設定する。</li>
+<li>9家庭のうち少なくとも2家庭は、日本人・外国人の保護者がいる想定のカナ／英字混在家庭とする。</li>
+<li>9家庭のうち少なくとも2家庭は兄弟姉妹が在園する家庭とし、同じ家庭でも<code>ParentChildLink</code>を明示的に作る。</li>
+<li>正式表示名と照合用氏名を分離し、外字に依存する漢字を照合用データへ入れない。</li>
+<li>英字氏名には、複数語、ハイフン、アポストロフィ、大文字・小文字、アクセント付きラテン文字の確認例を偏りなく含める。</li>
+<li>メールアドレス、電話番号、住所、勤務先を含め、すべて架空とする。メールは予約済みの例示用ドメインを使い、実在宛先へ配送しない。</li>
+<li>人物像を病気、欠席、支払い遅延等の否定的シナリオへ偏らせない。</li>
+</ul>
+<p><code>demo_data/full/children.csv</code>、<code>parent_accounts.csv</code>およびインポート互換CSVに照合用氏名・表記種別を実装済みである。通常は同梱CSVをそのまま使用し、固定シナリオ定義を変更した場合だけ次を実行してCSVを再生成する。</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>scripts/materialize_demo_identity_scenarios.py
+</code></pre></div>
+<p>正式氏名・カナ氏名の列構成は維持し、対象の9家庭は架空の英字氏名へ置換する。インポート機能は新しい2列を読み書きでき、2列のない従来CSVも引き続き受け付ける。</p>
+<h3 id="_9">保護者登録状態のサンプル</h3>
+<p>次の状態配分はseedへの追加計画である。保護者登録申請モデルと認証機能は実装済みだが、この状態配分の自動生成とは区別する。生のtoken、平文パスワード、実際に配送可能なメールはseedへ含めない。</p>
+<table>
+<thead>
+<tr>
+<th>状態</th>
+<th style="text-align: right;">最低家庭数</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未招待</td>
+<td style="text-align: right;">1</td>
+<td>招待送信画面</td>
+</tr>
+<tr>
+<td>招待済み</td>
+<td style="text-align: right;">1</td>
+<td>招待期限・再送画面</td>
+</tr>
+<tr>
+<td>園確認待ち・全項目一致</td>
+<td style="text-align: right;">2</td>
+<td>承認操作</td>
+</tr>
+<tr>
+<td>園確認待ち・不一致あり</td>
+<td style="text-align: right;">1</td>
+<td>承認不可・再招待</td>
+</tr>
+<tr>
+<td>承認済み・設定待ち</td>
+<td style="text-align: right;">1</td>
+<td>パスワード設定待ち</td>
+</tr>
+<tr>
+<td>登録完了</td>
+<td style="text-align: right;">2</td>
+<td>英字氏名での通常ログイン・ポータル表示</td>
+</tr>
+<tr>
+<td>期限切れまたは却下</td>
+<td style="text-align: right;">1</td>
+<td>再送・監査画面</td>
+</tr>
+</tbody>
+</table>
+<h3 id="seed">seed受入条件</h3>
+<ul>
+<li>家庭総数84、外国籍想定家庭9を検証し、件数がずれた場合はseedを失敗させる。</li>
+<li><code>registration_verification_name_type</code>が<code>kana</code>または<code>latin</code>以外なら失敗させる。</li>
+<li><code>latin</code>対象者の照合用氏名が空、または漢字だけの場合は失敗させる。</li>
+<li>招待対象保護者と、紐付く園児1名以上に照合用氏名がなければ失敗させる。</li>
+<li><code>demo_data/summary.json</code>へ対象家庭数、割合、カナ／英字人数、混在家庭数、兄弟家庭数、登録状態別件数を出力する。</li>
+<li>モック版・テスト版・デモ版で同じ固定データを使い、β版へ投入する場合はβ専用DBへ明示的にseedする。既存βデータを起動時に自動上書きしない。</li>
+</ul>
+<h2 id="_10">注意</h2>
+<p>このデータは実在情報ではありません。ただし、本番に近い画面確認ができるよう、家庭、勤務先、体調、欠席、アレルギーなどを含めています。外部公開デモで利用する場合も、表示内容が誤解を招かないよう「ダミーデータ」と明記してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -8,12 +8,15 @@
 </li>
 {% endmacro %}
 <div data-order-editor>
-  <p class="mb-2 text-sm">園から先に電話してほしい順に並べてください。</p>
+  {% if not in_dialog %}<p class="mb-2 text-sm">園から先に電話してほしい順に並べてください。</p>{% endif %}
   <ol class="list-decimal pl-6">{% if 'emergency_rows' in form_data and (base_editor or form_data.get('emergency_mode') == 'change' or current_user) %}{% for label, phone in form_data.emergency_rows %}{{ row(label, phone) }}{% endfor %}
     {% else %}{% for item in initial %}{{ row(item.label, item.phone, item.optional_extra) }}{% endfor %}{% endif %}</ol>
   <template>{{ row() }}</template>
-  {% if candidates %}<details class="mb-2"><summary>{{ '台帳の電話番号から選ぶ' if base_editor else 'いつもの連絡先から選ぶ' }}</summary>
+  {% if can_cancel_order %}
+    <template data-registered-order>{% for item in initial %}{{ row(item.label, item.phone) }}{% endfor %}</template>
+  {% endif %}
+  {% if candidates %}<details class="mb-2"><summary>{{ '台帳の電話番号から選ぶ' if base_editor or (in_dialog and not emergency.usual) else 'いつもの連絡先から選ぶ' }}</summary>
     {% for item in candidates %}<button type="button" class="m-1 rounded border p-2" data-add data-label="{{ item.label }}" data-phone="{{ item.phone }}">{{ item.label }}　{{ item.phone }}</button>{% endfor %}</details>{% endif %}
   <button type="button" class="rounded border bg-white p-2" data-add>{{ '連絡先を追加' if base_editor else 'この日だけの連絡先を追加' }}</button>
 </div>
-<script src="{{ static_asset_url('js/family-emergency.js') }}" defer></script>
+{% if not in_dialog %}<script src="{{ static_asset_url('js/family-emergency.js') }}" defer></script>{% endif %}

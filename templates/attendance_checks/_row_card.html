@@ -1,6 +1,6 @@
 {% set detail_id = "attendance-check-detail-" ~ row.child.id %}
 {% set state_labels = {'present':'在園','departed':'降園','absent':'お休み','pending':'未登園'} %}
-<article id="attendance-check-row-{{ row.child.id }}" class="check-row {% if row.alarm_is_active %}alarm{% endif %}">
+<article id="attendance-check-row-{{ row.child.id }}" data-check-child="{{ row.child.id }}" class="check-row {% if row.alarm_is_active %}alarm{% endif %}">
   <div class="check-summary">
     <div class="check-name"><strong>{{ row.child.full_name }}</strong>{% if row.alarm_is_active %}<span class="alarm-dot" title="{{ row.alarm_reasons|join(' / ') }}">●</span>{% endif %}<small>{{ row.classroom_name }}</small></div>
     <span class="check-category state-{{ row.attendance_state }}">{{ state_labels[row.attendance_state] }}</span>
@@ -13,13 +13,15 @@
         <input type="hidden" name="date" value="{{ target_date_value }}"><input type="hidden" name="status" value="{{ option.value }}">
         <input type="hidden" name="layout" value="{{ selected_layout }}"><input type="hidden" name="filter" value="{{ selected_filter }}"><input type="hidden" name="classroom_id" value="{{ selected_classroom_id_value }}">
         <input type="hidden" name="notify_parent" value="false"><input type="hidden" name="reason" value="">
-        <button type="button" data-status-key="{{ option.value }}" data-child-name="{{ row.child.full_name }}" data-requires-reason="{{ 'true' if row.verification else 'false' }}" aria-pressed="{{ 'true' if row.verification and row.verification_key == option.value else 'false' }}" onclick="openVerificationDialog(this)">{{ option.label }}</button>
+        <button type="button" data-status-key="{{ option.value }}" data-child-name="{{ row.child.full_name }}" data-requires-reason="{{ 'true' if row.verification else 'false' }}" aria-pressed="{{ 'true' if row.verification and row.verification_key == option.value else 'false' }}">{{ option.label }}</button>
       </form>
       {% endfor %}
       {% else %}<span data-readonly-status="{{ row.verification_key }}" class="border border-slate-200 bg-white rounded px-2 py-1">{{ row.verification_label }}</span>{% endif %}
     </div>
-    <button class="check-open" type="button" aria-controls="{{ detail_id }}" aria-expanded="false" onclick="const d=document.getElementById(this.getAttribute('aria-controls')); const open=d.classList.toggle('hidden')===false; this.setAttribute('aria-expanded',String(open)); this.textContent=open?'閉じる':'詳細';">詳細</button>
+    <button class="check-open" type="button" aria-controls="{{ detail_id }}" aria-expanded="false">詳細</button>
   </div>
+  {% if row.child.id in pinned %}<p data-check-pinned>表示条件から外れました。詳細を閉じると一覧から外れます。</p>{% endif %}
+  <p data-check-result role="status" hidden></p>
   <div id="{{ detail_id }}" class="mt-4 hidden rounded-xl border border-slate-200 bg-slate-50 p-4">
     {% if (row.has_check_in or row.check_out_at) and current_user.can_edit %}<a class="mb-3 inline-block text-sm text-rose-700 underline" href="/attendance/{{ row.child.id }}/correction?date={{ target_date_value }}&amp;return_to=checks&amp;return_query={{ return_query|urlencode }}">誤打刻を取り消す</a>{% endif %}
     <div class="grid gap-4 sm:grid-cols-2">
@@ -85,10 +87,10 @@
       </section>
     </div>
     <section class="mt-4 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
-      <h3 class="font-semibold text-slate-800">電話・口頭連絡の受付</h3>
+      <h3 class="font-semibold text-slate-800">電話・口頭連絡の受付 <span data-check-draft hidden>未記録の入力あり</span></h3>
       <p class="text-sm text-slate-600">対象日 {{ target_date_value }}。目視確認と同じ欠席理由の受付がある場合、「保護者連絡なし」のアラームを解消します。打刻などの不一致は別途確認してください。</p>
       {% if current_user.can_manage_attendance_checks %}
-      <form method="post" action="/attendance-checks/{{ row.child.id }}/contact-confirmation" class="flex flex-wrap items-end gap-3">
+      <form data-contact="received" autocomplete="off" method="post" action="/attendance-checks/{{ row.child.id }}/contact-confirmation" class="flex flex-wrap items-end gap-3">
         <input type="hidden" name="date" value="{{ target_date_value }}">
         <input type="hidden" name="layout" value="{{ selected_layout }}"><input type="hidden" name="filter" value="{{ selected_filter }}"><input type="hidden" name="classroom_id" value="{{ selected_classroom_id_value }}">
         <label class="text-sm">連絡方法<select name="method" required class="block rounded border p-2"><option value="phone">電話</option><option value="in_person">口頭</option></select></label>
@@ -96,8 +98,9 @@
         <label class="min-w-48 flex-1 text-sm">連絡内容<input name="note" required maxlength="1000" placeholder="誰から、どのような連絡を受けたか" class="block w-full rounded border p-2"></label>
         <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white">連絡受付を記録</button>
       </form>
+      <p data-contact-result role="status" hidden></p>
       {% if row.contact_confirmation %}
-      <form method="post" action="/attendance-checks/{{ row.child.id }}/contact-confirmation" class="flex flex-wrap items-end gap-3">
+      <form data-contact="revoked" autocomplete="off" method="post" action="/attendance-checks/{{ row.child.id }}/contact-confirmation" class="flex flex-wrap items-end gap-3">
         <input type="hidden" name="date" value="{{ target_date_value }}"><input type="hidden" name="action" value="revoked"><input type="hidden" name="confirmation_id" value="{{ row.contact_confirmation.id }}">
         <input type="hidden" name="layout" value="{{ selected_layout }}"><input type="hidden" name="filter" value="{{ selected_filter }}"><input type="hidden" name="classroom_id" value="{{ selected_classroom_id_value }}">
         <label class="text-sm">取消理由<input name="note" required maxlength="1000" class="ml-2 rounded border p-2"></label>

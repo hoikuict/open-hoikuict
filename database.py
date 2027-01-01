@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import contextmanager
 from datetime import date, timedelta
+from pathlib import Path
 
 from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import Connection, make_url
@@ -50,9 +52,20 @@ def get_session():
 
 def create_db_and_tables() -> None:
     import models  # noqa: F401
+    import garden_diary_models  # noqa: F401
     import class_kiosk.models  # noqa: F401
     import child_records.models  # noqa: F401
     import plan_docs.db_models  # noqa: F401
+
+    private = None
+    private_tables = set()
+    if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") == "1":
+        from private_extensions import schema as private
+        private_tables = {model.__tablename__ for model in private.checked_models()}
+    # SQLModel metadata is process-wide and may include an option imported by
+    # another tool. Only the explicitly installed models belong in this DB.
+    tables = {name: table for name, table in SQLModel.metadata.tables.items()
+              if not name.startswith("ext_") or name in private_tables}
 
     if engine.dialect.name != "sqlite":
         if os.getenv("HOIKUICT_ALLOW_UNMANAGED_SCHEMA") != "1":
@@ -60,16 +73,21 @@ def create_db_and_tables() -> None:
                 "組み込みマイグレーションはSQLite専用です。"
                 "他DBではHOIKUICT_ALLOW_UNMANAGED_SCHEMA=1と外部管理済みスキーマが必要です。"
             )
-        _validate_unmanaged_schema()
+        _validate_required_schema("外部管理", tables)
+        if private:
+            private.after_startup(engine)
         return
 
+    _check_private_tables_before_creation()
     _enable_sqlite_wal()
-    SQLModel.metadata.create_all(engine)
+    _check_parent_health_tables_before_creation()
+    SQLModel.metadata.create_all(engine, tables=list(tables.values()))
     _check_billing_retry_index()
     _migrate_family_archive()
     _migrate_add_child_columns()
     _migrate_add_child_health_profile_columns()
     _migrate_add_attendance_columns()
+    _migrate_guardian_terminal_visibility()
     _migrate_guardian_confirmation_columns()
     _migrate_pickup_history_columns()
     _migrate_add_daily_contact_columns()
@@ -93,11 +111,13 @@ def create_db_and_tables() -> None:
     _migrate_plan_document_action_columns()
     _migrate_plan_review_notification_columns()
     _migrate_parent_push_delivery_columns()
-    _migrate_billing_fee_labels()
     _migrate_zengin_workflow()
     _migrate_care_certification_and_extended_care_columns()
     _migrate_extended_care_billing_transfer()
+    _validate_required_schema("SQLite", tables)
     _validate_sqlite_foreign_keys()
+    if private:
+        private.after_startup(engine)
 
 
 def _migrate_observation_sharing_columns() -> None:
@@ -145,6 +165,28 @@ def _enable_sqlite_wal() -> None:
         raise RuntimeError(f"SQLite WALを有効化できませんでした: journal_mode={mode}")
 
 
+def _check_private_tables_before_creation() -> None:
+    from scripts.backup_validation import private_checks
+
+    with engine.connect() as conn:
+        storage = Path(os.getenv("HOIKUICT_STORAGE_ROOT", "storage"))
+        attachments = private_checks(conn.connection.driver_connection, storage)
+        if any(result["status"] == "failed" for result in attachments.values()):
+            raise RuntimeError("追加機能の原本・添付と台帳が一致しません。復元元を確認してください。")
+
+
+def _check_parent_health_tables_before_creation() -> None:
+    # A first installation interrupted between the two empty tables can resume.
+    # Once either table holds data, do not silently replace its missing counterpart.
+    with engine.connect() as conn:
+        tables = conn.exec_driver_sql(
+            "SELECT name FROM sqlite_schema WHERE type='table' "
+            "AND name IN ('parent_health_records', 'parent_health_record_events')"
+        ).scalars().all()
+        if len(tables) == 1 and conn.exec_driver_sql(f"SELECT 1 FROM {tables[0]} LIMIT 1").first():
+            raise RuntimeError("保護者の健診・予防接種記録と変更履歴の一方がありません。復元元を確認してください。")
+
+
 def _check_billing_retry_index() -> None:
     # create_all creates the new table and its indexes together on upgrade, but
     # does not verify constraints on a table that already exists.
@@ -163,12 +205,12 @@ def _validate_sqlite_foreign_keys() -> None:
         raise RuntimeError(f"SQLite外部キー違反があります: {sample}")
 
 
-def _validate_unmanaged_schema() -> None:
+def _validate_required_schema(label: str, tables) -> None:
     db_inspector = inspect(engine)
     existing_tables = set(db_inspector.get_table_names())
-    missing_tables = sorted(set(SQLModel.metadata.tables) - existing_tables)
+    missing_tables = sorted(set(tables) - existing_tables)
     missing_columns: list[str] = []
-    for table_name, table in SQLModel.metadata.tables.items():
+    for table_name, table in tables.items():
         if table_name not in existing_tables:
             continue
         existing_columns = {item["name"] for item in db_inspector.get_columns(table_name)}
@@ -177,9 +219,20 @@ def _validate_unmanaged_schema() -> None:
                 missing_columns.append(f"{table_name}.{column_name}")
     if missing_tables or missing_columns:
         raise RuntimeError(
-            "外部管理スキーマが不足しています: "
+            f"{label}スキーマが不足しています: "
             f"tables={missing_tables[:10]}, columns={missing_columns[:20]}"
         )
+
+
+@contextmanager
+def _sqlite_backfill():
+    """Keep the column and its initial values in one SQLite transaction."""
+    with engine.begin() as conn:
+        # In sqlite3 legacy mode SQLAlchemy's logical begin does not issue
+        # BEGIN before DDL. Acquire the write lock before inspecting columns.
+        if not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        yield conn
 
 
 def _table_columns(table_name: str, connection: Connection | None = None) -> list[str]:
@@ -222,8 +275,8 @@ def _migrate_add_child_columns() -> None:
 
 def _migrate_add_child_health_profile_columns() -> None:
     try:
-        with engine.connect() as conn:
-            cols = _table_columns("child_health_profiles")
+        with _sqlite_backfill() as conn:
+            cols = _table_columns("child_health_profiles", conn)
             if not cols:
                 return
             boolean_columns = (
@@ -247,16 +300,17 @@ def _migrate_add_child_health_profile_columns() -> None:
                     text("ALTER TABLE child_health_profiles ADD COLUMN other_management_items VARCHAR")
                 )
 
-            # Carry forward only legacy values whose meaning is equivalent.
-            if "epipen_required" in cols:
+            # After the initial transfer, staff corrections own the new flags.
+            if "has_epipen" not in cols and "epipen_required" in cols:
                 conn.execute(
                     text(
                         "UPDATE child_health_profiles SET has_epipen = 1 "
                         "WHERE epipen_required = 1"
                     )
                 )
-            allergy_cols = _table_columns("child_allergies")
-            if {"child_id", "is_active"}.issubset(allergy_cols):
+            if "has_allergy" not in cols and {"child_id", "is_active"}.issubset(
+                _table_columns("child_allergies", conn)
+            ):
                 conn.execute(
                     text(
                         "UPDATE child_health_profiles SET has_allergy = 1 "
@@ -267,7 +321,6 @@ def _migrate_add_child_health_profile_columns() -> None:
                         ")"
                     )
                 )
-            conn.commit()
     except Exception as exc:
         _log_migration_skip("child health profile column", exc)
 
@@ -289,13 +342,34 @@ def _migrate_add_attendance_columns() -> None:
         _log_migration_skip("attendance column", exc)
 
 
+def _migrate_guardian_terminal_visibility() -> None:
+    with _sqlite_backfill() as conn:
+        if "hidden_at" not in _table_columns("guardian_terminal_status", conn):
+            conn.exec_driver_sql("ALTER TABLE guardian_terminal_status ADD COLUMN hidden_at DATETIME")
+
+
 def _migrate_guardian_confirmation_columns() -> None:
-    columns = _table_columns("attendance_records")
-    if not columns:
-        return
-    with engine.begin() as conn:
-        if "pickup_snack_confirmed" not in columns:
+    with _sqlite_backfill() as conn:
+        columns = _table_columns("attendance_records", conn)
+        if not columns:
+            return
+        adding_confirmation = "pickup_snack_confirmed" not in columns
+        if adding_confirmation:
             conn.execute(text("ALTER TABLE attendance_records ADD COLUMN pickup_snack_confirmed BOOLEAN NOT NULL DEFAULT 0"))
+        # In the old two-column upgrade the first ALTER could commit on its
+        # own. Only recover that exact, all-default intermediate layout.
+        interrupted = (
+            columns[-1] == "pickup_snack_confirmed"
+            and "actual_pickup_person" not in columns
+            and conn.exec_driver_sql(
+                "SELECT type, [notnull], dflt_value FROM pragma_table_info('attendance_records') "
+                "WHERE name = 'pickup_snack_confirmed'"
+            ).one() == ("BOOLEAN", 1, "0")
+            and not conn.exec_driver_sql(
+                "SELECT 1 FROM attendance_records WHERE pickup_snack_confirmed <> 0 LIMIT 1"
+            ).first()
+        )
+        if adding_confirmation or interrupted:
             # Existing false values meant 'not needed'; retain that interpretation.
             conn.execute(text("UPDATE attendance_records SET pickup_snack_confirmed = 1"))
         if "actual_pickup_person" not in columns:
@@ -504,64 +578,10 @@ def _migrate_add_calendar_columns() -> None:
                         "BOOLEAN DEFAULT 0 NOT NULL"
                     )
                 )
-                conn.execute(
-                    text(
-                        "UPDATE users SET can_manage_billing_accounts = 1 "
-                        "WHERE email IN ('office@example.com', 'office@demo.open-hoikuict.example')"
-                    )
-                )
+            # Sample users get their permissions and origin in the explicit
+            # seeding paths. A matching address does not establish provenance.
             if user_cols and "provisioning_source" not in user_cols:
                 conn.execute(text("ALTER TABLE users ADD COLUMN provisioning_source VARCHAR DEFAULT 'manual'"))
-                user_cols.append("provisioning_source")
-            if user_cols and "provisioning_source" in user_cols:
-                conn.execute(
-                    text(
-                        """
-                        UPDATE users
-                        SET provisioning_source = 'local_sample'
-                        WHERE email IN (
-                            'principal@example.com',
-                            'chief@example.com',
-                            'nurse@example.com',
-                            'nutritionist@example.com',
-                            'office@example.com',
-                            'hiyoko@example.com',
-                            'hiyoko-b@example.com',
-                            'takenoko@example.com',
-                            'risu-b@example.com',
-                            'kinoko@example.com',
-                            'usagi-b@example.com',
-                            'panda-a@example.com',
-                            'panda-b@example.com',
-                            'kirin-a@example.com',
-                            'kirin-b@example.com',
-                            'zou-a@example.com',
-                            'zou-b@example.com',
-                            'part@example.com',
-                            'arbeit@example.com'
-                        )
-                          AND (
-                            provisioning_source IS NULL
-                            OR provisioning_source = ''
-                            OR provisioning_source = 'manual'
-                          )
-                        """
-                    )
-                )
-                conn.execute(
-                    text(
-                        """
-                        UPDATE users
-                        SET provisioning_source = 'web_demo'
-                        WHERE email LIKE '%@demo.open-hoikuict.example'
-                          AND (
-                            provisioning_source IS NULL
-                            OR provisioning_source = ''
-                            OR provisioning_source = 'manual'
-                          )
-                        """
-                    )
-                )
             conn.commit()
     except Exception as exc:
         _log_migration_skip("calendar column", exc)
@@ -753,49 +773,35 @@ def _migrate_parent_push_delivery_columns() -> None:
         _log_migration_skip("parent push delivery columns", exc)
 
 
-def _migrate_billing_fee_labels() -> None:
-    try:
-        with engine.connect() as conn:
-            fee_cols = _table_columns("fee_items")
-            line_cols = _table_columns("billing_charge_lines")
-            if not fee_cols:
-                return
-
-            conn.execute(
-                text(
-                    """
-                    UPDATE fee_items
-                    SET name = '延長保育料（月額）'
-                    WHERE code = 'monthly_childcare'
-                      AND name IN ('保育料', '保育料（月額）')
-                    """
-                )
-            )
-            if line_cols:
-                conn.execute(
-                    text(
-                        """
-                        UPDATE billing_charge_lines
-                        SET description = '延長保育料（月額）'
-                        WHERE fee_item_id IN (
-                            SELECT id FROM fee_items WHERE code = 'monthly_childcare'
-                        )
-                          AND description IN ('保育料', '保育料（月額）')
-                        """
-                    )
-                )
-            conn.commit()
-    except Exception as exc:
-        _log_migration_skip("billing fee label", exc)
+def _migrate_billing_fee_labels(conn: Connection) -> None:
+    """Only the old monthly table's default on editable drafts can be renamed."""
+    conn.exec_driver_sql("""
+        UPDATE billing_charge_lines
+        SET description = '延長保育料（月額）'
+        WHERE is_locked = 0 AND source_type = 'manual' AND child_id IS NOT NULL
+          AND quantity = 1 AND unit_label = '式' AND unit_price = amount
+          AND description IN ('保育料', '保育料（月額）')
+          AND EXISTS (
+              SELECT 1 FROM fee_items AS f
+              JOIN billing_claims AS c ON c.id = billing_charge_lines.billing_claim_id
+              JOIN billing_cycles AS b ON b.id = c.billing_cycle_id
+              WHERE f.id = billing_charge_lines.fee_item_id
+                AND f.code = 'monthly_childcare' AND f.name = billing_charge_lines.description
+                AND f.category = 'monthly' AND f.charge_unit = 'child' AND f.display_order = 120
+                AND c.status = 'draft' AND b.status IN ('draft', 'generated')
+                AND b.period_start = billing_charge_lines.source_date
+          )
+    """)
+    conn.exec_driver_sql("""
+        UPDATE fee_items SET name = '延長保育料（月額）'
+        WHERE code = 'monthly_childcare' AND category = 'monthly'
+          AND charge_unit = 'child' AND display_order = 120
+          AND name IN ('保育料', '保育料（月額）')
+    """)
 
 
 def _migrate_zengin_workflow() -> None:
-    with engine.begin() as conn:
-        # SQLite's legacy transaction mode does not start a transaction on DDL.
-        # Lock before inspecting columns so concurrent startups see one migration.
-        if not conn.connection.driver_connection.in_transaction:
-            conn.exec_driver_sql("BEGIN IMMEDIATE")
-
+    with _sqlite_backfill() as conn:
         # Legacy settings deliberately remain unverified until reviewed by an administrator.
         setting_cols = _table_columns("billing_settings", conn)
         if setting_cols:
@@ -867,9 +873,9 @@ def _migrate_zengin_workflow() -> None:
 
 
 def _migrate_extended_care_billing_transfer() -> None:
-    with engine.begin() as conn:
-        charge_cols = _table_columns("extended_care_charges")
-        line_cols = _table_columns("billing_charge_lines")
+    with _sqlite_backfill() as conn:
+        charge_cols = _table_columns("extended_care_charges", conn)
+        line_cols = _table_columns("billing_charge_lines", conn)
 
         if charge_cols:
             additions = {
@@ -905,6 +911,9 @@ def _migrate_extended_care_billing_transfer() -> None:
             )
 
         if line_cols and "source_reference" not in line_cols:
+            # This column marks the introduction of customizable transfer
+            # labels. Never reinterpret text entered after that upgrade.
+            _migrate_billing_fee_labels(conn)
             conn.execute(
                 text(
                     "ALTER TABLE billing_charge_lines "

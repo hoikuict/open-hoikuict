@@ -1,0 +1,63 @@
+{% set status = document.status.value %}
+{% set repairing = child_revision.phase in ['editing', 'pending'] %}
+{% set status_url = '/plans/documents/' ~ document.id ~ '/status' %}
+{% macro version() %}<input name="lock_version" type="hidden" value="{{ lock_version }}">{% endmacro %}
+{% macro error_box() %}<p class="child-review-error" data-child-review-error role="alert" tabindex="-1" hidden></p>{% endmacro %}
+{% macro confirmation(action, title, description, submit_label, status_value='', reason=false) %}
+  <details data-child-review-confirm>
+    <summary class="button button--secondary">{{ title }}</summary>
+    <form method="post" action="{{ action }}" data-child-review-form="{{ document.id }}">
+      <h2 id="child-confirm-{{ status_value or ('reopen' if reason else 'restore') }}">{{ title }}</h2>
+      <p>{{ description }}</p>
+      {{ version() }}
+      {% if status_value %}<input type="hidden" name="status" value="{{ status_value }}">{% endif %}
+      {% if reason %}<label>理由（必須・500文字以内）<textarea name="reason" rows="4" maxlength="500" required></textarea></label>{% endif %}
+      {{ error_box() }}
+      <div class="form-actions"><button type="button" class="button button--ghost" data-child-review-close hidden>やめる</button><button type="submit" class="button button--primary">{{ submit_label }}</button></div>
+    </form>
+  </details>
+{% endmacro %}
+
+<section id="review-status" class="status-panel child-review no-print" aria-labelledby="child-review-heading">
+  <h2 id="child-review-heading">児童票の承認</h2>
+  <p>現在の状態：<strong>{{ document.status_label }}</strong></p>
+  {% if request.query_params.get('review_error') == 'no_recipient' %}<p class="child-review-error" role="alert">確認を頼める管理者がいません。園のアカウント担当者にお知らせください。</p>{% endif %}
+  {% if repairing %}<div class="child-review-reason"><strong>承認は取り消されています。修正後に再承認が必要です。</strong><p>取消理由：{{ child_revision.reopen_reason }}</p></div>{% endif %}
+  {% if status == 'rejected' %}<div class="child-review-reason"><strong>差戻し理由</strong><p>{{ rejection_details.comment if rejection_details and rejection_details.comment else '差戻し理由が記録されていません。' }}</p>{% if rejection_details %}<small>差戻し者: {{ rejection_details.actor_name }} / {{ rejection_details.decided_at|jst_datetime('%Y/%m/%d %H:%M') }} JST</small>{% endif %}</div>{% endif %}
+  <div class="child-review-actions">
+    {% if can_edit_document and status in ['draft','rejected'] %}
+      {{ confirmation(status_url, '再承認を依頼' if repairing else 'レビュー依頼', '保存済みの本文と参考記録を管理者へ送ります。依頼後は本文の編集ができなくなります。', '依頼する', 'in_review') }}
+    {% endif %}
+    {% if status == 'in_review' %}
+      {% if can_edit_document %}{{ confirmation(status_url, 'レビューを取り下げる', '依頼を取り下げて修正できる状態へ戻します。承認済みには戻りません。', '取り下げる', 'draft') }}{% endif %}
+      {% if user.is_admin %}
+        <form method="post" action="{{ status_url }}" class="status-form" data-child-review-form="{{ document.id }}">
+          {{ version() }}
+          <label>承認コメント・差戻し理由<input name="comment" type="text" maxlength="500" placeholder="差戻し時は必須"></label>
+          <button class="button button--success" name="status" value="approved">{{ '再承認する' if repairing else '承認' }}</button>
+          <button class="button button--danger" name="status" value="rejected">差戻し</button>
+          {{ error_box() }}
+        </form>
+      {% endif %}
+    {% endif %}
+    {% if user.is_admin and status == 'approved' %}
+      {{ confirmation('/plans/documents/' ~ document.id ~ '/reopen', '承認を取り消して修正に戻す', 'この児童票の承認を取り消し、修正と再承認が必要な状態にします。前の承認内容と履歴は残り、作成者へ通知します。', '承認を取り消す', reason=true) }}
+    {% endif %}
+    {% if user.is_admin and status in ['draft','rejected','approved'] %}
+      {{ confirmation(status_url, 'アーカイブ', '本文と履歴を保持してアーカイブします。アーカイブを取り消したときは直前の状態へ戻ります。', 'アーカイブする', 'archived') }}
+    {% endif %}
+    {% if status == 'archived' %}
+      <p>アーカイブ前の状態：<strong>{{ child_revision.restore_label or '確認できません' }}</strong></p>
+      {% if not child_revision.restore_status %}<p class="child-review-reason">戻し先の状態を確認できないため、この票の取り消しは保留しています。管理者に履歴の確認を依頼してください。</p>
+      {% elif user.is_admin %}{{ confirmation('/plans/documents/' ~ document.id ~ '/restore', 'アーカイブを取り消す', '「' ~ child_revision.restore_label ~ '」へ戻します。本文と承認履歴は変えません。' ~ ('本文を修正したい場合は、この後に承認を取り消します。' if child_revision.restore_status.value == 'approved' else ''), 'アーカイブを取り消す') }}{% endif %}
+    {% endif %}
+    {% if not user.is_admin and status in ['approved','archived'] %}<p>取り消しは管理者が行います。</p>{% endif %}
+  </div>
+  <a href="#child-record-history">承認・取り消しの履歴を見る</a>
+</section>
+{% if repairing %}
+<section class="child-review-diff no-print" aria-labelledby="child-diff-heading"><h2 id="child-diff-heading">前回の承認版からの変更（{{ child_revision.changes|length }}項目）</h2>
+  {% for change in child_revision.changes %}<h3>{{ change.label }}</h3><div class="child-review-comparison"><div><strong>前回の承認版</strong><p>{{ change.before or '（未入力）' }}</p></div><div><strong>現在の保存内容</strong><p>{{ change.after or '（未入力）' }}</p></div></div>
+  {% else %}<p>前回の承認内容からの変更はありません。内容を変えない場合も再承認が必要です。</p>{% endfor %}
+</section>
+{% endif %}

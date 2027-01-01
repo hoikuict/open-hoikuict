@@ -1,0 +1,15 @@
+{% extends "parent_auth/base.html" %}
+{% set trial_mode = true %}
+{% block title %}【テスト用】{{ heading }}{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<p role="status">{{ message }}</p>
+{% if finished %}
+<p>テスト用パスワードは保存していません。通常のログインには、これまでのパスワードをお使いください。</p>
+<p class="practice-status">普段のログイン状態、閲覧権限、通知設定、園児台帳に変更はありません。</p>
+<p>同じメールでもう一度試すには、管理者が職員画面の「認証管理」からテスト用紙を発行してください。</p>
+{% else %}
+<p class="practice-status">テスト用の入力内容は園児台帳に反映されません。通常の変更申請も作りません。</p>
+{% endif %}
+<p class="muted">この画面は閉じて構いません。</p>
+{% endblock %}

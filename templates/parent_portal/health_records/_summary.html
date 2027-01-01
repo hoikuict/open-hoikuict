@@ -1,0 +1,60 @@
+{% macro pair(label, value, unit='') -%}
+  {% if value %}
+    <div><dt>{{ label }}</dt><dd>{{ value }}{% if unit %} {{ unit }}{% endif %}</dd></div>
+  {% endif %}
+{%- endmacro %}
+{% macro basics() %}
+  <dl>
+    {{ pair('お子さま', child.full_name ~ ' さん') }}
+    {{ pair(kind_label, name(r)) }}
+    {{ pair(day_label, day(r.date)) }}
+    {% if not check %}{{ pair('期・回', r.dose) }}{% endif %}
+  </dl>
+{% endmacro %}
+{% if r.share %}
+  <section class="panel stack preview" id="shared-preview">
+    <div class="between">
+      <h2 class="inline">{{ icon('school') }}園に見える内容</h2>
+      <span class="badge shared">保護者申告</span>
+    </div>
+    {{ basics() }}
+    <p class="sub rule">園の健康管理の担当者が確認できます。自分用のメモなど、ここにない項目は共有されません。</p>
+  </section>
+{% else %}
+  <section class="panel stack">
+    <h2>{{ type_label }}の記録</h2>
+    {{ basics() }}
+  </section>
+{% endif %}
+{% set personal %}
+  {% if check %}
+    {{ pair('健診の結果', r.result) }}
+    {{ pair('身長', r.height, 'cm') }}
+    {{ pair('体重', r.weight, r.unit) }}
+    {{ pair('頭囲', r.head, 'cm') }}
+    {{ pair('再受診などの指示', r.follow) }}
+  {% else %}
+    {{ pair('メーカー・製剤名', r.product) }}
+    {{ pair('ロット番号', r.lot) }}
+  {% endif %}
+  {{ pair(place_label, r.place) }}
+  {{ pair('自分用のメモ', r.memo) }}
+{% endset %}
+{% if personal|trim %}
+  <section class="panel stack">
+    <h2 class="inline">{{ icon('lock') }}自分だけが見られる項目</h2>
+    <dl>{{ personal }}</dl>
+  </section>
+{% endif %}
+{% if not r.share %}
+  <section class="panel stack" id="shared-preview">
+    <h2 class="inline">{{ icon('lock') }}自分のみ</h2>
+    <p class="sub">
+      {% if step == 'review' and was_shared %}
+        保存すると共有を解除します。すでに読まれた内容は取り戻せません。
+      {% else %}
+        この記録は園やほかの保護者には表示されません。
+      {% endif %}
+    </p>
+  </section>
+{% endif %}

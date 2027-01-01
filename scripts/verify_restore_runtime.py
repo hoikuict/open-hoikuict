@@ -60,7 +60,8 @@ def main():
         from main import initialize_application
         from database import engine
         from sqlmodel import Session
-        from models import Child, MeetingNote, PasswordCredential, User
+        from models import Child, Classroom, MeetingNote, PasswordCredential, User
+        from class_kiosk.models import KioskAccount, KioskDevice
         from local_auth import hash_password
         from scripts.backup_runtime import BackupConfig, create_backup
         from scripts.restore_gateway import Supervisor, create_gateway
@@ -79,6 +80,11 @@ def main():
             session.add(Child(last_name="架空", first_name="園児", last_name_kana="カクウ", first_name_kana="エンジ",
                               birth_date=date(2024, 1, 1), enrollment_date=date(2026, 4, 1)))
             session.add(MeetingNote(id=1, title="架空の議事録"))
+            session.add(Classroom(id=1, name="架空組", age=2))
+            session.flush()
+            session.add(KioskAccount(id=1, classroom_id=1))
+            session.flush()
+            session.add(KioskDevice(id=1, account_id=1, name="架空端末", token_hash="synthetic-device"))
             session.commit()
         engine.dispose()
         # Bootstrap normalization must precede the source snapshot, as in production.
@@ -94,6 +100,7 @@ def main():
         (root / "storage/after.txt").write_text("created after backup")
         with closing(sqlite3.connect(root / "data/hoikuict.db")) as db:
             db.execute("UPDATE users SET display_name='変更後の管理者' WHERE email='drill@example.invalid'")
+            db.execute("UPDATE class_kiosk_devices SET active=0 WHERE id=1")
             db.commit()
         processes = []
         supervisor = Supervisor()
@@ -113,8 +120,9 @@ def main():
                     assert client.get("/settings/backups/restore").status_code == 200
                     assert client.post("/settings/backups/restore/inspect", data={"backup_id": backup.name}).status_code == 403
                     # Preserve the existing realtime collaboration protocol through the gateway.
-                    with client.websocket_connect("/meeting-notes/ws/1", headers={"Origin": "http://testserver"}) as first:
-                        with client.websocket_connect("/meeting-notes/ws/1", headers={"Origin": "http://testserver"}) as second:
+                    editor = "/meeting-notes/ws/1?editor_version=3"
+                    with client.websocket_connect(editor, headers={"Origin": "http://testserver"}) as first:
+                        with client.websocket_connect(editor, headers={"Origin": "http://testserver"}) as second:
                             first.send_bytes(b"synthetic-collaboration")
                             assert second.receive_bytes() == b"synthetic-collaboration"
                     selected = post("/settings/backups/restore/inspect", backup_id=backup.name, reason="架空データでの検証")
@@ -155,6 +163,7 @@ def main():
                     with closing(sqlite3.connect(root / "data/hoikuict.db")) as db:
                         assert db.execute("SELECT display_name FROM users WHERE email='drill@example.invalid'").fetchone()[0] == "架空の管理者"
                         assert db.execute("SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL").fetchone()[0] == 0
+                        assert db.execute("SELECT active FROM class_kiosk_devices WHERE id=1").fetchone() == (0,)
                     assert not json.loads((root / "data/backup-control/schedule.json").read_text())["enabled"]
                     client.get("/staff/login")
                     login = post("/staff/login", login_id="drill@example.invalid", password=password)
@@ -168,7 +177,7 @@ def main():
                     assert saved
                     print("RESTORE_DRILL=" + json.dumps({"verified": True, "restore": "succeeded", "maintenance": True,
                           "csrf": True, "password_reauthentication": True, "relogin": True, "websocket": True,
-                          "progress_capability": True, "schedule_disabled": True}), flush=True)
+                          "progress_capability": True, "schedule_disabled": True, "kiosk_revoked": True}), flush=True)
         finally:
             supervisor.stop()
             for process in processes:

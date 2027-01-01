@@ -30,7 +30,8 @@ from plan_docs.contracts import (
 )
 from plan_docs.db_models import PlanDocumentRow
 from plan_docs.models import PlanDocument, SectionBlock
-from plan_docs.store import ConcurrentUpdateError, SqlModelDocumentRepository
+from plan_docs.store import ConcurrentUpdateError, InvalidStatusTransitionError, SqlModelDocumentRepository
+from plan_docs.services.child_progress_lifecycle import status_labels as progress_status_labels
 from .progress import (
     containing_cycle, cycle_ending_by, cycle_key as progress_cycle_key,
     in_period, period_context, target_month as parse_target_month, validate_period,
@@ -875,7 +876,7 @@ def _progress_form_context(
         "lock_version": lock_version, "selected_log_ids": selected_log_ids or [],
         "conflict_document_id": conflict_document_id, "duplicate_count": duplicate_count,
         "period_available": available or document is not None, "saved": saved,
-        "continue_url": continue_url,
+        "continue_url": continue_url or (f"/plans/documents/{document.id}" if document and document.child_revision_phase == "editing" else ""),
         "period_action": f"/children/{child.id}/progress-records/new",
     }, status_code=status_code)
 
@@ -905,7 +906,8 @@ def child_progress_record_list(
         "period_available": in_period(child, start, end),
         "entry_url": _progress_form_url(child_id, start, end),
         "can_edit_current": can_create and current_record is not None and current_record.status in {"draft", "rejected"},
-        "status_labels": PROGRESS_STATUS_LABELS, "permission_denied": permission_denied,
+        "status_labels": PROGRESS_STATUS_LABELS, "record_status_labels": progress_status_labels(session, records),
+        "permission_denied": permission_denied,
         "can_view_observation_records": can_view_observation_records(session, current_user, child),
         "can_create_progress_record": can_create,
     })
@@ -925,6 +927,8 @@ def new_child_progress_record_form(
     if not can_create_progress_record(session, current_user, child):
         return RedirectResponse(url=f"/children/{child_id}/progress-records?permission_denied=1", status_code=303)
     repository = SqlModelDocumentRepository(session)
+    head = repository.head(document_id) if document_id is not None else None
+    opened_version = head.lock_version if head else 1
     document = None
     if document_id is not None:
         document = _progress_document(repository, child_id, document_id)
@@ -933,6 +937,8 @@ def new_child_progress_record_form(
     start, end = cycle["period_start"], cycle["period_end"]
     matches = _same_period(_progress_records(session, child_id), start, end)
     if document is None and matches:
+        head = repository.head(matches[0].id)
+        opened_version = head.lock_version if head else 1
         document = repository.get(matches[0].id)
         if document is None:
             raise HTTPException(409, "この期間の児童票は削除されています。管理者に復元を依頼してください")
@@ -941,7 +947,7 @@ def new_child_progress_record_form(
     logs = _progress_logs(session, child_id=child_id, period_start=start, period_end=end, current_user=current_user)
     return _progress_form_context(request, session=session, child=child, current_user=current_user,
         period_start=start, period_end=end, logs=logs, document=document,
-        duplicate_count=len(matches), saved=saved)
+        duplicate_count=len(matches), saved=saved, lock_version=opened_version if document else None)
 
 
 def _progress_return_url(raw: str, child_id: int, document_id: int | None = None) -> str:
@@ -1026,10 +1032,13 @@ async def create_child_progress_record(
         try:
             repository.update_document(document.id, title=document.title, owner_name=document.owner_name,
                 confirmation_items=document.confirmation_items, section_updates=updates,
-                expected_lock_version=version, actor_ref=f"staff:{current_user.user_id}")
+                expected_lock_version=version, actor_ref=f"staff:{current_user.user_id}", actor_name=current_user.name)
         except ConcurrentUpdateError:
             session.rollback()
             return invalid("他の職員が先に更新しました。入力内容は保持しています。作成済み児童票を別のタブで確認し、内容を合わせてください", 409, document.id)
+        except InvalidStatusTransitionError as exc:
+            session.rollback()
+            return invalid(str(exc), 409, document.id)
         saved_id = document.id
     else:
         matches = _same_period(_progress_records(session, child_id), start, end)
@@ -1122,6 +1131,7 @@ def child_progress_dashboard(
     return templates.TemplateResponse(request, "child_records/progress_dashboard.html", {
         "request": request, "current_user": current_user, "rows": rows,
         "status_labels": PROGRESS_STATUS_LABELS,
+        "record_status_labels": progress_status_labels(session, [row["document"] for row in rows if row["document"] is not None]),
         "age_filter_options": tuple((key, label) for key, label, _ in AGE_RULES),
         "status_filter_options": PROGRESS_FILTER_STATUS_OPTIONS,
         "classrooms": classrooms, "selected_classroom_id": selected_classroom_id,

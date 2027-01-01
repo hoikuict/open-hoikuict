@@ -1,0 +1,16 @@
+{% set plan = snapshot.weekly_plan %}{% set sheet = plan.sheet %}
+<section class="weekly-reflection-plan" aria-labelledby="weekly-plan-heading">
+  <h2 id="weekly-plan-heading">対象週の計画</h2>
+  <p>{{ '依頼時の保存内容' if review else '現在の保存内容' }} ／ {{ plan.period }} ／ {{ sheet.age }}歳児 ／ 計画：{{ plan.status_label }}</p>
+  <h3>ねらい</h3><p class="reflection-body">{{ sheet.aim or '未入力' }}</p>
+  {% if sheet.age < 3 %}
+    <h3>活動</h3><p class="reflection-body">{{ sheet.activity or '未入力' }}</p>
+    <h3>配慮・援助すること／準備</h3><p class="reflection-body">{{ sheet.support_preparation or '未入力' }}</p>
+  {% else %}
+  <div class="weekly-reflection-table-scroll" tabindex="0" role="region" aria-label="対象週の曜日別計画"><table class="weekly-print-table"><thead><tr><th>曜日</th><th>子どもの主な活動</th><th>援助・配慮事項</th><th>準備</th></tr></thead><tbody>
+  {% for day in sheet.days[:6 if sheet.include_saturday else 5] %}<tr><th>{{ '月火水木金土'[loop.index0] }}曜日</th><td>{{ day.activity }}</td><td>{{ day.support }}</td><td>{{ day.preparation }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
+  {% if sheet.parent_document_id %}<p>接続する月案：<a href="/plans/monthly-library?document_id={{ sheet.parent_document_id }}" target="_blank" rel="noopener">月案を確認</a></p>{% endif %}
+  {% for key, label in weekly_context_labels.items() %}<h3>{{ label }}</h3><p class="reflection-body">{{ sheet.context.get(key) or '未入力' }}</p>{% endfor %}
+</section>

@@ -5,17 +5,17 @@ from datetime import date, timedelta
 import os
 from pathlib import Path
 import sqlite3
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from sqlmodel import SQLModel, Session, create_engine
+from sqlmodel import Session, create_engine
 from local_auth import hash_password
 from models import AuthSession, Child, PasswordCredential, User
 import restore_control as control
 from restore_data import RestorePaths, apply_copy, inspect_backup, list_backups, prepare_copy
 from scripts.backup_runtime import BackupConfig, create_backup
 from scripts.restore_worker import RestoreExecutor
+from test_backup_support import backup_temp_directory, create_backup_schema
 from time_utils import utc_now
 
 SOURCE_SHA = "a" * 40
@@ -29,9 +29,7 @@ class RestoreFixture(unittest.TestCase):
         cls.password_hash = hash_password(PASSWORD)
 
     def setUp(self):
-        import child_records.models  # noqa: F401
-        import plan_docs.db_models  # noqa: F401
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = backup_temp_directory()
         self.root = Path(self.temp.name).resolve()
         self.data, self.storage = self.root / "data", self.root / "storage"
         self.data.mkdir()
@@ -60,7 +58,7 @@ class RestoreFixture(unittest.TestCase):
         })
         self.environment.start()
         self.engine = create_engine(os.environ["HOIKUICT_DATABASE_URL"])
-        SQLModel.metadata.create_all(self.engine)
+        create_backup_schema(self.engine)
         with Session(self.engine) as session:
             user = User(email="restore@example.invalid", display_name="架空の管理者", staff_role="admin", is_active=True)
             session.add(user)

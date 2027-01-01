@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "parent_portal/health_records/_components.html" import icon %}
+{% block title %}成長記録 | 保護者アプリ{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-growth.css') }}">
+  {% if growth and growth.records %}
+    <script src="{{ static_asset_url('js/parent-growth.js') }}" defer></script>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="parent-growth{% if not child %} choose{% endif %}">
+  {% if step == 'error' %}
+    <section class="panel empty" role="alert">
+      <h1>成長記録を読み込めませんでした</h1>
+      <p class="sub">時間をおいて、もう一度お試しください。</p>
+      <a class="btn" href="{% if child %}/parent-portal/children/{{ child.id }}/growth{% else %}/parent-portal/growth{% endif %}">もう一度読み込む</a>
+    </section>
+    <a class="link inline" href="/parent-portal/">{{ icon('back') }}保護者ホームへ</a>
+  {% elif not child %}
+    <section class="panel stack">
+      <h1>成長記録</h1>
+      {% if children %}
+        <p>記録を見たいお子さまを選んでください。</p>
+        {% for item in children %}
+          <a class="pick between" href="/parent-portal/children/{{ item.id }}/growth"><span>{{ item.full_name }}</span>{{ icon('arrow') }}</a>
+        {% endfor %}
+      {% else %}
+        <p>このアカウントに登録されているお子さまがいません。園にご確認ください。</p>
+      {% endif %}
+      <a class="link inline" href="/parent-portal/">{{ icon('back') }}保護者ホームへ</a>
+    </section>
+  {% else %}
+    <div class="lead between">
+      <div>
+        <h1>成長記録</h1>
+        <div class="childline row">
+          <span class="inline">{{ icon('child') }}<b>{{ child.full_name }} さん</b></span>
+          {% if children|length > 1 %}
+            <a class="link inline" href="{{ menu_url }}">{{ icon('swap') }}お子さまを変更</a>
+          {% endif %}
+        </div>
+        <p class="sub">園で測った身長と体重を確認できます。</p>
+      </div>
+      {% if growth.records %}
+        <div class="filters" role="group" aria-label="表示期間" hidden>
+          <button type="button" data-period="year" aria-pressed="true">直近1年</button>
+          <button type="button" data-period="all" aria-pressed="false">在籍期間すべて</button>
+        </div>
+      {% endif %}
+    </div>
+    {% if not growth.records %}
+      <section class="panel empty" id="empty">
+        <h2>身体測定の記録はまだありません</h2>
+        <p class="sub">園で測定値を保存すると、ここに表示されます。</p>
+      </section>
+    {% else %}
+      <script id="parent-growth-data" type="application/json">{{ growth|tojson }}</script>
+      <section class="panel empty" id="empty" hidden>
+        <h2>直近1年の測定記録はありません</h2>
+        <button class="btn" type="button" data-act="all">在籍期間すべてを見る</button>
+      </section>
+      <p class="sub" id="growth-error" role="alert" hidden>グラフを表示できませんでした。測定値は下の履歴で確認できます。</p>
+      <div id="growth-graphs" hidden>
+        <div class="reference">
+          <div class="row">
+            <label class="inline"><input type="checkbox" id="band" checked autocomplete="off">94％の範囲を表示</label>
+            <p class="legend">{{ growth.reference.sex_label }}の月齢別参考範囲（3〜97パーセンタイル）</p>
+            <p class="band-status" role="status"></p>
+          </div>
+        </div>
+        <div class="charts">
+          {% for key, label, unit, path in [
+            ('height', '身長', 'cm', 'M10 3h10v18H10zM20 7h-4m4 5h-6m6 5h-4M5 4v16m-2-2 2 2 2-2M3 6l2-2 2 2'),
+            ('weight', '体重', 'kg', 'M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM6.5 8a11 11 0 0 1 11 0l-2 5h-7zM12 13l1.4-3.2')
+          ] %}
+            <section id="{{ key }}" class="panel metric" aria-label="{{ label }}の推移">
+              <div class="summary" aria-live="polite">
+                <header class="between">
+                  <h2 class="inline">
+                    <span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="{{ path }}"/></svg></span>{{ label }}
+                  </h2>
+                  <span class="when"><strong></strong><span></span></span>
+                </header>
+                <div class="reading between">
+                  <div class="value"><b></b><span>{{ unit }}</span></div>
+                  <span class="change">前回比<b></b></span>
+                  <span class="sub" hidden></span>
+                </div>
+              </div>
+              <div class="plot" role="group" aria-label="{{ label }}の測定点（{{ unit }}）"></div>
+              <p class="bounds"></p>
+            </section>
+          {% endfor %}
+        </div>
+        <p class="sub" id="source">出典　こども家庭庁「令和5年乳幼児身体発育調査」。灰色の帯は参考範囲で、健康状態を判定するものではありません。</p>
+        <div class="chart-help between">
+          <span class="hint"></span>
+          <div class="row">
+            <button type="button" class="link" data-act="prev" hidden>前の記録</button>
+            <button type="button" class="link" data-act="next" hidden>次の記録</button>
+            <button type="button" class="link" data-act="latest" hidden>最新に戻す</button>
+            <a class="link inline" href="#history" data-act="history">測定履歴へ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
+          </div>
+        </div>
+      </div>
+
+      {# Keep the complete history available even if the graph code cannot load. #}
+      <section id="history" aria-labelledby="history-heading">
+        <h2 id="history-heading" tabindex="-1">測定履歴<small>{{ growth.records|length }}件</small></h2>
+        <div class="table-wrap panel">
+          <table aria-label="身長と体重の測定履歴">
+            <thead><tr><th scope="col">測定日</th><th scope="col">身長 (cm)</th><th scope="col">体重 (kg)</th></tr></thead>
+            <tbody>
+              {% for record in growth.records|reverse %}
+                {% set y, m, d = record.date.split('-') %}
+                <tr>
+                  <th scope="row">
+                    <button type="button" data-row="{{ loop.revindex0 }}" aria-pressed="false" disabled>
+                      {{ y }}年{{ m|int }}月{% if record.estimated %}（推定）{% else %}{{ d|int }}日{% endif %}
+                      {% if record.type %}<small>{{ record.type }}</small>{% endif %}
+                    </button>
+                  </th>
+                  <td>{{ '%.1f'|format(record.height) if record.height is not none else '—' }}</td>
+                  <td>{{ '%.1f'|format(record.weight) if record.weight is not none else '—' }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if growth.records|selectattr('estimated')|list %}
+          <p class="sub explanation" id="estimated-note">「推定」は、過去の記録から測定月を推定したものです。正確な測定日は分かりません。</p>
+        {% endif %}
+        {% if growth.records|selectattr('height','none')|list or growth.records|selectattr('weight','none')|list %}
+          <p class="sub explanation" id="missing-note">「—」はその日の測定値がない項目です。</p>
+        {% endif %}
+        <button type="button" class="inline link" data-act="top" hidden>グラフに戻る<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+      </section>
+    {% endif %}
+    <div class="between foot">
+      <a class="link inline" href="/parent-portal/">{{ icon('back') }}保護者ホームへ</a>
+      <p class="sub">記録に誤りがある場合は、園にお知らせください。</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

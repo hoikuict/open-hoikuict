@@ -7,6 +7,7 @@ from sqlmodel import SQLModel, Session, create_engine, select
 
 import database
 import main
+from auth import reset_auth_backends
 from models import (
     Calendar,
     Child,
@@ -80,6 +81,8 @@ class ApplicationStartupTests(unittest.TestCase):
             test_engine.dispose()
 
     def test_initialize_application_does_not_seed_business_data(self):
+        # initialize_application configures global backends from the environment.
+        self.addCleanup(reset_auth_backends)
         test_engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},

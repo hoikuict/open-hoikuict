@@ -15,7 +15,11 @@
   <p class="mt-2 text-sm text-slate-600">保護者が案内からパスワードを設定するまでログインできません。再送すると以前のコードは失効します。</p>
   {{ lifecycle_form('cancel_pending', '再開手続き取消', '取消理由') }}
   {% elif lifecycle.can_resume %}
+  {% if lifecycle.test_initial %}
+  <p class="mt-2 text-sm text-slate-600">利用再開後、テスト登録をリセットして個別QR用紙を発行できます。再開だけではメールを送信しません。</p>
+  {% else %}
   <p class="mt-2 text-sm text-slate-600">現在のパスワードで、保護者が再ログインできるようになります。パスワードの再設定やメール送信は行いません。</p>
+  {% endif %}
   <p class="mt-2 text-sm text-slate-600">停止前のログイン状態・通知登録は復活しません。園児{{ lifecycle.child_count }}人の紐づけは保持されます。</p>
   {{ lifecycle_form('resume', '利用再開', '再開理由') }}
   {% elif lifecycle.code == 'stopped' %}

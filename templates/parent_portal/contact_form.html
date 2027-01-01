@@ -29,7 +29,8 @@
   <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{{ notice }}</div>
   {% endif %}
   {% if form_error %}
-  <div role="alert" class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{{ form_error }}</div>
+  <div role="alert" class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+       {% if 'emergency_error_position' in form_data %}id="daily-emergency-error" data-position="{{ form_data.emergency_error_position }}" data-field="{{ form_data.emergency_error_field }}"{% endif %}>{{ form_error }}</div>
   {% if response_conflict %}<p class="mb-4"><a class="underline" href="/parent-portal/children/{{ child.id }}/contact?date={{ target_date_value }}">最新の連絡内容を開く</a></p>{% endif %}
   {% endif %}
 
@@ -118,6 +119,7 @@
     </section>
     {% endif %}
     <section id="present-fields" class="space-y-6 {% if selected_mode != 'present' %}hidden{% endif %}">
+      {% if facility_contact_template is defined %}{% include facility_contact_template %}{% endif %}
       <section class="space-y-4 border-b pb-6">
         <h2 class="text-lg font-semibold">お迎え予定</h2>
         {% if pickup_editable %}
@@ -231,8 +233,8 @@
     {% endif %}
 
     <div class="flex gap-3">
-      <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">保存する</button>
-      <a href="/parent-portal/?date={{ target_date_value }}" class="rounded border border-gray-300 px-4 py-2 hover:bg-gray-50">戻る</a>
+      <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">{{ '変更を保存' if facility_contact_template is defined and entry else '保存する' }}</button>
+      <a href="/parent-portal/?date={{ target_date_value }}" class="rounded border border-gray-300 px-4 py-2 hover:bg-gray-50">{{ '変更を取り消して戻る' if facility_contact_template is defined else '戻る' }}</a>
     </div>
   </form>
 </div>

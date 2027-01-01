@@ -1,0 +1,30 @@
+.health-check-page .grid > *{min-width:0}
+.health-check-page input,.health-check-page select,.health-check-page textarea{min-width:0;max-width:100%}
+.health-growth-info{margin-top:20px;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;font-size:13px;line-height:1.8}
+.health-growth-info-top{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px}
+.health-growth-toggle{display:flex;align-items:center;gap:9px;font-weight:600;cursor:pointer}
+.health-growth-toggle input{width:17px;height:17px;accent-color:#0f766e}
+.health-growth-legend,.health-growth-chart-legend{display:flex;align-items:center;flex-wrap:wrap;gap:7px;color:#64748b}
+.health-growth-band{display:inline-block;width:24px;height:12px;background:#e2e5e9;border:1px solid #afb8c3}
+.health-growth-chart-legend{font-size:12px;margin-top:9px}
+.health-growth-chart-legend .health-growth-band{margin-left:12px}
+.health-growth-line{display:inline-block;width:22px;border-top:3px solid #0f766e}
+.health-growth-weight .health-growth-line{border-color:#2563eb}
+.health-growth-detail{min-height:48px;margin-top:12px;padding:9px 11px;font-size:12px;line-height:1.7;background:#f8fafc;border-left:3px solid #0f766e;overflow-wrap:anywhere}
+.health-growth-detail.health-growth-weight{border-left-color:#2563eb}
+.health-growth-picker{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:14px;font-size:13px}
+.health-growth-picker select{border:1px solid #cbd5e1;padding:6px;border-radius:6px;max-width:100%}
+.health-growth-source{margin-top:18px;color:#64748b;font-size:12px;line-height:1.8}
+.health-growth-source a{text-decoration:underline}
+.health-growth-status{color:#92400e;font-size:13px;line-height:1.8}
+.health-growth-status:empty{display:none}
+.health-growth-toggle input:focus-visible,.health-growth-picker select:focus-visible{outline:2px solid #0369a1;outline-offset:3px}
+@media(max-width:600px){#growth-section{padding:16px}.health-growth-info{padding:12px}.health-growth-source{font-size:11px}}
+html:has(#shared-health[open]){overflow:hidden}
+#shared-health{margin:auto;padding:0;border:0;border-radius:18px;background:#f5f8fb;color:#152f44;width:min(94vw,950px);max-width:100%;max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 10px 50px #00243442}
+#shared-health::backdrop{background:#0a253eba}
+.shared-health-content{padding:clamp(12px,2vw,24px)}
+.shared-health-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;background:white;z-index:3;padding:8px 16px;border-bottom:1px solid #c3d7de;font-weight:600;font-size:14px}
+#shared-health button{font-size:14px;min-height:42px;font-weight:600;border:1px solid #086959;color:white;border-radius:9px;padding:8px 12px;background:#086959}
+#shared-health [data-retry]{margin-top:12px}
+@media(max-width:540px){.shared-health-actions span{display:none}.shared-health-actions{padding:6px 10px}.shared-health-actions button{width:100%}.shared-health-content h1{font-size:1.15rem}}

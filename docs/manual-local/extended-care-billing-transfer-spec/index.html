@@ -1,0 +1,916 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>延長保育料金・請求転送仕様 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">延長保育料金・請求転送仕様</h1>
+<p><a href="/manual/spec-decisions/#sd-143">SD-143</a>の<a href="/manual/billing-debit-contracts-proposal/#retry">再請求</a>は家族単位の専用明細として保持します。園児の通常料金と別に管理し、再請求画面でのみ追加・取消を行います。未配備です。</p>
+<p>2026年12月25日　<a href="/manual/billing-debit-contracts-proposal/#workflow">月次振替</a>では、未提出分だけを契約ごとに取り消し、当該分の金額を再確認して再作成します。ほかの有効な出力が残る間は月全体の請求額を編集できません。転送済み明細の制限を維持します。<a href="/manual/spec-decisions/#sd-142-implementation">SD-142実装記録</a>。</p>
+<p>2026-11-01追記：<a href="/manual/spec-decisions/#sd-011">SD-011</a>で、銀行提出前のZengin出力を取消して同じ月の請求を修正する流れを合意・実装し、同日13:06 JSTに実機へ配備した。本書の「全銀作成後のロック」は有効な出力が残っている間の制約とし、管理者が銀行未提出を確認して出力を取消した月は編集・再転送できる例外を設ける。自動転送明細の直接編集禁止は維持する。銀行提出履歴・結果取込がある月は、この取消による修正解除の対象外。実装記録（ローカル資料: <code>docs/billing-reopen-implementation-2026-11-01.md</code>）を参照。</p>
+<p>2026-11-23更新：<a href="/manual-guide-preview/refresh-20261123/billing.html">取消・修正・再出力と口座管理の画面付き手順</a>を追加し、冒頭の配備状態を訂正しました。<a href="/manual/spec-decisions/#sd-070">更新・確認記録</a>。</p>
+<ul>
+<li>文書バージョン: 1.0（実装反映）</li>
+<li>現況再確認: 2026-09-13</li>
+<li>ステータス: 実装済み</li>
+</ul>
+<p><code>ExtendedCareBillingSetting</code>、<code>ExtendedCareBillingTransferLog</code>、転送元紐付け列、<code>extended_care_billing_transfer_service.py</code>、<code>/extended-care-fees/billing-transfer</code>を実装済みである。転送・再転送・解除、手入力競合、全銀作成後のロック、監査を自動テストで確認している。</p>
+<h2 id="1">1. 目的</h2>
+<p>確定した延長保育料金を、同じ対象月の請求明細へ安全に転送できるようにする。</p>
+<p>既存の延長保育料金機能は、降園打刻からの日別料金計算、職員による確認・調整、月次集計、CSV出力までを扱っている。既存の請求機能は、園児別明細、家族単位の請求合計、口座振替用の全銀データ作成を扱っている。本仕様では両者を接続し、延長保育料金を二重入力せず請求へ反映する。</p>
+<h2 id="2">2. 背景</h2>
+<p>現在は、延長保育料金画面で確定額を確認した後、請求入力画面の「延長保育料」へ職員が手入力する必要がある。</p>
+<p>この運用には次の問題がある。</p>
+<ul>
+<li>転記漏れが発生する。</li>
+<li>園児や金額を取り違える可能性がある。</li>
+<li>同じ料金を複数回転記する可能性がある。</li>
+<li>延長料金を修正したとき、請求側との不一致を発見しにくい。</li>
+<li>どの延長料金を誰が請求へ反映したか追跡できない。</li>
+</ul>
+<p>仕様作成前は<code>BillingChargeSourceType.extension_auto</code>だけが定義され、転送処理、転送設定、転送元との紐付けは未実装だった。現在は上記のとおり実装済みである。</p>
+<h2 id="3">3. 既存仕様との関係</h2>
+<p>本仕様は次の既存仕様を拡張する。</p>
+<ul>
+<li><code>docs/extended-care-fee-spec.md</code></li>
+<li><code>docs/facility-settings-spec.md</code></li>
+<li><code>docs/staff-permissions-and-billing-accounts-spec.md</code></li>
+</ul>
+<p>延長料金の計算は既存の <code>ExtendedCareFeeRule</code> と <code>ExtendedCareCharge</code> を正とする。</p>
+<p><code>models.py</code> に存在する未使用の <code>ExtensionFeeRule</code> は本機能では使用しない。料金計算モデルの統合または削除は別タスクとする。</p>
+<h2 id="4">4. 基本方針</h2>
+<ol>
+<li>初期実装では月単位の手動一括転送とする。</li>
+<li>自動転送やスケジュール実行は行わない。</li>
+<li>転送前に対象件数、金額、未確認件数、競合をプレビューする。</li>
+<li><code>confirmed</code> と <code>manual_adjusted</code> の延長料金だけを転送する。</li>
+<li>正の金額を持つ <code>draft</code> が残っている場合、月全体の転送を禁止する。</li>
+<li><code>excluded</code> と0円の料金は転送しない。</li>
+<li>利用月と同じ <code>BillingCycle.year_month</code> へ転送する。</li>
+<li>転送先の請求月は自動作成しない。</li>
+<li>園児ごとに月額を集計し、請求明細を1行作成する。</li>
+<li>転送済み明細は請求画面から直接編集できないようにする。</li>
+<li>同じ園児・同じ請求月の再転送で二重明細を作らない。</li>
+<li>全銀データ作成後の請求月は転送、再転送、転送解除を禁止する。</li>
+<li>転送と監査ログは同一トランザクションで保存する。</li>
+<li>本転送で扱う月額は日別確定額の月次集計額であり、月極固定料金の契約・自動算定は扱わない。</li>
+</ol>
+<h2 id="5">5. 用語</h2>
+<table>
+<thead>
+<tr>
+<th>用語</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>対象月</td>
+<td>延長保育を利用した月。<code>YYYY-MM</code></td>
+</tr>
+<tr>
+<td>転送先請求月</td>
+<td><code>BillingCycle.year_month</code> が対象月と一致する請求月</td>
+</tr>
+<tr>
+<td>転送対象</td>
+<td>請求へ反映できる日別延長料金</td>
+</tr>
+<tr>
+<td>転送明細</td>
+<td><code>BillingChargeSourceType.extension_auto</code> の請求明細</td>
+</tr>
+<tr>
+<td>手入力競合</td>
+<td>同じ園児、請求月、費目に手入力明細が存在する状態</td>
+</tr>
+<tr>
+<td>再転送</td>
+<td>転送後の金額を再集計し、既存の転送明細を更新する操作</td>
+</tr>
+<tr>
+<td>転送解除</td>
+<td>転送明細を削除し、日別延長料金との紐付けを解除する操作</td>
+</tr>
+<tr>
+<td>月次集計額</td>
+<td>対象月の日別延長料金を園児ごとに合計した転送額。月極固定料金とは異なる</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6">6. 対象範囲</h2>
+<h3 id="61">6.1 初期実装に含めるもの</h3>
+<ul>
+<li>請求連携設定</li>
+<li>月次転送プレビュー</li>
+<li>月次一括転送</li>
+<li>差分がある場合の再転送</li>
+<li>全銀データ作成前の転送解除</li>
+<li>転送元と請求明細の紐付け</li>
+<li>重複防止</li>
+<li>手入力明細との競合検出</li>
+<li>転送履歴</li>
+<li>権限チェック</li>
+<li>自動テスト</li>
+</ul>
+<h3 id="62">6.2 初期実装に含めないもの</h3>
+<ul>
+<li>日別明細を1日1行で請求へ転送する方式</li>
+<li>自動・定時転送</li>
+<li>請求月の自動作成</li>
+<li>前月利用分を翌月請求へ送る等の月ずらし設定</li>
+<li>クラス、年齢、認定区分別の転送先変更</li>
+<li>補食費、夕食費、給食費の同時転送</li>
+<li>兄弟割引、月額上限の新規実装</li>
+<li>月極固定料金の契約管理、自動算定、日割り、スポット料金との相殺</li>
+<li>全銀データ作成後の請求月を直接修正する機能</li>
+<li>会計ソフトへの外部連携</li>
+<li><code>ExtensionFeeRule</code> の整理</li>
+</ul>
+<h2 id="7">7. 処理フロー</h2>
+<div class="highlight"><pre><span></span><code>flowchart LR
+    A["降園打刻"] --&gt; B["日別延長料金を自動計算"]
+    B --&gt; C["職員が確認・調整"]
+    C --&gt; D["月次転送プレビュー"]
+    D --&gt; E["請求明細へ一括転送"]
+    E --&gt; F["請求内容を確認"]
+    F --&gt; G["全銀データを作成"]
+</code></pre></div>
+<h3 id="71">7.1 通常フロー</h3>
+<ol>
+<li>降園打刻から日別延長料金を計算する。</li>
+<li>職員が発生額を確認し、必要に応じて調整または対象外にする。</li>
+<li>対象月の延長保育料金画面で「転送内容を確認」を押す。</li>
+<li>システムは転送先請求月と転送可否を確認する。</li>
+<li>園児別の転送額、未確認件数、競合を表示する。</li>
+<li>職員が「請求へ転送」を押す。</li>
+<li>システムは転送条件を再検証する。</li>
+<li>園児ごとの転送明細を作成または更新する。</li>
+<li>家族単位の請求合計を再計算する。</li>
+<li>転送履歴を記録してコミットする。</li>
+</ol>
+<h2 id="8">8. 請求連携設定</h2>
+<h3 id="81">8.1 設定項目</h3>
+<p>延長保育料金ルール設定画面 <code>/extended-care-fees/settings</code> に「請求連携」セクションを追加する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>型</th>
+<th>初期値</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>請求連携を利用する</td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>無効の場合は転送操作を表示しない</td>
+</tr>
+<tr>
+<td>請求費目</td>
+<td>string</td>
+<td><code>monthly_childcare</code></td>
+<td>転送明細で使用する <code>FeeItem.code</code></td>
+</tr>
+<tr>
+<td>明細名テンプレート</td>
+<td>string</td>
+<td><code>延長保育料（{year}年{month}月分）</code></td>
+<td>請求明細の説明</td>
+</tr>
+<tr>
+<td>転送方式</td>
+<td>enum</td>
+<td><code>manual_monthly</code></td>
+<td>初期実装では変更不可</td>
+</tr>
+<tr>
+<td>対象月ルール</td>
+<td>enum</td>
+<td><code>same_month</code></td>
+<td>初期実装では変更不可</td>
+</tr>
+</tbody>
+</table>
+<p>請求連携設定は施設全体に適用する。日付ごとの料金計算ルールである <code>ExtendedCareFeeRule</code> には追加しない。</p>
+<h3 id="82">8.2 設定権限</h3>
+<p>請求連携設定を表示・変更できるのは管理者だけとする。</p>
+<p>設定変更だけでは、過去の延長料金、転送済み明細、確定済み請求を変更しない。</p>
+<h3 id="83">8.3 設定モデル</h3>
+<p>新規シングルトンテーブルを追加する。</p>
+<p><code>extended_care_billing_settings</code></p>
+<table>
+<thead>
+<tr>
+<th>カラム</th>
+<th>型</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>主キー。初期実装では1行</td>
+</tr>
+<tr>
+<td><code>is_enabled</code></td>
+<td>boolean</td>
+<td>請求連携の有効状態</td>
+</tr>
+<tr>
+<td><code>fee_item_code</code></td>
+<td>string</td>
+<td>転送先費目コード</td>
+</tr>
+<tr>
+<td><code>description_template</code></td>
+<td>string</td>
+<td>明細名テンプレート</td>
+</tr>
+<tr>
+<td><code>transfer_mode</code></td>
+<td>string</td>
+<td><code>manual_monthly</code></td>
+</tr>
+<tr>
+<td><code>target_month_rule</code></td>
+<td>string</td>
+<td><code>same_month</code></td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>datetime</td>
+<td>更新日時</td>
+</tr>
+<tr>
+<td><code>updated_by_user_id</code></td>
+<td>UUID, nullable</td>
+<td>更新者</td>
+</tr>
+<tr>
+<td><code>updated_by_name</code></td>
+<td>string, nullable</td>
+<td>更新者名スナップショット</td>
+</tr>
+</tbody>
+</table>
+<p>設定行が存在しない場合は、請求連携無効として扱う。</p>
+<h2 id="9">9. 転送対象の判定</h2>
+<h3 id="91">9.1 対象となる日別料金</h3>
+<p>次をすべて満たす <code>ExtendedCareCharge</code> を対象とする。</p>
+<ul>
+<li><code>target_date</code> が対象月の初日以上、末日以下</li>
+<li><code>status</code> が <code>confirmed</code> または <code>manual_adjusted</code></li>
+<li><code>final_amount &gt; 0</code></li>
+<li>園児が存在する</li>
+<li>園児に <code>family_id</code> が設定されている</li>
+</ul>
+<h3 id="92">9.2 対象外</h3>
+<ul>
+<li><code>draft</code></li>
+<li><code>excluded</code></li>
+<li><code>final_amount == 0</code></li>
+<li>園児または家族情報が解決できない料金</li>
+<li>別の請求月へ転送済みの料金</li>
+</ul>
+<p>正の金額を持つ <code>draft</code> が1件でもある場合は、対象月全体の転送を禁止する。0円の <code>draft</code> は警告に表示するが転送を妨げない。</p>
+<p>さらに、対象月に降園打刻があるのに日別料金が存在しない出欠は、未計算として転送を禁止する。その際に認定・対応ルール・必要打刻の不足理由を取得して表示する。すでに料金が存在する出欠はこの検査から除外されるため、現在の認定・ルールで全料金を再評価する処理ではない。条件の詳細は<a href="/manual/care-need-certification-spec/">保育認定・区分別料金</a>を参照する。</p>
+<h3 id="93">9.3 月次集計</h3>
+<p>対象料金を園児IDごとに集計する。</p>
+<div class="highlight"><pre><span></span><code>園児別転送額 = 対象となる日別料金の final_amount 合計
+</code></pre></div>
+<p>家族単位ではなく園児単位で明細を作る。兄弟が同じ家族に所属する場合、同じ <code>BillingClaim</code> に複数の園児別明細を作成する。</p>
+<h2 id="10">10. 転送先請求月</h2>
+<p>転送先は次を満たす <code>BillingCycle</code> とする。</p>
+<ul>
+<li><code>year_month</code> が対象月と一致する</li>
+<li><code>period_start</code> と <code>period_end</code> が対象月を含む</li>
+<li>状態が <code>draft</code>、<code>generated</code>、<code>confirmed</code> のいずれか</li>
+</ul>
+<p>転送先請求月が存在しない場合は転送しない。「先に対象月の請求月を作成してください」と表示し、請求入力へのリンクを表示する。</p>
+<p><code>exported</code>、<code>result_imported</code>、<code>closed</code> の請求月には転送できない。</p>
+<h2 id="11">11. 請求明細の作成</h2>
+<h3 id="111">11.1 費目</h3>
+<p>既定では <code>FeeItem.code = monthly_childcare</code> を使用する。</p>
+<p>費目が存在しない場合、次の内容で作成する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td><code>monthly_childcare</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td><code>延長保育料</code></td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td><code>monthly</code></td>
+</tr>
+<tr>
+<td><code>charge_unit</code></td>
+<td><code>child</code></td>
+</tr>
+<tr>
+<td><code>taxable_type</code></td>
+<td><code>non_taxable</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="112">11.2 転送明細</h3>
+<p>園児ごとに次の <code>BillingChargeLine</code> を作成または更新する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>billing_claim_id</code></td>
+<td>対象家族の請求ID</td>
+</tr>
+<tr>
+<td><code>fee_item_id</code></td>
+<td>請求連携設定の費目ID</td>
+</tr>
+<tr>
+<td><code>child_id</code></td>
+<td>対象園児ID</td>
+</tr>
+<tr>
+<td><code>source_type</code></td>
+<td><code>extension_auto</code></td>
+</tr>
+<tr>
+<td><code>source_date</code></td>
+<td>対象月初日</td>
+</tr>
+<tr>
+<td><code>source_reference</code></td>
+<td><code>extended-care:{billing_cycle_id}:{child_id}</code></td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>明細名テンプレートを展開した文字列</td>
+</tr>
+<tr>
+<td><code>quantity</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>unit_label</code></td>
+<td><code>月</code></td>
+</tr>
+<tr>
+<td><code>unit_price</code></td>
+<td>園児別転送額</td>
+</tr>
+<tr>
+<td><code>amount</code></td>
+<td>園児別転送額</td>
+</tr>
+<tr>
+<td><code>is_locked</code></td>
+<td><code>true</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>source_reference</code> は一意とする。同じ請求月・園児の転送を再実行しても、同じ明細を更新し、新規明細を追加しない。</p>
+<h3 id="113">11.3 請求の作成と再計算</h3>
+<p>対象家族に <code>BillingClaim</code> がない場合は、既存の請求作成処理を使用して作成する。</p>
+<p>転送後は対象となった全 <code>BillingClaim.total_amount</code> を再計算する。請求月が <code>confirmed</code> の場合、請求明細の追加後も請求状態を <code>confirmed</code> とする。</p>
+<h2 id="12">12. 転送元との紐付け</h2>
+<h3 id="121-billingchargeline">12.1 BillingChargeLineの追加項目</h3>
+<p><code>BillingChargeLine</code> に次を追加する。</p>
+<table>
+<thead>
+<tr>
+<th>カラム</th>
+<th>型</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source_reference</code></td>
+<td>string, nullable, unique</td>
+<td>転送元を一意に識別するキー</td>
+</tr>
+</tbody>
+</table>
+<p>SQLiteではNULLを複数保持できるため、既存の手入力明細には影響しない。</p>
+<h3 id="122-extendedcarecharge">12.2 ExtendedCareChargeの追加項目</h3>
+<p><code>ExtendedCareCharge</code> に次を追加する。</p>
+<table>
+<thead>
+<tr>
+<th>カラム</th>
+<th>型</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>billing_charge_line_id</code></td>
+<td>integer, nullable</td>
+<td>転送先請求明細ID</td>
+</tr>
+<tr>
+<td><code>transferred_amount</code></td>
+<td>integer, nullable</td>
+<td>転送時点の金額スナップショット</td>
+</tr>
+<tr>
+<td><code>transferred_at</code></td>
+<td>datetime, nullable</td>
+<td>最終転送日時</td>
+</tr>
+<tr>
+<td><code>transferred_by_user_id</code></td>
+<td>UUID, nullable</td>
+<td>転送実行者</td>
+</tr>
+<tr>
+<td><code>transferred_by_name</code></td>
+<td>string, nullable</td>
+<td>実行者名スナップショット</td>
+</tr>
+</tbody>
+</table>
+<p>同じ園児の同じ月の日別料金は、同じ <code>billing_charge_line_id</code> を参照する。</p>
+<h2 id="13">13. プレビュー</h2>
+<p>転送前に次を表示する。</p>
+<ul>
+<li>対象月</li>
+<li>転送先請求月と状態</li>
+<li>対象園児数</li>
+<li>対象日別料金数</li>
+<li>転送合計額</li>
+<li>未確認件数</li>
+<li>対象外件数</li>
+<li>0円件数</li>
+<li>転送済み件数</li>
+<li>再転送で金額が変わる園児</li>
+<li>手入力競合</li>
+<li>家族未設定等のエラー</li>
+</ul>
+<p>園児別に次を表示する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>園児</td>
+<td>氏名、クラス</td>
+</tr>
+<tr>
+<td>延長回数</td>
+<td>正の転送対象料金の日数</td>
+</tr>
+<tr>
+<td>延長分数</td>
+<td>対象料金の延長分数合計</td>
+</tr>
+<tr>
+<td>転送予定額</td>
+<td><code>final_amount</code> 合計</td>
+</tr>
+<tr>
+<td>現在の請求額</td>
+<td>既存転送明細の金額</td>
+</tr>
+<tr>
+<td>差額</td>
+<td>転送予定額－現在の請求額</td>
+</tr>
+<tr>
+<td>状態</td>
+<td>新規、変更なし、更新、競合、転送不可</td>
+</tr>
+</tbody>
+</table>
+<p>転送不可理由が1件でもある場合、月全体の転送ボタンを無効にする。初期実装では部分転送を行わない。</p>
+<h2 id="14">14. 手入力明細との競合</h2>
+<p>同じ請求月、園児、費目に <code>source_type != extension_auto</code> の明細が存在する場合、手入力競合とする。</p>
+<p>競合時は次の動作とする。</p>
+<ul>
+<li>手入力明細を自動削除・上書きしない。</li>
+<li>転送処理全体を中止する。</li>
+<li>対象園児と既存金額を表示する。</li>
+<li>職員に、手入力額を0円にして削除するか、請求連携を使用しないか選択してもらう。</li>
+</ul>
+<p>転送明細が存在する場合、請求一覧の延長保育料セルは読み取り専用で表示し、「延長保育料金から転送済み」と表示する。</p>
+<h2 id="15">15. 再転送</h2>
+<p>請求月が編集可能で、既存の転送明細がある場合は再転送できる。</p>
+<p>再転送は、初回転送後に遅れて登録・確認された日別料金を追加反映するために使用する。</p>
+<p>再転送では次を行う。</p>
+<ol>
+<li>現在の転送対象料金と、既に紐付いている料金を再集計する。</li>
+<li><code>source_reference</code> で既存転送明細を取得する。</li>
+<li>新たに確認された未転送料金を既存明細へ加算し、スナップショットを保存する。</li>
+<li>新たに対象となった園児の明細を作成する。</li>
+<li>請求合計を再計算する。</li>
+<li>再転送履歴を記録する。</li>
+</ol>
+<p>転送済み料金の <code>final_amount</code> や状態が転送時のスナップショットから変化している場合は、再転送で自動補正しない。転送を解除してから料金を修正し、改めて転送するよう案内する。</p>
+<p>差分がない場合はDBを変更せず、「転送内容に変更はありません」と表示する。</p>
+<h2 id="16">16. 転送後の料金修正</h2>
+<p>転送済みの日別料金を直接調整、対象外、再計算しようとした場合は、次のルールを適用する。</p>
+<h3 id="161">16.1 全銀データ作成前</h3>
+<ul>
+<li>対象月の転送を解除してから修正する。</li>
+<li>転送中の料金変更操作は拒否し、「先に請求転送を解除してください」と表示する。</li>
+<li>修正後、再度プレビューして転送する。</li>
+</ul>
+<h3 id="162">16.2 全銀データ作成後</h3>
+<ul>
+<li>元の請求月の転送解除と再転送を禁止する。</li>
+<li>日別延長料金の金額は履歴保全のため変更しない。</li>
+<li>修正が必要な場合は、翌月以降の請求へ手動調整明細を作成する。</li>
+</ul>
+<p>全銀データ作成後の自動差額繰越は初期実装の対象外とする。</p>
+<h2 id="17">17. 転送解除</h2>
+<p>転送解除は対象月単位で行う。園児単位の部分解除は初期実装では行わない。</p>
+<p>解除条件:</p>
+<ul>
+<li>請求月が <code>draft</code>、<code>generated</code>、<code>confirmed</code> のいずれか</li>
+<li>対象請求が <code>exported</code> または <code>paid</code> ではない</li>
+<li>対象の転送明細が存在する</li>
+</ul>
+<p>解除処理:</p>
+<ol>
+<li><code>source_type = extension_auto</code> かつ対象月の転送明細だけを削除する。</li>
+<li>対象 <code>ExtendedCareCharge</code> の転送紐付けを解除する。</li>
+<li>家族請求合計を再計算する。</li>
+<li>転送解除履歴を記録する。</li>
+<li>同一トランザクションでコミットする。</li>
+</ol>
+<p>手入力明細や他の自動明細は削除しない。</p>
+<h2 id="18">18. 監査ログ</h2>
+<p>新規テーブル <code>extended_care_billing_transfer_logs</code> を追加する。</p>
+<table>
+<thead>
+<tr>
+<th>カラム</th>
+<th>型</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>主キー</td>
+</tr>
+<tr>
+<td><code>action</code></td>
+<td>string</td>
+<td><code>transfer</code>、<code>retransfer</code>、<code>revert</code></td>
+</tr>
+<tr>
+<td><code>target_month</code></td>
+<td>string</td>
+<td>対象月</td>
+</tr>
+<tr>
+<td><code>billing_cycle_id</code></td>
+<td>integer</td>
+<td>対象請求月</td>
+</tr>
+<tr>
+<td><code>affected_child_count</code></td>
+<td>integer</td>
+<td>対象園児数</td>
+</tr>
+<tr>
+<td><code>affected_charge_count</code></td>
+<td>integer</td>
+<td>対象日別料金数</td>
+</tr>
+<tr>
+<td><code>total_amount</code></td>
+<td>integer</td>
+<td>操作後または解除対象の合計額</td>
+</tr>
+<tr>
+<td><code>changed_child_ids</code></td>
+<td>JSON</td>
+<td>金額が変わった園児ID一覧</td>
+</tr>
+<tr>
+<td><code>executed_by_user_id</code></td>
+<td>UUID, nullable</td>
+<td>実行者</td>
+</tr>
+<tr>
+<td><code>executed_by_name</code></td>
+<td>string</td>
+<td>実行者名スナップショット</td>
+</tr>
+<tr>
+<td><code>executed_at</code></td>
+<td>datetime</td>
+<td>実行日時。UTC保存</td>
+</tr>
+</tbody>
+</table>
+<p>監査ログには保護者名、口座番号等の機微情報を保存しない。ログは画面から編集・削除できない。</p>
+<h2 id="19">19. 権限</h2>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>閲覧のみ</th>
+<th>編集可</th>
+<th>管理者</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>月次転送状況の閲覧</td>
+<td>可</td>
+<td>可</td>
+<td>可</td>
+</tr>
+<tr>
+<td>転送プレビュー</td>
+<td>不可</td>
+<td>可</td>
+<td>可</td>
+</tr>
+<tr>
+<td>転送・再転送</td>
+<td>不可</td>
+<td>可</td>
+<td>可</td>
+</tr>
+<tr>
+<td>転送解除</td>
+<td>不可</td>
+<td>可</td>
+<td>可</td>
+</tr>
+<tr>
+<td>請求連携設定の変更</td>
+<td>不可</td>
+<td>不可</td>
+<td>可</td>
+</tr>
+<tr>
+<td>転送履歴の閲覧</td>
+<td>不可</td>
+<td>可</td>
+<td>可</td>
+</tr>
+</tbody>
+</table>
+<p>初期実装では既存の請求金額編集権限に合わせて <code>can_edit</code> を使用する。将来、請求確定・全銀出力等を業務別権限へ分離する場合は、転送権限も同じ権限体系へ移行する。</p>
+<p>口座情報管理権限 <code>can_manage_billing_accounts</code> は、口座詳細の閲覧・編集権限であり、本転送操作の必要条件にはしない。</p>
+<h2 id="20">20. 画面仕様</h2>
+<h3 id="201">20.1 延長保育料金一覧</h3>
+<p>対象: <code>/extended-care-fees/</code></p>
+<p>請求連携が有効な場合、月次集計の上部に「請求連携」カードを表示する。</p>
+<p>表示内容:</p>
+<ul>
+<li>対象請求月</li>
+<li>転送状態: 未転送、転送済み、差分あり、転送不可</li>
+<li>転送対象額</li>
+<li>現在の請求転送額</li>
+<li>未確認件数</li>
+<li>「転送内容を確認」ボタン</li>
+<li>転送済みの場合は「転送解除」ボタン</li>
+</ul>
+<h3 id="202">20.2 転送確認画面</h3>
+<p>対象: <code>/extended-care-fees/billing-transfer?month=YYYY-MM</code></p>
+<p>プレビュー内容とエラーを表示する。転送可能な場合のみ「請求へ転送」を表示する。</p>
+<p>転送操作の直前に「対象月、園児数、合計額」を確認できるようにする。</p>
+<h3 id="203">20.3 請求入力画面</h3>
+<p>転送された延長保育料は次のように表示する。</p>
+<ul>
+<li>金額欄は読み取り専用</li>
+<li>「延長保育料金から転送済み」バッジ</li>
+<li>対象月</li>
+<li>最終転送日時</li>
+<li>延長保育料金画面へのリンク</li>
+</ul>
+<h2 id="21-api">21. API・ルーティング</h2>
+<table>
+<thead>
+<tr>
+<th>メソッド</th>
+<th>パス</th>
+<th>用途</th>
+<th>必要権限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/extended-care-fees/billing-transfer?month=YYYY-MM</code></td>
+<td>転送プレビュー</td>
+<td>編集可以上</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/billing-transfer</code></td>
+<td>転送・再転送</td>
+<td>編集可以上</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/billing-transfer/revert</code></td>
+<td>転送解除</td>
+<td>編集可以上</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/settings/billing</code></td>
+<td>請求連携設定保存</td>
+<td>管理者</td>
+</tr>
+</tbody>
+</table>
+<p>POSTではCSRF対策を適用する。</p>
+<h2 id="22">22. トランザクションと排他</h2>
+<ul>
+<li>プレビューはDBを変更しない。</li>
+<li>POST時にプレビューと同じ条件を再検証する。</li>
+<li>転送明細、転送元紐付け、請求合計、監査ログを同一トランザクションで保存する。</li>
+<li>1園児でも失敗した場合は月全体をロールバックする。</li>
+<li><code>source_reference</code> の一意制約で同時実行時の二重明細を防ぐ。</li>
+<li>一意制約違反時はロールバックし、「他の職員が先に転送しました。画面を更新してください」と表示する。</li>
+</ul>
+<h2 id="23">23. エラー表示</h2>
+<table>
+<thead>
+<tr>
+<th>状況</th>
+<th>表示・応答</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>請求連携が無効</td>
+<td>「請求連携が無効です」</td>
+</tr>
+<tr>
+<td>転送先請求月がない</td>
+<td>「先に対象月の請求月を作成してください」</td>
+</tr>
+<tr>
+<td>未確認料金がある</td>
+<td>件数と対象園児を表示し転送不可</td>
+</tr>
+<tr>
+<td>家族未設定</td>
+<td>対象園児を表示し転送不可</td>
+</tr>
+<tr>
+<td>手入力競合</td>
+<td>対象園児と既存金額を表示し転送不可</td>
+</tr>
+<tr>
+<td>全銀データ作成済み</td>
+<td>「全銀データ作成後の請求月は変更できません」</td>
+</tr>
+<tr>
+<td>権限なし</td>
+<td><code>403 Forbidden</code></td>
+</tr>
+<tr>
+<td>同時実行競合</td>
+<td>ロールバックして再読込を案内</td>
+</tr>
+<tr>
+<td>DB保存失敗</td>
+<td>全件ロールバックし一般化したエラーを表示</td>
+</tr>
+</tbody>
+</table>
+<h2 id="24">24. 移行方針</h2>
+<ol>
+<li>請求連携設定は無効で追加する。</li>
+<li>既存の延長料金を自動転送しない。</li>
+<li>既存の手入力延長保育料を自動変換しない。</li>
+<li>管理者が設定を有効化した後の手動操作から転送を開始する。</li>
+<li>初回転送時、対象月の手入力競合を必ずプレビューする。</li>
+<li><code>BillingChargeLine.source_reference</code> は既存行ではNULLとする。</li>
+<li><code>ExtendedCareCharge</code> の転送関連項目は既存行ではNULLとする。</li>
+</ol>
+<h2 id="25">25. 自動テスト</h2>
+<h3 id="251">25.1 対象判定</h3>
+<ul>
+<li><code>confirmed</code> と <code>manual_adjusted</code> の正の料金だけが対象になる。</li>
+<li><code>excluded</code>、0円は対象外になる。</li>
+<li>正の <code>draft</code> があると月全体が転送不可になる。</li>
+<li>家族未設定の園児がいると転送不可になる。</li>
+</ul>
+<h3 id="252">25.2 転送</h3>
+<ul>
+<li>園児ごとに1行の転送明細が作成される。</li>
+<li>兄弟の明細が同じ家族請求へ合算される。</li>
+<li><code>source_type</code> が <code>extension_auto</code> になる。</li>
+<li><code>source_reference</code> が一意になる。</li>
+<li>転送明細がロックされる。</li>
+<li>請求合計が再計算される。</li>
+<li>転送元料金に明細IDと金額スナップショットが保存される。</li>
+</ul>
+<h3 id="253">25.3 重複・再転送</h3>
+<ul>
+<li>同じ月を2回転送しても明細数が増えない。</li>
+<li>差分がない再転送ではDBを変更しない。</li>
+<li>新たな確認済み料金が追加された後の再転送で既存明細が更新される。</li>
+<li>転送済み料金の金額や状態がスナップショットと異なる場合は再転送が拒否される。</li>
+<li>手入力競合がある場合は全件ロールバックされる。</li>
+<li>同時実行で二重明細が作られない。</li>
+</ul>
+<h3 id="254">25.4 転送解除・ロック</h3>
+<ul>
+<li>全銀データ作成前は月全体を解除できる。</li>
+<li>解除しても手入力明細は削除されない。</li>
+<li>転送済み料金の調整は解除前に拒否される。</li>
+<li>全銀データ作成後は解除、再転送、料金変更が拒否される。</li>
+</ul>
+<h3 id="255">25.5 権限と監査</h3>
+<ul>
+<li>閲覧のみ職員は転送、解除、設定変更ができない。</li>
+<li>編集可職員は転送と解除ができるが設定変更はできない。</li>
+<li>管理者は設定変更できる。</li>
+<li>転送、再転送、解除で監査ログが残る。</li>
+<li>保存失敗時は請求明細と監査ログの両方がロールバックされる。</li>
+</ul>
+<h2 id="26">26. 受け入れ条件</h2>
+<ol>
+<li>管理者が請求連携を有効化できる。</li>
+<li>確認済み・調整済みの延長料金だけが転送される。</li>
+<li>未確認料金が残る月は転送できない。</li>
+<li>転送先請求月がない場合に安全に案内される。</li>
+<li>園児ごとの日別延長料金の月次集計額が請求明細へ反映される。</li>
+<li>兄弟分が家族請求へ正しく合算される。</li>
+<li>同じ月を複数回操作しても二重請求にならない。</li>
+<li>転送明細を請求画面から直接変更できない。</li>
+<li>全銀データ作成前は転送解除して修正できる。</li>
+<li>全銀データ作成後は元請求を変更できない。</li>
+<li>手入力明細を勝手に削除・上書きしない。</li>
+<li>転送、再転送、解除の履歴が残る。</li>
+<li>権限のない職員からの操作を拒否する。</li>
+<li>一部失敗時に部分転送が残らない。</li>
+<li>既存の延長料金計算、請求入力、全銀データ作成テストが成功する。</li>
+</ol>
+<h2 id="27">27. 実装順序</h2>
+<ol>
+<li>請求連携設定モデルと設定UIを追加する。</li>
+<li><code>BillingChargeLine.source_reference</code> と転送監査ログを追加する。</li>
+<li><code>ExtendedCareCharge</code> に転送紐付け項目を追加する。</li>
+<li>転送対象集計・競合検出サービスを実装する。</li>
+<li>転送プレビュー画面を追加する。</li>
+<li>転送・再転送処理を実装する。</li>
+<li>請求画面で転送明細をロック表示する。</li>
+<li>転送解除処理を実装する。</li>
+<li>転送済み料金の変更制御を追加する。</li>
+<li>権限・監査・同時実行テストを追加する。</li>
+<li>既存の延長料金・請求・全銀テストを再実行する。</li>
+</ol>
+<h2 id="billing-manual-20261213">請求転送・口座情報の画面付き手順</h2>
+<p>延長保育料金の確認後、同じ対象月の請求へ転送する流れです。設定・転送・訂正・口座の保存と、現在の操作上の注意を確認できます。</p>
+<ul>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/setup.html">請求連携と対象月を準備する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/transfer.html">確認済みの延長保育料金を請求へ転送する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/trouble.html">転送できない理由と手入力の競合を確認する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/retransfer.html">追加分を再転送し、転送済み料金を訂正する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/billing-reopen.html">銀行提出前の出力を取り消し、同じ月で作り直す</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/accounts.html">家族口座情報を確認・保存する</a></li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

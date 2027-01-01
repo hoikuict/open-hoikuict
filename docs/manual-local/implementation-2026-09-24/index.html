@@ -1,0 +1,58 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>2026-09-24 承認済みモックの実装 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="2026-09-24">2026-09-24 承認済みモックの実装</h1>
+<p>ユーザーの「これで実装して」を受け、<code>tools/spec-20260924-preview/</code> の合意内容を実装した。追加の「実機に反映して」の依頼を受け、2026-09-24 20:23 JSTに本番反映済み。配備・データ保持・公開確認の記録は <code>docs/deployment-spec-2026-09-24.md</code> に記載した。</p>
+<p>対象機能の実装前コードは、最新の配備記録 <code>docs/deployment-parent-lifecycle-2026-09-23.md</code> の <code>06951a6eed379536e1791d4abdcf775ecd799a99</code> と一致していた。作業開始時から存在した Windows セットアップ・復元関連の変更には手を加えていない。</p>
+<h2 id="_1">表示・操作</h2>
+<ul>
+<li>トップの6種類の人数表示・集計は維持し、「子どもの名前一覧」へのリンクを追加した。</li>
+<li><code>/attendance-checks/roster</code> に全在籍児の名前をクラス別・在園／降園／お休み／未登園にまとめた。状態は降園打刻、欠席の目視確認、登園打刻または出席の目視確認、未登園の順で判定する。名前から詳細ダイアログを開き、出欠確認・保護者連絡に移動できる。</li>
+<li>出欠確認は全クラス・全状態が初期表示。PCでは1人1行に圧縮し、既存の保護者連絡・電話／口頭受付・操作履歴・アラーム理由は詳細内に保持した。</li>
+<li>登録済みの目視確認を変更する場合、またはアラームのある状態から確認する場合、訂正理由を必須にした。初回の目視確認は理由を任意とし、いずれも実際の操作職員名・日時を保存する。変更前の状態・職員ID・理由を履歴に追加した。過去の未記録項目は推測で埋めない。</li>
+<li>誤打刻の取消は既存の料金取消・監査履歴処理を維持し、出欠確認から入った場合は同じ日付・絞り込みへ戻る。</li>
+<li>園の連絡入力は既存の全項目を残し、体温・排便・食欲の選択ボタンを追加した。同じ子どもの前日・翌日・指定日・履歴一覧に移動できる。移動前には下書き保存／保存せず移動／入力継続を選べる。公開前に内容を確認する。</li>
+<li>未公開の園連絡は「未送信」、公開後の下書き変更は「未送信の変更あり」と表示する。既に公開した内容は再公開まで維持する。失敗時は入力を保持し、更新時刻による競合チェックと条件付きUPDATEで古い画面からの上書きを防ぐ。</li>
+<li><code>/settings/guardian-hours</code> は管理者専用。閉園時刻の初期値は19:00。変更者・変更前後・日時を保存する。閉園時刻ちょうど以降のお迎え予定は非表示・受付不可とし、現在時刻が閉園に達した後のキオスクからの登降園・予定変更も拒否する。職員画面での訂正は従来どおり。保護者の家庭入力で保存済みの予定が閉園以降なら、キオスクでは修正入力に戻す。</li>
+<li>キオスクの名前選択も全状態を表示し、全画面ボタンは下部に小さく配置した。</li>
+</ul>
+<h2 id="_2">データ移行</h2>
+<p>起動時のSQLiteマイグレーションで、既存行を変更せず次の列を追加する。繰り返し適用できる。</p>
+<ul>
+<li><code>attendance_verification_histories</code>: <code>reason</code>, <code>previous_status</code>, <code>actor_user_id</code></li>
+<li><code>daily_contact_replies</code>: <code>pending_draft</code></li>
+</ul>
+<p>閉園設定・変更履歴は <code>guardian_hours_settings</code> / <code>guardian_hours_audits</code> を追加する。公開済み返信は従来の <code>field_values</code> / <code>message</code> / <code>published_at</code> を保持し、未送信の変更だけを <code>pending_draft</code> に保存する。</p>
+<p>旧バックアップを復元する場合は、復元用コピーだけに承認済みの4列・2テーブルを追加する。元のバックアップは変更せず、未知の構造変更やダウングレードを拒否する。家庭アーカイブ追加前のバックアップからの同時移行も検証した。</p>
+<h2 id="_3">検証</h2>
+<p>関連する246テストが成功。新規24テストには、全状態の名簿、理由と本人の監査記録、取消後の戻り先、公開中の内容を保つ下書き、未送信の日付移動、競合、閉園境界・全更新経路、管理者権限・CSRF、既存データを残す移行を含む。</p>
+<p>配備時には旧バックアップの復元に関する5テストを追加し、実機の隔離環境で既存機能も含む530テストがすべて成功した。</p>
+<div class="highlight"><pre><span></span><code><span class="n">venv</span><span class="p">/</span><span class="n">Scripts</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">pytest</span> <span class="n">test_attendance_checks</span><span class="p">.</span><span class="n">py</span> <span class="n">tests</span><span class="p">/</span><span class="n">test_attendance_report</span><span class="p">.</span><span class="n">py</span> <span class="n">test_guardian_kiosk</span><span class="p">.</span><span class="n">py</span> <span class="n">test_guardian_terminal</span><span class="p">.</span><span class="n">py</span> <span class="n">test_guardian_preservation</span><span class="p">.</span><span class="n">py</span> <span class="n">test_parent_portal</span><span class="p">.</span><span class="n">py</span> <span class="n">test_settings_sessions</span><span class="p">.</span><span class="n">py</span> <span class="n">test_staff_portal</span><span class="p">.</span><span class="n">py</span> <span class="n">test_spec_changes</span><span class="p">.</span><span class="n">py</span> <span class="n">test_spec_changes_20260917</span><span class="p">.</span><span class="n">py</span> <span class="n">test_spec_changes_20260919</span><span class="p">.</span><span class="n">py</span> <span class="n">test_spec_changes_20260924</span><span class="p">.</span><span class="n">py</span> <span class="n">test_database_runtime</span><span class="p">.</span><span class="n">py</span> <span class="n">test_extended_care_fees</span><span class="p">.</span><span class="n">py</span> <span class="n">test_security_controls</span><span class="p">.</span><span class="n">py</span> <span class="n">-q</span>
+</code></pre></div>
+<p>変更したPythonのRuff、JavaScriptの構文チェック、diffの空白チェックも成功。</p>
+<p>実ブラウザーでは架空100人を使用して、PCの出欠確認が約43px/人、390px幅では約79px/人で横はみ出しがないことを確認。理由付き訂正、日付の引継ぎ、下書き保存して移動・復元、公開前確認、公開後の未送信変更、履歴、閉園19:30の時刻選択（19:00〜19:29まで）、閉園後のボタン非表示、名前の詳細ダイアログを操作確認した。</p>
+<p>実装確認用アプリはDBをメモリ内にのみ作成する。通常のアプリや実データには接続せず、通知送信のワーカーも起動しない。対象画面のみを含み、サイドメニューの対象外画面は利用できない。起動する場合は必ずループバックを指定する。</p>
+<div class="highlight"><pre><span></span><code><span class="n">venv</span><span class="p">/</span><span class="n">Scripts</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">uvicorn</span> <span class="n">tools</span><span class="p">.</span><span class="n">spec_20260924_browser_fixture</span><span class="p">:</span><span class="n">app</span> <span class="p">-</span><span class="n">-host</span> <span class="n">127</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">1</span> <span class="p">-</span><span class="n">-port</span> <span class="n">8885</span>
+</code></pre></div>
+<p>確認URL: <code>http://127.0.0.1:8885/attendance-checks/roster</code>。このfixtureモジュールは本番で起動しない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -4,9 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}open-hoikuict{% endblock %}</title>
-  {% if private_billing | default(false) %}
+  {% if private_billing | default(false) or private_health | default(false) or private_parent_health | default(false) %}
   <link rel="stylesheet" href="{{ static_asset_url('css/billing-layout.css') }}">
+  {% if private_billing | default(false) %}
   <script src="{{ static_asset_url('js/billing-kana.js') }}" defer></script>
+  {% endif %}
   {% else %}
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
@@ -226,6 +228,7 @@
   {% if request is defined and request and request.url.path.startswith('/plans/') %}
   <link rel="stylesheet" href="{{ static_asset_url('css/plan-navigation.css') }}">
   {% endif %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/sidebar-preferences.css') }}">
   {% block head %}{% endblock %}
   {% if request is defined and request and request.url.path.startswith('/parent-portal') %}
   <link rel="manifest" href="/parent-portal/manifest.webmanifest">
@@ -238,6 +241,7 @@
 {% set settings_active = current_path == '/settings' or current_path.startswith('/settings/') or current_path.startswith('/classrooms') or current_path.startswith('/staff/users') or current_path.startswith('/staff/permissions') or current_path.startswith('/extended-care-fees/settings') or current_path.startswith('/parent-accounts/registration-qr') %}
 {% set staff_session_user = current_user if current_user is defined and current_user else none %}
 {% set has_staff_session = staff_session_user and staff_session_user.staff_id is not none %}
+{% set facility_ui = request.scope.app.state.facility_ui if has_staff_session and not is_parent_portal and request is defined and request.scope is defined and request.scope.app is defined and request.scope.app.state is defined else none %}
 {% set current_staff_name = staff_session_user.name if has_staff_session else "職員未選択" %}
 {% set staff_login_redirect = current_path or '/' %}
 <body class="bg-slate-50 text-slate-800">
@@ -249,18 +253,24 @@
         <a href="/parent-portal/" class="text-sm hover:underline">保護者ホーム</a>
         <details class="ml-auto sm:relative">
           <summary class="cursor-pointer rounded border border-indigo-300 px-4 py-2 text-sm">メニュー</summary>
-          <div class="absolute inset-x-0 top-full z-50 mt-2 flex max-h-[70vh] flex-col gap-4 overflow-y-auto rounded-xl bg-indigo-800 p-5 shadow-lg sm:left-auto sm:top-auto sm:w-64">
-        {% if current_parent_user is defined and current_parent_user and current_parent_user.child_links %}
-        <a href="/parent-portal/children/profile" class="text-sm hover:underline">子ども情報変更申請</a>
-        <a href="/parent-portal/medical" class="text-sm hover:underline">基本医療情報</a>
-        {% endif %}
-        {% if current_parent_user %}<a href="/parent-portal/emergency-contacts" class="text-sm hover:underline">緊急時の連絡先</a>{% endif %}
-        <a href="/parent-portal/history" class="text-sm hover:underline">日次連絡履歴</a>
-        <a href="/parent-portal/notices" class="text-sm hover:underline">お知らせ</a>
-        <a href="/parent-portal/surveys" class="text-sm hover:underline">アンケート</a>
-        <a href="/parent-portal/profile" class="text-sm hover:underline">登録情報</a>
-        <a href="/parent-portal/push-settings" class="text-sm hover:underline">通知設定</a>
-        <a href="/parent-portal/account/password" class="text-sm hover:underline">パスワード変更</a>
+          <div class="absolute inset-x-0 top-full z-50 mt-2 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-xl bg-indigo-800 p-4 shadow-lg sm:left-auto sm:top-auto sm:w-64">
+            <a href="/parent-portal/history" class="py-2 text-sm hover:underline">日次連絡履歴</a>
+            <a href="/parent-portal/notices" class="py-2 text-sm hover:underline">お知らせ</a>
+            <a href="/parent-portal/surveys" class="py-2 text-sm hover:underline">アンケート</a>
+            {% if current_parent_user %}
+            <hr class="border-indigo-300">
+            <a href="/parent-portal/emergency-contacts" class="py-2 text-sm hover:underline">緊急時の連絡先</a>
+            {% if current_parent_user.child_links %}
+            <a href="/parent-portal/growth" class="py-2 text-sm hover:underline">成長記録</a>
+            <a href="/parent-portal/health-records" class="py-2 text-sm hover:underline">健診・予防接種</a>
+            <a href="/parent-portal/medical" class="py-2 text-sm hover:underline">基本医療情報</a>
+            <a href="/parent-portal/children/profile" class="py-2 text-sm hover:underline">子ども情報変更申請</a>
+            {% endif %}
+            {% endif %}
+            <hr class="border-indigo-300">
+            <a href="/parent-portal/profile" class="py-2 text-sm hover:underline">登録情報</a>
+            <a href="/parent-portal/push-settings" class="py-2 text-sm hover:underline">通知設定</a>
+            <a href="/parent-portal/account/password" class="py-2 text-sm hover:underline">パスワード変更</a>
           </div>
         </details>
         <div class="flex items-center gap-3 text-sm">
@@ -281,9 +291,10 @@
   <div class="min-h-screen lg:grid lg:grid-cols-[18rem_minmax(0,1fr)]">
     <aside
       id="staff-sidebar"
+      data-staff-user="{{ staff_session_user.staff_id if has_staff_session else '' }}"
       class="no-print fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r border-slate-200 bg-white shadow-xl transition-transform duration-200 lg:static lg:w-auto lg:translate-x-0 lg:shadow-none"
     >
-      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+      <div id="brand-block" class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
         <div>
           <a href="/" class="text-lg font-bold text-slate-900">open-hoikuict</a>
           <p class="mt-1 text-xs font-medium uppercase tracking-[0.2em] text-indigo-600">Staff Console</p>
@@ -298,78 +309,92 @@
         </button>
       </div>
 
-      <div class="flex-1 overflow-y-auto px-4 py-5">
-        <div class="rounded-2xl bg-slate-900 px-4 py-4 text-white">
-          <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">{% if has_staff_session %}ログイン中{% else %}未ログイン{% endif %}</p>
-          <p class="mt-2 text-base font-semibold">{{ current_staff_name }}</p>
+      <div id="sidebar-scroll" class="flex-1 overflow-y-auto px-4 py-5">
+        <div class="sb-staff-identity">
+          <p class="sb-identity-label">{% if has_staff_session %}ログイン中{% else %}未ログイン{% endif %}</p>
+          <p class="sb-identity-name">{{ current_staff_name }}</p>
           {% if has_staff_session %}
-          <p class="mt-1 text-sm text-slate-300">{{ staff_session_user.role_label }}</p>
+          <p class="sb-identity-role">{{ staff_session_user.role_label }}</p>
           {% else %}
-          <p class="mt-1 text-sm text-slate-300">職員を選択してください</p>
+          <p class="sb-identity-role">ログインしてください</p>
           {% endif %}
         </div>
-        <a href="/staff/login?redirect=/" class="mt-3 block rounded-xl bg-slate-900 px-3 py-2.5 text-center text-sm font-medium text-white hover:bg-slate-800">職員を選択する</a>
+        {% if not has_staff_session %}
+        <a href="/staff/login?redirect=/" class="mt-3 block rounded-xl bg-slate-900 px-3 py-2.5 text-center text-sm font-medium text-white hover:bg-slate-800">ログイン</a>
+        {% endif %}
 
-        <nav class="mt-6 space-y-6">
+        <nav id="staff-navigation" class="mt-6 space-y-6">
           <div>
             <p class="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">基本業務</p>
             <div class="mt-3 space-y-1">
-              <a href="/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path == '/' or current_path == '/staff/portal' %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">ホーム</a>
-              <a href="/children" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/children') and '/health' not in current_path and '/progress-records' not in current_path %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">園児一覧</a>
+              <a data-menu-id="home" href="/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path == '/' or current_path == '/staff/portal' %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">ホーム</a>
+              <a data-menu-id="children" href="/children" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/children') and '/health' not in current_path and '/progress-records' not in current_path %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">園児一覧</a>
               {% if staff_session_user and staff_session_user.can_manage_child_records %}
-              <a href="/families/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/families') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">家族・兄弟姉妹の管理</a>
+              <a data-menu-id="families" href="/families/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/families') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">家族・兄弟姉妹の管理</a>
               {% endif %}
-              <a href="/child-records/progress" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/child-records/progress') or '/progress-records' in current_path %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">児童票作成状況</a>
-              <a href="/plans/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/plans') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">指導計画</a>
-              <a href="/health" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/health') or '/health' in current_path %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">健康管理</a>
-              <a href="/attendance" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path == '/attendance' or current_path.startswith('/attendance/') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">出欠一覧</a>
-              <a href="/attendance-checks/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/attendance-checks') and current_path != '/attendance-checks/roster' %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">出欠確認</a>
-              <a href="/attendance-checks/roster" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path == '/attendance-checks/roster' %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">子どもの名前一覧</a>
-              <a href="/extended-care-fees/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/extended-care-fees') and not settings_active %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">延長保育料金</a>
-              <a href="/billing/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/billing') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">請求入力</a>
-              <a href="/guardian/setup" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/guardian') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">保護者キオスク</a>
+              <a data-menu-id="progress" href="/child-records/progress" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/child-records/progress') or '/progress-records' in current_path %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">児童票作成状況</a>
+              <a data-menu-id="plans" href="/plans/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/plans') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">指導計画</a>
+              <a data-menu-id="garden-diary" href="/garden-diary/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/garden-diary') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">園日誌</a>
+              <a data-menu-id="health" href="/health" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/health') or '/health' in current_path %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">健康管理</a>
+              <a data-menu-id="attendance" href="/attendance" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path == '/attendance' or current_path.startswith('/attendance/') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">出欠一覧</a>
+              <a data-menu-id="checks" href="/attendance-checks/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/attendance-checks') and current_path != '/attendance-checks/roster' %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">出欠確認</a>
+              <a data-menu-id="roster" href="/attendance-checks/roster" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path == '/attendance-checks/roster' %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">子どもの名前一覧</a>
+              <a data-menu-id="extended" href="/extended-care-fees/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/extended-care-fees') and not settings_active %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">延長保育料金</a>
+              <a data-menu-id="billing" href="/billing/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/billing') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">請求入力</a>
+              <a data-menu-id="guardian" href="/guardian/setup" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/guardian') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">保護者キオスク</a>
             </div>
           </div>
 
           <div>
             <p class="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">連絡と記録</p>
             <div class="mt-3 space-y-1">
-              <a href="/daily-contacts" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/daily-contacts') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">日次連絡</a>
-              <a href="/staff-rooms/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/staff-rooms') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">連絡タイムライン</a>
-              <a href="/document-reviews/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/document-reviews') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">文書の確認依頼</a>
-              <a href="/meeting-notes/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/meeting-notes') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">議事録</a>
-              <a href="/records/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/records') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">経緯レコード</a>
-              <a href="/event-series/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/event-series') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">行事シリーズ</a>
-              <a href="/handwriting/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/handwriting') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">手書き文書</a>
-              <a href="/notices" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/notices') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">お知らせ管理</a>
-              <a href="/surveys/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/surveys') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">アンケート管理</a>
-              <a href="/staff-surveys/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/staff-surveys') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">アンケート</a>
+              <a data-menu-id="contacts" href="/daily-contacts" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/daily-contacts') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">日次連絡</a>
+              <a data-menu-id="timeline" href="/staff-rooms/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/staff-rooms') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">連絡タイムライン</a>
+              <a data-menu-id="reviews" href="/document-reviews/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/document-reviews') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">文書の確認依頼</a>
+              <a data-menu-id="meetings" href="/meeting-notes/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/meeting-notes') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">議事録</a>
+              {% if facility_ui and facility_ui.sidebar_link and facility_ui.sidebar_link.visible(request) %}
+              {% set link = facility_ui.sidebar_link %}
+              <a data-menu-id="{{ link.id }}" href="{{ link.url }}" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith(link.url) %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">{{ link.title }}</a>
+              {% endif %}
+              <a data-menu-id="records" href="/records/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/records') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">経緯レコード</a>
+              <a data-menu-id="events" href="/event-series/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/event-series') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">行事シリーズ</a>
+              <a data-menu-id="handwriting" href="/handwriting/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/handwriting') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">手書き文書</a>
+              <a data-menu-id="notices" href="/notices" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/notices') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">お知らせ管理</a>
+              <a data-menu-id="surveys-manage" href="/surveys/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/surveys') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">アンケート管理</a>
+              <a data-menu-id="surveys" href="/staff-surveys/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/staff-surveys') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">アンケート</a>
             </div>
           </div>
 
           <div>
             <p class="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">アカウント</p>
             <div class="mt-3 space-y-1">
-              <a href="/parent-accounts" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/parent-accounts') and not settings_active %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">保護者アカウント</a>
-              <a href="/child-change-requests" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/child-change-requests') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">プロフィール変更申請</a>
-              <a href="/data-transfers/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/data-transfers') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">データ入出力</a>
-              <a href="/parent-portal/login" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/parent-portal') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">保護者画面確認</a>
+              <a data-menu-id="parents" href="/parent-accounts" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/parent-accounts') and not settings_active %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">保護者アカウント</a>
+              <a data-menu-id="profile-requests" href="/child-change-requests" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/child-change-requests') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">プロフィール変更申請</a>
+              <a data-menu-id="transfers" href="/data-transfers/" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/data-transfers') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">データ入出力</a>
+              <a data-menu-id="parent-preview" href="/parent-portal/login" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/parent-portal') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">保護者画面確認</a>
             </div>
           </div>
           <div>
             <p class="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">カレンダー</p>
             <div class="mt-3 space-y-1">
-              <a href="/calendar" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/calendar') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">カレンダー</a>
+              <a data-menu-id="calendar" href="/calendar" class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if current_path.startswith('/calendar') %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">カレンダー</a>
+            </div>
+          </div>
+          <div id="manual-menu">
+            <p class="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">使い方</p>
+            <div class="mt-3 space-y-1">
+              <a data-menu-id="manual" href="/manual/manual-index/" target="_blank" rel="noopener" class="block rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100">マニュアル<span class="sr-only">（別タブで開きます）</span></a>
+              <a data-menu-id="screenshot-manual" href="/manual-guide-preview/" target="_blank" rel="noopener" class="block rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100">スクショマニュアル<span class="sr-only">（別タブで開きます）</span></a>
             </div>
           </div>
           <div class="border-t border-slate-200 pt-4">
-            <a href="/settings" {% if settings_active %}aria-current="page"{% endif %} class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if settings_active %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">設定</a>
+            <a data-menu-id="settings" href="/settings" {% if settings_active %}aria-current="page"{% endif %} class="block rounded-xl px-3 py-2.5 text-sm font-medium {% if settings_active %}bg-indigo-50 text-indigo-700{% else %}text-slate-700 hover:bg-slate-100{% endif %}">設定</a>
           </div>
         </nav>
       </div>
 
       {% if has_staff_session %}
-      <div class="border-t border-slate-200 px-4 py-4">
+      <div id="logout-region" class="border-t border-slate-200 px-4 py-4">
         <p class="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">認証</p>
         <div class="mt-3 space-y-2">
           <form method="post" action="/staff/logout">
@@ -422,6 +447,11 @@
   </div>
   {% endif %}
 
+  {% if not is_parent_portal and has_staff_session %}
+  {% include "_sidebar_preferences.html" %}
+  <script src="{{ static_asset_url('js/sidebar-preferences.js') }}" defer></script>
+  {% if facility_ui and facility_ui.staff_assets %}{% include facility_ui.staff_assets %}{% endif %}
+  {% endif %}
   {% block body_end %}{% endblock %}
   {% if not is_parent_portal %}
   <script>

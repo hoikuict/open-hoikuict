@@ -217,7 +217,12 @@ class LocalPasswordStaffAuthBackend:
         from sqlmodel import Session
 
         with Session(database.engine) as session:
-            user = resolve_staff_session(session, raw_token)
+            # A background refresh must still validate the session without extending it.
+            user = resolve_staff_session(
+                session, raw_token,
+                refresh_idle=(connection.headers.get("x-background-request") != "1"
+                              and connection.scope.get("path") != "/staff/server-alert"),
+            )
             if user is None:
                 return None
             try:
@@ -330,10 +335,15 @@ class LocalPasswordParentPortalAuthBackend:
             return None
         import database
         from parent_auth import resolve_parent_session
+        from parent_test_registration import in_cycle
         from sqlmodel import Session
 
         with Session(database.engine) as session:
             account = resolve_parent_session(session, raw_token)
+            if account and in_cycle(session, account.id) and request.url.path not in {
+                "/parent-portal/register/test-login", "/parent-portal/logout",
+            }:
+                return None
             return account.id if account else None
 
     def set_parent_session(self, response: Response, parent_account_id: int) -> None:

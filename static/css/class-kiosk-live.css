@@ -18,6 +18,20 @@ body { padding:0; }
 .live-phone .detail-list dd { overflow-wrap:anywhere; white-space:pre-wrap; }
 .live-phone .body-text { white-space:pre-wrap; overflow-wrap:anywhere; }
 .live-phone .steps { display:flex; gap:12px; font-size:.85rem; margin-bottom:16px; }
+.live-phone .steps [aria-current="step"] { color:#354a9d; font-weight:800; border-bottom:2px solid #354a9d; padding-bottom:4px; }
+.live-phone .roster-card { scroll-margin-top:18px; }
+.live-phone .roster-card.has-error { border:2px solid #c24455; }
+.live-phone #attendance-feedback { margin-bottom:8px; padding:10px 12px; border-radius:9px; font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
+.live-phone #attendance-feedback[data-kind="busy"] { color:#263d85; background:#edf2ff; }
+.live-phone #attendance-feedback[data-kind="success"] { color:#215744; background:#e9f5ed; }
+.live-phone #attendance-feedback[data-kind="error"] { color:#8f2437; background:#fff0f1; border:1px solid #efc3cb; }
+.live-phone #attendance-feedback[data-kind="info"] { color:#364c6d; background:#edf2f7; }
+.live-phone #attendance-feedback[data-kind="busy"]::before { content:''; display:inline-block; width:14px; height:14px; margin-right:8px; vertical-align:-2px; border:2px solid #b4c3ef; border-top-color:#354a9d; border-radius:50%; animation:kiosk-checking .8s linear infinite; }
+.live-phone #attendance-first-error { padding:2px 4px 8px; min-height:36px; font-size:.8rem; }
+.live-phone #action-controls .dock-line > span { font-size:.8rem; }
+.live-phone #content h1:focus { outline:none; }
+@keyframes kiosk-checking { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .live-phone #attendance-feedback[data-kind="busy"]::before { animation:none; } }
 @media(min-width:900px) { .live-phone { border-left:1px solid #dce2eb; border-right:1px solid #dce2eb; } }
 
 /* Today history, matched to the approved r5 mock. */

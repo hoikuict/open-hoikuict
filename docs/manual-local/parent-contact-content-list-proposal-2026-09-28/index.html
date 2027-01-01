@@ -1,0 +1,130 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>保護者連絡の内容一覧（確認済みモック） | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">保護者連絡の内容一覧（確認済みモック）</h1>
+<p>2026-11-09 追記：当時対象外とした項目のうち、夕食の内容・量の追加を新しい仕様変更案（ローカル資料: <code>docs/family-emergency-contacts-and-dinner-proposal-2026-11-09.md</code>）で検討中。<a href="/manual/spec-decisions/#sd-045">SD-045</a>。以下は9月時点の仕様であり、夕食欄はまだ配備していない。</p>
+<p>2026-09-28、ユーザーが「これで実機検証しよう」と依頼。既存項目による内容一覧のモックを基準として実装した。
+実装・検証状況は <code>docs/validation-parent-contact-content-list-2026-09-28.md</code>。
+以下はモック作成時の記録。</p>
+<h2 id="2026-09-28">2026-09-28・本番反映後の名前欄修正</h2>
+<ul>
+<li>要望：丸い部分が写真に見えるため、写真を入れるか削除したい。</li>
+<li>確認済み：ユーザーは「丸い部分を削除し、名前だけを表示する」を選択。</li>
+<li>解釈：写真・頭文字アイコンを置かず、名前を欄の左端から表示する。名前下のクラス・提出状況・更新日時・提出者、名前から詳細を開く操作は保持する。</li>
+<li>現行配備版 <code>33cee6a9026ae7cac30df921685657372c7eae53</code> に基づく確認用モックを更新後、ユーザーが「では、実装しましょう」と依頼。</li>
+<li>実装済み：一覧テンプレートの丸い頭文字アイコンと不要な囲みを削除し、専用の余白・アイコンCSSを除去。開発側と本番用作業コピーに同じ2ファイルの変更を適用。</li>
+<li>検証済み：本番用作業コピーで既存17テスト成功。架空データの実装画面で名前・クラス・提出状況の表示、名前から詳細へ移動して一覧へ戻る動作を確認。<code>name-removal-tests.xml</code> と <code>name-removal-implementation.png</code> を保存。</li>
+<li>ユーザーの「本番にも反映して」により、2026-09-28 08:02 JSTに追加修正の本番反映を完了。配備版はf79846c31e36。詳細は <code>deployment-contact-name-only-2026-09-28.md</code>。</li>
+</ul>
+<h2 id="_2">要望と確認済みの範囲</h2>
+<ul>
+<li>2026-09-28、参考画像のように保護者からの連絡を園児ごとの表で一覧表示する画面を追加したい。</li>
+<li>ユーザーは「既存項目で一覧を追加する」を選択。夕食・検温時刻・水遊び可否の入力追加は対象外。</li>
+<li>参考画像は列の配置と一覧性の参考。画像内の実名や連絡内容はモックのデータに使用しない。</li>
+<li>AGENTS.md の手順に従い、今回はモック試用まで。本実装・本番反映は未実施。</li>
+</ul>
+<h2 id="_3">モックにした解釈案（画面の合意待ち）</h2>
+<ul>
+<li>既存の「日次連絡」内に「内容一覧」を追加し、従来の8列を保つ「提出状況一覧」と切り替える。</li>
+<li>日付、クラス、表示順の既存3条件と「表示」ボタンを保つ。未提出の在籍園児も表示対象に含める。</li>
+<li>内容一覧の列順：名前／機嫌／排便／睡眠／食事／検温／お迎え／子どもの様子・連絡／症状・服薬／園返信。</li>
+<li>クラス、提出状態、提出者、更新日時は名前欄にまとめる。園返信は返信済み、未送信、未送信の変更ありを区別。</li>
+<li>長文は全文表示。名前列と表の見出しをスクロール時に固定。「一覧を広く表示」でメニューを隠す。</li>
+<li>未提出、提出済みだが一部未入力、欠席の対象外を区別。排便0回は未入力に置き換えない。</li>
+<li>病欠は検温欄に現在の体温、連絡欄に欠席理由・備考、症状欄に症状と診断名を表示。私用休みは欠席理由・備考を表示。</li>
+<li>名前から架空データの詳細を開き、閉じると一覧の条件とスクロール位置を保つ。詳細は閲覧用の確認画面。本実装では既存の詳細・返信画面への遷移を予定し、ダイアログを新仕様として確定していない。</li>
+<li>一覧自体は閲覧専用で保存なし。修正・取消・公開は既存の入力・返信画面の扱いを変更しない。モックでは送信処理を作らない。</li>
+</ul>
+<h2 id="_4">項目対応</h2>
+<table>
+<thead>
+<tr>
+<th>一覧</th>
+<th>既存項目</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>名前</td>
+<td>園児名、クラス、提出状況、連絡種別、提出者、更新日時</td>
+</tr>
+<tr>
+<td>機嫌</td>
+<td>mood</td>
+</tr>
+<tr>
+<td>排便</td>
+<td>stool_consistency、stool_count、bowel_movement_status。期間は前日夕方から連絡時までであり、朝夕に分割しない</td>
+</tr>
+<tr>
+<td>睡眠</td>
+<td>bedtime、wakeup_time、sleep_notes</td>
+</tr>
+<tr>
+<td>食事</td>
+<td>breakfast_status、breakfast_contents。既存の朝食だけを表示</td>
+</tr>
+<tr>
+<td>検温</td>
+<td>temperature、病欠時の absence_temperature。検温時刻は推定しない</td>
+</tr>
+<tr>
+<td>お迎え</td>
+<td>AttendanceRecord の planned_pickup_time、pickup_person、snack_required、pickup_snack_confirmed</td>
+</tr>
+<tr>
+<td>子どもの様子・連絡</td>
+<td>condition_note、contact_note、欠席理由、absence_note</td>
+</tr>
+<tr>
+<td>症状・服薬</td>
+<td>cough、runny_nose、medication、absence_symptoms、absence_diagnosis</td>
+</tr>
+<tr>
+<td>園返信</td>
+<td>公開状態、未送信の変更、返信者</td>
+</tr>
+</tbody>
+</table>
+<p>お迎え予定は日次連絡とは別の出欠記録にある。未提出でも予定だけがある場合をモックに含めた。補食は未選択と不要を区別する。本実装時には対象日・園児に限定した取得と確認済みフラグの扱いが必要。</p>
+<h2 id="_5">基準・未確定事項</h2>
+<ul>
+<li>最新配備記録：<code>docs/deployment-monthly-collaboration-2026-09-28.md</code>。</li>
+<li>配備コミット：<code>c8928030b59817a1537292d0068decf6dc5154d2</code>。</li>
+<li>本番用作業コピー <code>.local-dev/truenas-monthly-export-20260927/source</code> の8ファイルを、このコミットと改行正規化後に照合した。ハッシュはモックの <code>baseline.json</code>。</li>
+<li>既存のサイドバーナビゲーションは配備版テンプレートを架空職員で描画。新しい一覧は独立した静的HTML/CSS/JSで、列の幅などは今回の提案。</li>
+<li>表の列順・幅・既定表示を内容一覧にするかは、ユーザーのモック試用を待つ。追加の入力項目は不要と確認済み。</li>
+<li>返信の入力操作、権限、DB取得、競合、保存・通知、本番相当の大量データ性能は、このモックでは検証していない。</li>
+</ul>
+<h2 id="_6">試用と検証</h2>
+<p>URL：http://127.0.0.1:8906/</p>
+<ul>
+<li>架空の園児10人、2クラス。対象のいないクラスも用意。</li>
+<li>確認用パネルで未入力・入力済み・一部入力・読込エラーを切替可能。</li>
+<li>未提出10人／提出済み10人／空欄付きの提出／エラーから再試行の表示をブラウザーで確認。</li>
+<li>クラス絞り込み、未提出を先頭、対象なし、日付変更、提出状況一覧の8項目、詳細の未提出・私用休み、閉じて条件保持を確認。</li>
+<li>1440pxの通常表示・拡張表示、390pxでページ全体が横にはみ出さず表内をスクロールできることを確認。</li>
+<li>外部ライブラリーやフォントの読込なし。CSPで接続・フォーム送信を禁止し、DBやアプリ本体を起動しない。</li>
+</ul>
+<p>実データは使用せず、現在作業中の月案などのファイルは変更していない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

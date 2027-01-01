@@ -1,0 +1,10 @@
+<div class="birthday-summary" role="status">
+{% if not birthday_info.visible %}
+  誕生日を非表示にしています。左の「在園児の誕生日」で表示できます。
+{% elif birthday_info.error %}
+  誕生日を読み込めませんでした。通常の予定は表示しています。
+  <button type="button" hx-get="/calendar/view?mode={{ mode }}&date={{ anchor.isoformat() }}" hx-target="#calendar-main" hx-swap="outerHTML">再試行</button>
+{% else %}
+  現在在園の園児の誕生日を表示しています。{% if not birthday_info['items'] %}この期間の誕生日はありません。{% endif %}
+{% endif %}
+</div>

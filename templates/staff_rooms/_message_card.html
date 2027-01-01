@@ -1,7 +1,7 @@
-<article class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-  <div class="flex items-center justify-between gap-3">
+<article id="list-message-{{ message.id }}" class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-message="{{ message.id }}">
+  <div class="timeline-message-header flex items-center justify-between gap-3">
     <div class="flex min-w-0 items-baseline gap-2">
-      <p class="shrink-0 text-xs font-normal text-slate-500">{{ message.author_name }}</p>
+      <p data-search-text class="shrink-0 text-xs font-normal text-slate-500">{{ message.author_name }}</p>
       <p class="truncate text-xs text-slate-500">{{ message.created_at|jst_datetime("%Y-%m-%d %H:%M") }} JST</p>
     </div>
     <div class="flex shrink-0 items-center gap-2">
@@ -13,12 +13,21 @@
     </div>
   </div>
 
+  {% if message.latest_reply_at %}<p class="mt-1 text-xs text-indigo-700">最新返信 {{ message.latest_reply_at|jst_datetime('%Y-%m-%d %H:%M') }}</p>{% endif %}
+
   <div class="mt-2 rounded-lg {% if message.is_deleted %}bg-slate-100{% else %}bg-slate-50{% endif %} px-3 py-2">
-    <p class="whitespace-pre-line break-words text-base leading-7 text-slate-900 [&_a]:text-indigo-700 [&_a]:underline">{{ message.display_body|urlize(target='_blank', rel='noopener noreferrer') }}</p>
+    <p {% if not message.is_deleted %}data-search-text{% endif %} class="whitespace-pre-line break-words text-base leading-7 text-slate-900 [&_a]:text-indigo-700 [&_a]:underline">{{ message.display_body|urlize(target='_blank', rel='noopener noreferrer') }}</p>
   </div>
 
   {% if not message.is_deleted and message.attachments %}
     {% set attachments = message.attachments %}
     {% include "staff_rooms/_attachments.html" %}
   {% endif %}
+  {% for hit in message.search_replies|default([]) %}
+  <button type="button" class="timeline-search-hit" data-search-hit="{{ hit.id }}" data-thread-id="{{ message.id }}">
+    <b>返信に一致 · <span data-search-text>{{ hit.author }}</span> · {{ hit.created_at|jst_datetime('%Y-%m-%d %H:%M') }}</b>
+    <span data-search-text>{{ hit.snippet }}</span><span>この返信を開く →</span>
+  </button>
+  {% endfor %}
+  {% if message.search_reply_count|default(0) > 2 %}<p class="timeline-search-help">ほか {{ message.search_reply_count - 2 }} 件の返信にも一致</p>{% endif %}
 </article>

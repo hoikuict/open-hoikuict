@@ -9,6 +9,70 @@
   const timeline = document.getElementById('daily-timeline-rows');
   let busy = false;
 
+  // Keep the actual control, not just its name: several rows have the same names.
+  let previous = null;
+  draft.addEventListener('focusout', event => {
+    const control = event.target;
+    if (!control.matches('textarea, input:not([type=hidden]), select')) return;
+    const {selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft} = control;
+    previous = {control, selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft};
+  });
+
+  function resumeDraft() {
+    if (!previous?.control.isConnected) {
+      // A deleted row is no longer a safe target for typing.
+      draft.scrollIntoView({block: 'start'});
+      return;
+    }
+    const {control, selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft} = previous;
+    control.focus({preventScroll: true});
+    if (selectionStart != null) control.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    control.scrollTop = scrollTop;
+    control.scrollLeft = scrollLeft;
+    control.scrollIntoView({block: 'center', inline: 'nearest'});
+  }
+
+  function revealCopy(append) {
+    const aims = field('daily_aims');
+    aims.focus({preventScroll: true});
+    for (const control of [aims, field('daily_content')]) {
+      const caret = append ? control.value.length : 0;
+      control.setSelectionRange(caret, caret);
+      control.scrollTop = append ? control.scrollHeight : 0;
+    }
+    feedback.scrollIntoView({block: 'start'});
+  }
+
+  // Search state isn't draft content. The snapshot lives only on this page.
+  function draftValues() {
+    return JSON.stringify([...new FormData(draft)].filter(([name]) => !name.startsWith('search_')));
+  }
+  const initial = draftValues();
+  const dirty = () => draft.dataset.unsaved === 'true' || draftValues() !== initial;
+  function warnBeforeLeaving(event) {
+    if (!dirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+  window.addEventListener('beforeunload', warnBeforeLeaving);
+  window.addEventListener('pageshow', () => window.addEventListener('beforeunload', warnBeforeLeaving));
+  draft.querySelector('[data-daily-back]').addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !dirty()) return;
+    if (!window.confirm('入力した内容はまだ保存されていません。保存せずに戻りますか？')) {
+      event.preventDefault();
+      resumeDraft();
+      return;
+    }
+    window.removeEventListener('beforeunload', warnBeforeLeaving);
+  });
+  // The validation handler on the form runs before this bubbling listener.
+  document.addEventListener('submit', event => {
+    if (event.target === draft && !event.defaultPrevented) {
+      window.removeEventListener('beforeunload', warnBeforeLeaving);
+    }
+  });
+
+
   function notify(message, error = false) {
     feedback.textContent = message;
     feedback.setAttribute('role', error ? 'alert' : 'status');
@@ -72,8 +136,7 @@
         const title = link.closest('.daily-example-card').querySelector('.daily-example-activity').textContent;
         const mode = await copyMode(title, field('age_class', nextDraft).value);
         if (mode === 'cancel') {
-          draft.scrollIntoView({block: 'start'});
-          field('daily_aims').focus({preventScroll: true});
+          resumeDraft();
           return;
         }
         if (mode === 'append') {
@@ -97,8 +160,7 @@
           timeline.replaceChildren(...rows);
           notify((mode === 'copy' ? '文例をコピーしました。' : '文例に置き換えました。') + '内容を確かめて「下書きを保存」を押してください。');
         }
-        draft.scrollIntoView({block: 'start'});
-        field('daily_aims').focus({preventScroll: true});
+        revealCopy(mode === 'append');
       } else {
         panel.replaceChildren(...[...nextPanel.childNodes].map(node => document.importNode(node, true)));
       }

@@ -1,0 +1,381 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>β版の導入手順書 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">β版の導入手順書</h1>
+<p><strong>Windowsでまず試す場合は、<a href="/manual/beta-quickstart/">かんたん導入の始め方</a>へ進んでください。</strong> 名前・メールアドレス・パスワードの入力で準備できる導入アプリを用意しています。このページ以下は手動導入・保守向けの詳細です。</p>
+<p>Windows 11またはUbuntu 24.04 LTSへ、open-hoikuictを新規導入するための手順書です。OSは導入済みとし、Python・Gitの準備から、初期管理者の作成、起動・停止、データの保存と復旧までを扱います。</p>
+<p><strong>初版：2026年9月22日。</strong> 記述の基準はmainの <code>7cafb09cad1f1eee972883f2c3fac14673873b35</code> です。これは手順を揃えるための基準コミットで、正式なβリリースタグではありません。配布担当者が別の版を指定する場合は、その版の手順書・変更履歴と組み合わせます。</p>
+<h2 id="1">1. 対象と到達点</h2>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>この手順で用意するもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>対象OS</td>
+<td>Windows 11（x64）／Ubuntu 24.04 LTS（amd64）</td>
+</tr>
+<tr>
+<td>導入方式</td>
+<td>Python 3.12の仮想環境。Dockerは不要</td>
+</tr>
+<tr>
+<td>利用範囲</td>
+<td>導入したPCから、架空データで試用するローカルβ</td>
+</tr>
+<tr>
+<td>DB</td>
+<td>SQLite。既存の開発・本番DBと分けた新規DB</td>
+</tr>
+<tr>
+<td>認証</td>
+<td>職員・保護者ともパスワード認証</td>
+</tr>
+<tr>
+<td>アクセス先</td>
+<td><code>http://127.0.0.1:8001/</code></td>
+</tr>
+<tr>
+<td>メール</td>
+<td><code>capture</code>。実際のメールは配送しない</td>
+</tr>
+<tr>
+<td>キオスク・Web Push</td>
+<td>初回は無効</td>
+</tr>
+<tr>
+<td>自動起動・自動バックアップ</td>
+<td>この構成では設定しない。起動と退避は手動</td>
+</tr>
+</tbody>
+</table>
+<p><strong>実データを扱う園内・園外の利用には、<a href="#facility-use">施設で利用するための追加準備</a>が必要です。</strong> この手順の完了は、施設での運用開始や全機能の実機検証完了を意味しません。</p>
+<p>「β」は試用の呼び方です。設定の <code>HOIKUICT_ENV</code> は <code>development</code> を使います。<code>beta</code> という値は使えません。</p>
+<h2 id="2-os">2. OS別の手順へ進む</h2>
+<ul>
+<li><a href="/manual/beta-installation-windows/">Windows 11版</a>：PowerShellで実行します。</li>
+<li><a href="/manual/beta-installation-linux/">Ubuntu 24.04 LTS版</a>：端末のBashで実行します。</li>
+</ul>
+<p>どちらも最初に、専用フォルダーを作り、同じ基準版を取得します。既に使っているフォルダーでは初回コマンドを実行しないでください。コマンドが失敗したら、その段階の原因を直してから次へ進みます。</p>
+<p>導入担当者は、次の記録を残します。秘密鍵・パスワード・有効化コードはこの表に記入しません。</p>
+<table>
+<thead>
+<tr>
+<th>記録するもの</th>
+<th>記入欄</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>導入日・担当者</td>
+<td></td>
+</tr>
+<tr>
+<td>PC名・OS・CPU構成</td>
+<td></td>
+</tr>
+<tr>
+<td>Pythonの版（<code>3.12.x</code>）</td>
+<td></td>
+</tr>
+<tr>
+<td>導入フォルダーの絶対パス</td>
+<td></td>
+</tr>
+<tr>
+<td>導入したコミット（<code>git rev-parse HEAD</code>）</td>
+<td></td>
+</tr>
+<tr>
+<td>アクセスURL・ポート</td>
+<td></td>
+</tr>
+<tr>
+<td>退避先・最新の退避日時</td>
+<td></td>
+</tr>
+<tr>
+<td>試用で見つかった問題・問い合わせ先</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2 id="configuration">3. 設定と保存先を理解する</h2>
+<p>OS別手順の設定作成コマンドは、<code>.env.beta.example</code> から <code>.env.beta.local</code> を作り、用途の異なる2つの秘密鍵を個別に生成します。既に同名ファイルがある場合は上書きせず停止します。</p>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>値・役割</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOIKUICT_ENV</code></td>
+<td><code>development</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_ENABLE_MOCK_AUTH</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_STAFF_AUTH_MODE</code> / <code>HOIKUICT_PARENT_AUTH_MODE</code></td>
+<td><code>local_password</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SECRET_KEY</code></td>
+<td>自動生成した固定値。再起動のたびに変更しない</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</code></td>
+<td>別に生成した固定値。ログイン試行制限に使う</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_DATABASE_URL</code></td>
+<td><code>sqlite:///./hoikuict-beta-auth.db</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_CSRF_ENFORCE</code> / <code>HOIKUICT_COOKIE_SECURE</code></td>
+<td>ローカルHTTPでは <code>1</code> / <code>0</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_TRANSPORT</code></td>
+<td><code>capture</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_REGISTRATION_BASE_URL</code></td>
+<td><code>http://127.0.0.1:8001</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_KIOSK_ACCESS_MODE</code> / <code>HOIKUICT_PUSH_TRANSPORT</code></td>
+<td><code>disabled</code> / <code>disabled</code></td>
+</tr>
+</tbody>
+</table>
+<p>この手順では <code>.env.example</code> を <code>.env</code> にコピーしません。そちらはモック認証用です。また、シェルに設定済みの環境変数はUvicornの <code>--env-file</code> より優先されます。以前の開発・本番設定が残っていると、別DBに接続するなどの原因になります。</p>
+<p>保存先は次のとおりです。フォルダーによっては、該当機能を初めて使ったときに作成されます。</p>
+<table>
+<thead>
+<tr>
+<th>保存対象</th>
+<th>専用の導入フォルダーからの相対パス</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>業務・認証・写真・保育計画</td>
+<td><code>hoikuict-beta-auth.db</code>。稼働中は同名の <code>-wal</code> / <code>-shm</code> も使用</td>
+</tr>
+<tr>
+<td>施設独自の文例</td>
+<td><code>data/facility.sqlite</code></td>
+</tr>
+<tr>
+<td>添付・各種の一時保存など</td>
+<td><code>storage/</code>、その他の機能別保存先</td>
+</tr>
+<tr>
+<td>設定・固定の秘密鍵</td>
+<td><code>.env.beta.local</code></td>
+</tr>
+<tr>
+<td>アプリと配布文例</td>
+<td>取得したソース一式と <code>gen_bunnrei/</code> 内の配布DB</td>
+</tr>
+</tbody>
+</table>
+<p><strong>DBのファイル名だけを変えても、添付や文例DBは分離されません。</strong> このため、β用のcloneを他環境と別フォルダーに作ります。保存先を独自変更する場合は<a href="/manual/architecture/#storage">保存先一覧</a>と<a href="/manual/backup-restore-spec/">バックアップ仕様</a>で対象を確認します。</p>
+<p>稼働DBはOneDrive等の同期対象フォルダーやネットワーク共有へ置かず、PCのローカルディスクを使います。設定・データのコピーは管理できる保管先に置き、Gitや公開Issueへ登録しません。</p>
+<h2 id="administrator">4. 管理者作成時に入力するもの</h2>
+<p>初回のCLIは以下を順に質問します。ローカル試用では、例えばこのような架空の値を使います。</p>
+<table>
+<thead>
+<tr>
+<th>質問</th>
+<th>試用での入力例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>表示名</td>
+<td>試用管理者</td>
+</tr>
+<tr>
+<td>連絡先メールアドレス</td>
+<td><code>admin@example.test</code></td>
+</tr>
+<tr>
+<td>ログインID</td>
+<td><code>beta-admin</code></td>
+</tr>
+<tr>
+<td>作成理由</td>
+<td>β版の導入確認</td>
+</tr>
+<tr>
+<td>実行者</td>
+<td>試用担当者</td>
+</tr>
+<tr>
+<td>承認者</td>
+<td>試用責任者</td>
+</tr>
+<tr>
+<td>この内容で作成しますか</td>
+<td>内容を確認して <code>yes</code></td>
+</tr>
+</tbody>
+</table>
+<p>パスワードはCLIで入力しません。作成後に表示される<strong>有効化コード（6文字・30分有効）</strong>を、本人がブラウザーの <code>/staff/activate</code> へ入力します。続く確認画面で対象職員・ログインIDを確認し、8文字以上のパスワードと確認用パスワードを入力します。</p>
+<p>すでに職員がいるDBでは <code>bootstrap-admin</code> は停止します。DB削除や再作成ではなく、接続先を確認し、必要ならOS別手順の <code>activate-staff</code> で対象職員のコードを再発行します。</p>
+<h2 id="acceptance">5. 最初の動作確認</h2>
+<p>OS別手順で管理者としてログインしたら、次を順に確認します。</p>
+<table>
+<thead>
+<tr>
+<th>確認</th>
+<th>合格の目安</th>
+<th>結果・日付</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/healthz</code></td>
+<td><code>{"status":"ok"}</code> が表示される</td>
+<td></td>
+</tr>
+<tr>
+<td>職員認証</td>
+<td>自分で設定したID・パスワードでログインできる</td>
+<td></td>
+</tr>
+<tr>
+<td>初期状態</td>
+<td>業務デモの園児・家庭が混入していない</td>
+<td></td>
+</tr>
+<tr>
+<td>基本データ</td>
+<td>画面から架空のクラス・家庭・園児を各1件登録し、再表示できる</td>
+<td></td>
+</tr>
+<tr>
+<td>職員権限</td>
+<td>試用職員を追加し、閲覧専用では更新できないことを確認できる</td>
+<td></td>
+</tr>
+<tr>
+<td>添付</td>
+<td>利用予定の機能で架空の添付を保存し、開ける</td>
+<td></td>
+</tr>
+<tr>
+<td>再起動</td>
+<td>アプリを停止・再起動してもアカウント・記録・添付が残る</td>
+<td></td>
+</tr>
+<tr>
+<td>退避と復旧</td>
+<td>OS別の退避手順で保存し、復旧後も同じ内容を確認できる</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>登録画面は<a href="/manual/daily-work/">日々の業務</a>、<a href="/manual/accounts/">アカウント</a>、<a href="/manual/screen-transition-list/">画面・URL一覧</a>から確認できます。通常起動は業務デモデータを自動投入しません。認証βでデモ投入の <code>--wipe-all</code> は使いません。</p>
+<p>保護者の招待・メール確認、管理者のメール復旧について、<code>capture</code> ではメールが受信箱へ届きません。メール到着を前提とする一連の確認は<a href="#facility-use">施設利用の追加準備</a>後、担当者が受信できるテスト用アドレスで行います。Web Pushとキオスクも、初期設定では動作確認済みと記録しません。</p>
+<h2 id="maintenance">6. 退避・復旧・更新の考え方</h2>
+<p>OS別手順には、このローカルβを<strong>完全に停止してフォルダー全体を退避する方法</strong>を記載しています。これには設定・秘密鍵・DB・添付を含みます。保存先を導入フォルダーの外へ変更した場合は、その保存先も同じ停止期間中に退避します。</p>
+<p>この退避フォルダーはアプリのバックアップCLIが作る形式1・形式2とは異なり、管理画面の「復元」へ読み込ませるものではありません。施設運用のバックアップは<a href="/manual/backup-verification-guide/">正式な作成・検証・復元手順</a>を使います。</p>
+<p>この手順ではbackup-worker・restore-worker・復元gatewayを起動していません。管理画面で依頼を登録しただけでは、自動バックアップや園全体の復元ができる構成にはなりません。</p>
+<p>更新は、新規導入コマンドを既存フォルダーで繰り返す操作ではありません。</p>
+<ol>
+<li>更新担当者が更新元・更新先のコミットと<a href="/manual/history/">最新の変更・配備記録</a>を確認します。</li>
+<li>停止退避を取得し、その版・設定へ復旧できることを確認します。</li>
+<li>退避のコピーと更新先のコードを使った別環境で、DBの更新と既存機能を確認します。</li>
+<li>確認した版を適用し、初期管理者・秘密鍵を作り直さず、ログイン・件数・添付・バックアップを照合します。</li>
+<li>スキーマ更新後に旧コードだけへ戻さず、更新前データ・設定との組を使って切戻しを判断します。更新後に入力があれば、その保全方法も決めます。</li>
+</ol>
+<p>2026年9月22日の<a href="/manual/main-integration-2026-09-22/">統合記録</a>ではmainの新規バックアップは形式2、同日時点の本番配備版は形式1です。ブランチ名や「最新」という理由だけで、本番へ上書きしません。</p>
+<h2 id="facility-use">7. 施設で利用するための追加準備</h2>
+<p>別PC・タブレット・保護者の端末から利用する構成は、次の項目を決めてから構築・検証します。ローカル起動コマンドの <code>127.0.0.1</code> を <code>0.0.0.0</code> に変えるだけでは完成しません。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>準備・確認する内容</th>
+<th>詳細</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>稼働環境</td>
+<td>専用の実行ユーザー、起動管理、OS再起動後の復帰、スリープ対策、保存領域の権限</td>
+<td><a href="/manual/pilot-deployment-spec-v2/">運用試験の条件</a></td>
+</tr>
+<tr>
+<td>HTTPS・アクセス経路</td>
+<td>施設URL、TLSを終端するプロキシ、接続を許可する範囲、直接アクセスの制限</td>
+<td><a href="/manual/security/">本番設定</a></td>
+</tr>
+<tr>
+<td>本番認証</td>
+<td><code>HOIKUICT_ENV=production</code>、Secure Cookie・CSRF、固定鍵、禁止パスワードリスト、信頼するプロキシIP/CIDR</td>
+<td><a href="/manual/security/">本番設定</a></td>
+</tr>
+<tr>
+<td>メール</td>
+<td>SMTP・STARTTLS、送信元・資格情報、HTTPSの登録URL、登録・管理者復旧の受信試験</td>
+<td><a href="/manual/accounts/">アカウント</a></td>
+</tr>
+<tr>
+<td>キオスク・通知</td>
+<td>使用する場合の端末認証、Web Push鍵・公開origin、各端末での受入</td>
+<td><a href="/manual/chromebook-guardian-kiosk/">キオスク</a>／<a href="/manual/parent-push-production-setup/">Web Push</a></td>
+</tr>
+<tr>
+<td>バックアップ</td>
+<td>全保存対象、停止方式、必要なworker、別系統保存、暗号化、隔離復元試験</td>
+<td><a href="/manual/backup-verification-guide/">バックアップ検証</a></td>
+</tr>
+<tr>
+<td>利用開始</td>
+<td>対象者・業務範囲、担当者、障害時の代替手段、取扱ルール、受入記録</td>
+<td><a href="/manual/release-checklist/">リリース確認</a></td>
+</tr>
+</tbody>
+</table>
+<p>このページの手動導入はローカル試用までを対象にしています。Windowsのサービス・HTTPS・SMTP・バックアップを導入アプリで設定する場合は、<a href="/manual/windows-server-setup/">Windowsの段階別導入手順</a>へ進んでください。TrueNASは<a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a>が入口です。Ubuntuのsystemdによる常駐と一般Linux向けのHTTPS配備は、この手順書の導入・実機検証には含めていません。</p>
+<h2 id="8">8. この手順書の確認範囲</h2>
+<p>設定名・CLI引数・初期管理者の動作は基準コードと照合しています。2026年9月22日、Windows上の既存Python 3.13.7を使い、基準コミットを展開した隔離フォルダーと新規DBで次を確認しました。</p>
+<ul>
+<li>両OSの設定生成処理が同じ内容で、UTF-8で保存し、既存の設定を上書きしないこと。</li>
+<li>記載したCLIによる設定検査・初期管理者作成。</li>
+<li>実HTTPでの起動確認、CSRFを有効にした2段階の有効化、パスワードログイン。</li>
+<li>正常停止・再起動後のログインと、初期管理者・施設文例DBの保持。</li>
+<li>MkDocsのstrictビルドと内部リンクの検査。</li>
+</ul>
+<p>Python 3.12はリポジトリのCI・Dockerの基準です。上記はPython 3.12での新規導入試験の代わりにはなりません。Windows 11／Ubuntu 24.04 LTSを新規構築して、依存ライブラリの導入から退避・復旧まで通す試験は別途必要です。OS・Python・対象コミット・操作結果を第2章と第5章に記録し、未実施の項目は合格にしません。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

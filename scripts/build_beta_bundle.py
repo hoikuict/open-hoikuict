@@ -51,6 +51,10 @@ def selected(name: str) -> bool:
         return True
     if len(path.parts) == 1:
         return path.suffix == ".py"
+    if name == "reference_data/growth-reference-r5.json":
+        return True
+    if path.parts[:2] == ("docs", "manual-local"):
+        return path.suffix.lower() in {".html", ".css", ".js", ".jpg", ".jpeg", ".png", ".webp", ".svg"}
     if path.parts[0] == "class_kiosk":
         return path.suffix == ".py" or path.name in {"index.html", "admin.html", "sw.js"}
     if path.parts[:2] == ("docs", "manual-guide-preview"):

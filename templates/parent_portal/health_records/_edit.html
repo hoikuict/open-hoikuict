@@ -1,0 +1,105 @@
+{% macro attrs(key) -%}
+  id="{{ key }}" name="{{ key }}" class="input"
+  {% if errors.get(key) %}aria-invalid="true" aria-describedby="error-{{ key }}"{% endif %}
+{%- endmacro %}
+{% macro field(key, label, required=false, help='') %}
+  <div class="field" id="wrap-{{ key }}">
+    <label for="{{ key }}">{{ label }}{% if required %}<span class="required">必須</span>{% endif %}</label>
+    {{ caller() }}
+    {% if help %}<small>{{ help }}</small>{% endif %}
+    {% if errors.get(key) %}<span class="error" id="error-{{ key }}">{{ errors[key] }}</span>{% endif %}
+  </div>
+{% endmacro %}
+{% macro text_input(key, limit=80, placeholder='', decimal=false) -%}
+  <input {{ attrs(key) }} maxlength="{{ limit }}" value="{{ r.get(key) or '' }}"
+         {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}
+         {% if decimal %}inputmode="decimal"{% endif %}>
+{%- endmacro %}
+
+<section class="panel stack">
+  <h2>受けた{{ type_label }}</h2>
+  {% call field('kind', kind_label, true, '' if check else '同じ日に複数受けたときは、1種類ずつ記録します。混合ワクチンは1件です。') %}
+    <select {{ attrs('kind') }} required>
+      <option value="">選択してください</option>
+      {% for kind in kinds[r.type] %}
+        <option value="{{ kind }}"{% if r.kind == kind %} selected{% endif %}>{{ 'その他（名称を入力）' if kind == 'other' else kind }}</option>
+      {% endfor %}
+    </select>
+  {% endcall %}
+  {% call field('other', '健診・検診の名称' if check else 'ワクチン名', true) %}
+    {{ text_input('other', 60) }}
+    <noscript>「その他」を選んだときだけ入力してください。</noscript>
+  {% endcall %}
+  {% call field('date', day_label, true, '手帳などで実際に受けた日を確認してください。') %}
+    <input type="date" {{ attrs('date') }} required min="{{ child.birth_date }}" max="{{ today }}" value="{{ r.date or '' }}">
+  {% endcall %}
+</section>
+{% if check %}
+  <section class="panel stack">
+    <h2 class="legend">健診の結果 <small>任意</small></h2>
+    {% call field('result', '手帳に記載された結果', help='当てはまらない場合は「その他」を選び、自分用のメモに書けます。') %}
+      <select {{ attrs('result') }}>
+        <option value="">未記入</option>
+        {% for item in result_options %}
+          <option{% if r.result == item %} selected{% endif %}>{{ item }}</option>
+        {% endfor %}
+      </select>
+    {% endcall %}
+    <div class="measurements">
+      {% call field('height', '身長（cm）') %}{{ text_input('height', 8, decimal=true) }}{% endcall %}
+      {% call field('weight', '体重') %}
+        <div class="weight">
+          {{ text_input('weight', 8, decimal=true) }}
+          <select {{ attrs('unit') }} aria-label="体重の単位">
+            <option>kg</option>
+            <option{% if r.unit == 'g' %} selected{% endif %}>g</option>
+          </select>
+        </div>
+        {% if errors.unit %}<span class="error" id="error-unit">{{ errors.unit }}</span>{% endif %}
+      {% endcall %}
+      {% call field('head', '頭囲（cm）') %}{{ text_input('head', 8, decimal=true) }}{% endcall %}
+    </div>
+    {% call field('follow', '再受診などの指示') %}
+      <textarea {{ attrs('follow') }} rows="2" maxlength="300" placeholder="医師から伝えられたことがあれば記入">{{ r.follow or '' }}</textarea>
+    {% endcall %}
+  </section>
+{% else %}
+  <section class="panel stack">
+    <h2 class="legend">ワクチンの詳細 <small>任意</small></h2>
+    {% call field('dose', '期・回', help='手帳の表記を入力するか、候補を選びます。わからない場合は空欄にできます。') %}
+      {{ text_input('dose', 30, '例　第1期初回1回目') }}
+      <div class="suggest" hidden>
+        {% for value in ['1回目', '2回目', '3回目', '追加', '第1期', '第2期'] %}
+          <button type="button" data-dose="{{ value }}">{{ value }}</button>
+        {% endfor %}
+      </div>
+    {% endcall %}
+    {% call field('product', 'メーカーまたは製剤名') %}{{ text_input('product') }}{% endcall %}
+    {% call field('lot', 'ロット番号') %}{{ text_input('lot', 40) }}{% endcall %}
+  </section>
+{% endif %}
+<section class="panel stack">
+  <h2 class="legend">記録の補足 <small>任意</small></h2>
+  {% call field('place', place_label) %}
+    {{ text_input('place', 80, '医療機関名・保健センター名など') }}
+  {% endcall %}
+  {% call field('memo', '自分用のメモ') %}
+    <textarea {{ attrs('memo') }} rows="2" maxlength="500" placeholder="園には共有されません">{{ r.memo or '' }}</textarea>
+  {% endcall %}
+</section>
+<section class="panel stack sharing">
+  <p class="sub">履歴を見返せるように、このアプリのサーバーに記録を保存します。</p>
+  <label class="sharebox">
+    <input type="checkbox" name="share" id="share" value="yes"{% if r.share %} checked{% endif %}>
+    <span><b>この記録を園と共有する</b>
+      <small>園の健康管理の担当者に、お子さまの名前と{{ '健診名・受診日' if check else 'ワクチン名・接種日・記入した期や回' }}だけを表示します。</small>
+    </span>
+  </label>
+  {% if was_shared %}
+    <p class="sub" id="unshare"{% if r.share %} hidden{% endif %}>保存すると共有を解除します。すでに読まれた内容は取り戻せません。</p>
+  {% endif %}
+</section>
+<div class="actions">
+  <a class="btn" href="{{ return_url }}">入力をやめる</a>
+  <button class="btn primary" name="action" value="review">入力内容を確認する{{ icon('arrow') }}</button>
+</div>

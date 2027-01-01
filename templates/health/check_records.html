@@ -2,11 +2,16 @@
 {% block title %}{{ child.full_name }} 健診記録 | open-hoikuict{% endblock %}
 
 {% block head %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="{{ static_asset_url('css/health-growth.css') }}">
+<script src="{{ static_asset_url('js/vendor/chart.umd.min.js') }}" defer></script>
 {% endblock %}
 
 {% block content %}
-<div class="mx-auto max-w-6xl space-y-6">
+{% set filters_query = '?' ~ overview_query if overview_query else '' %}
+{% set growth = chart_payload.growth_reference %}
+{% set checks_url = '/children/' ~ child.id ~ '/health/check-records' %}
+{% set filters = '&' ~ overview_query if overview_query else '' %}
+<div class="mx-auto max-w-6xl space-y-6 health-check-page">
   <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
     <div>
       <p class="text-sm font-medium text-sky-700">健診記録と身体測定</p>
@@ -14,29 +19,48 @@
       <p class="mt-1 text-sm text-slate-500">身長と体重の推移グラフ、および健診記録を管理します。</p>
     </div>
     <div class="flex flex-wrap gap-3">
-      <a href="/health" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康一覧へ</a>
-      <a href="/children/{{ child.id }}/health" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康サマリーへ</a>
-      <a href="/children/{{ child.id }}/health/allergies" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">アレルギー管理へ</a>
+      <a href="/health{% if overview_query %}?{{ overview_query }}#health-child-{{ child.id }}{% endif %}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康一覧へ</a>
+      <a href="/children/{{ child.id }}/health{{ filters_query }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康サマリーへ</a>
+      <a href="/children/{{ child.id }}/health/allergies{{ filters_query }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">アレルギー管理へ</a>
+      {% if current_user.can_manage_child_records %}
+      <a href="/children/{{ child.id }}/health/parent-records" data-open-shared-health aria-haspopup="dialog" class="no-print rounded-lg border border-emerald-300 px-4 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-50">保護者が共有した健診・予防接種</a>
+      {% endif %}
     </div>
   </div>
 
   {% if notice %}
   <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ notice }}</div>
   {% endif %}
-  {% if form_error %}
-  <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{{ form_error }}</div>
-  {% endif %}
 
-  <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+  <section id="growth-section" data-child="{{ child.id }}" data-range="{{ selected_range }}" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
       <div>
         <h2 class="text-lg font-semibold text-slate-900">身長・体重グラフ</h2>
         <p class="mt-1 text-sm text-slate-500">入所時・定期健診の記録から時系列で表示します。</p>
       </div>
       <div class="flex gap-2">
-        <a href="/children/{{ child.id }}/health/check-records?range=1y" class="rounded-lg px-4 py-2 text-sm font-medium {% if selected_range == '1y' %}bg-sky-600 text-white{% else %}border border-slate-300 text-slate-700 hover:bg-slate-50{% endif %}">直近1年</a>
-        <a href="/children/{{ child.id }}/health/check-records?range=all" class="rounded-lg px-4 py-2 text-sm font-medium {% if selected_range == 'all' %}bg-sky-600 text-white{% else %}border border-slate-300 text-slate-700 hover:bg-slate-50{% endif %}">在籍期間すべて</a>
+        {% for period, label in [('1y','直近1年'), ('all','在籍期間すべて')] %}
+        <a href="{{ checks_url }}?range={{ period }}{% if editing_record %}&amp;edit={{ editing_record.id }}{% endif %}{{ filters }}"
+           data-period="{{ period }}" {% if selected_range == period %}aria-current="true"{% endif %}
+           class="rounded-lg px-4 py-2 text-sm font-medium {% if selected_range == period %}bg-sky-600 text-white{% else %}border border-slate-300 text-slate-700 hover:bg-slate-50{% endif %}">{{ label }}</a>
+        {% endfor %}
       </div>
+    </div>
+
+    {% if current_user.can_edit %}
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-teal-50 px-3 py-2 text-sm text-teal-900">
+      <span role="status">{% if editing_record %}{{ editing_record.checked_at.isoformat() }} の訂正中{% else %}新しい健診記録の入力{% endif %}　グラフ {{ chart_records|length }} 件</span>
+      <a data-return-to-form href="#{{ 'correction-reason' if editing_record else 'checked-at' }}" class="rounded-lg border border-teal-300 bg-white px-3 py-2 font-medium">{{ '訂正欄に戻る' if editing_record else '入力欄に戻る' }}</a>
+    </div>
+    {% endif %}
+    <p role="alert" data-range-error class="mt-3 text-sm text-rose-700" hidden></p>
+    <div class="health-growth-info">
+      <div class="health-growth-info-top">
+        <label class="health-growth-toggle"><input type="checkbox" id="growth-show-band" checked>94％の範囲を表示</label>
+        <span class="health-growth-legend"><i class="health-growth-band"></i>3〜97パーセンタイル</span>
+      </div>
+      <p>参考範囲：{{ growth.sex_label }} ／ 生年月日：{{ growth.birth_date or '未登録' }} ／ 測定日の月齢で照合</p>
+      <p id="growth-status" role="status" class="health-growth-status">{% if growth.status == 'missing_sex' %}性別が未登録のため、参考範囲を表示できません。{% elif growth.status == 'missing_birth_date' %}生年月日が未登録のため、参考範囲を表示できません。{% elif growth.status == 'unavailable' %}参考範囲を読み込めませんでした。実測値は表示しています。{% elif growth.status in ['partial', 'out_of_range'] %}参考値のない月齢では帯を表示していません。実測値は表示しています。{% endif %}</p>
     </div>
 
     <div class="mt-6 grid gap-4 md:grid-cols-2">
@@ -70,29 +94,45 @@
     <div class="mt-6 grid gap-6 xl:grid-cols-2">
       <div class="rounded-2xl border border-slate-200 bg-white p-4">
         <h3 class="text-base font-semibold text-slate-900">身長推移</h3>
-        <div class="mt-4 h-72"><canvas id="height-chart"></canvas></div>
+        <p class="health-growth-chart-legend" id="height-chart-legend"><span class="health-growth-line"></span>実測値 <i class="health-growth-band"></i>94％の範囲</p>
+        <div class="mt-4 h-72"><canvas id="height-chart" role="img" aria-label="身長の実測値と94％の参考範囲。測定値は下の一覧でも確認できます。"></canvas></div>
+        <p id="height-chart-detail" class="health-growth-detail" aria-live="polite">測定点または下の測定日を選ぶと詳細を表示します。</p>
       </div>
       <div class="rounded-2xl border border-slate-200 bg-white p-4">
         <h3 class="text-base font-semibold text-slate-900">体重推移</h3>
-        <div class="mt-4 h-72"><canvas id="weight-chart"></canvas></div>
+        <p class="health-growth-chart-legend health-growth-weight" id="weight-chart-legend"><span class="health-growth-line"></span>実測値 <i class="health-growth-band"></i>94％の範囲</p>
+        <div class="mt-4 h-72"><canvas id="weight-chart" role="img" aria-label="体重の実測値と94％の参考範囲。測定値は下の一覧でも確認できます。"></canvas></div>
+        <p id="weight-chart-detail" class="health-growth-detail health-growth-weight" aria-live="polite">測定点または下の測定日を選ぶと詳細を表示します。</p>
       </div>
     </div>
+    <label class="health-growth-picker">測定日の詳細<select id="growth-measurement-date" aria-label="詳細を見る測定日"></select></label>
+    <p id="growth-chart-error" role="status" class="health-growth-status" hidden></p>
+    <noscript><p class="health-growth-status">グラフを表示するにはJavaScriptが必要です。測定値は下の一覧で確認できます。</p></noscript>
     {% else %}
     <div class="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">
       身体測定記録がまだありません。
     </div>
     {% endif %}
+    <p class="health-growth-source">出典：<a href="{{ growth.source_url }}" target="_blank" rel="noopener noreferrer">{{ growth.source_label }}</a>と<a href="{{ growth.detail_source_url }}" target="_blank" rel="noopener noreferrer">発育曲線の補助資料（表8）</a>。公表された3・97パーセンタイル値の間を直線で補間しています。<br>身長は2歳未満が寝かせて測る値、2歳以上が立って測る値です。灰色の帯は同じ性別・月齢の94％が入る目安で、帯の外にあることだけで異常とは判断しません。</p>
   </section>
 
   <section class="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-    <form method="post" action="/children/{{ child.id }}/health/check-records" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <form id="health-check-form" method="post" action="{{ checks_url }}{% if overview_query %}?{{ overview_query }}{% endif %}" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <input type="hidden" name="range_key" value="{{ selected_range }}">
-      <h2 class="text-lg font-semibold text-slate-900">{{ '健診記録を訂正' if editing_record else '健診記録を追加' }}</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-semibold text-slate-900">{{ '健診記録を訂正' if editing_record else '健診記録を追加' }}</h2>
+        {% if current_user.can_manage_child_records %}
+        <button type="button" data-open-shared-health hidden aria-haspopup="dialog" class="no-print rounded-lg border border-emerald-300 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-50">保護者の共有記録を見る</button>
+        {% endif %}
+      </div>
       {% if editing_record %}
       <input type="hidden" name="record_id" value="{{ editing_record.id }}">
       <input type="hidden" name="revision" value="{{ editing_record.updated_at.isoformat() }}">
-      <label class="mt-4 block text-sm">訂正理由（必須）<input name="correction_reason" required maxlength="500" value="{{ correction_reason or '' }}" class="mt-1 w-full rounded border px-3 py-2"></label>
-      <a href="/children/{{ child.id }}/health/check-records" class="text-sm text-sky-700 underline">訂正をやめる</a>
+      <label class="mt-4 block text-sm">訂正理由（必須）
+        <input id="correction-reason" name="correction_reason" required maxlength="500" pattern=".*\S.*"
+               title="訂正理由を入力してください。" value="{{ correction_reason }}" class="mt-1 w-full scroll-mt-48 rounded border px-3 py-2">
+      </label>
+      <a data-cancel-correction href="{{ checks_url }}?range={{ selected_range }}{{ filters }}#check-record-{{ editing_record.id }}" class="text-sm text-sky-700 underline">訂正をやめる</a>
       {% endif %}
       <div class="mt-5 grid gap-4 md:grid-cols-2">
         <label class="space-y-2 text-sm text-slate-700">
@@ -104,8 +144,11 @@
           </select>
         </label>
         <label class="space-y-2 text-sm text-slate-700">
-          <span class="font-medium">測定日</span>
-          <input type="date" name="checked_at" value="{{ form_data.checked_at }}" class="w-full rounded-lg border border-slate-300 px-3 py-2">
+          <span class="font-medium">測定日（必須）</span>
+          <input type="date" id="checked-at" name="checked_at" required value="{{ form_data.checked_at }}"
+                 {% if date_error %}aria-describedby="checked-at-error" aria-invalid="true" autofocus{% endif %}
+                 class="w-full scroll-mt-32 rounded-lg border border-slate-300 px-3 py-2 aria-[invalid=true]:border-rose-600">
+          <span id="checked-at-error" role="alert" class="text-rose-700" {% if not date_error %}hidden{% endif %}>{{ date_error }}</span>
         </label>
         <label class="space-y-2 text-sm text-slate-700">
           <span class="font-medium">身長 (cm)</span>
@@ -178,7 +221,12 @@
             {% for record in records %}
             <tr>
               <td class="px-3 py-2 text-slate-700">{{ record.checked_at.isoformat() }}
-                {% if current_user.can_edit %}<a class="block text-sky-700 underline" href="/children/{{ child.id }}/health/check-records?edit={{ record.id }}&range={{ selected_range }}">訂正</a>{% endif %}</td>
+                {% if current_user.can_edit %}
+                <a id="check-record-{{ record.id }}" data-health-return="checks" class="peer block scroll-mt-40 text-sky-700 underline"
+                   href="{{ checks_url }}?edit={{ record.id }}&amp;range={{ selected_range }}{{ filters }}#correction-reason">訂正</a>
+                {% if notice %}<span role="status" class="hidden text-xs font-medium text-emerald-800 peer-target:block">保存しました</span>{% endif %}
+                {% endif %}
+              </td>
               <td class="px-3 py-2 text-slate-700">{{ record.check_type.label }}</td>
               <td class="px-3 py-2 text-slate-700">{% if record.height_cm is not none %}{{ '%.1f'|format(record.height_cm) }} cm{% else %}-{% endif %}</td>
               <td class="px-3 py-2 text-slate-700">{% if record.weight_kg is not none %}{{ '%.1f'|format(record.weight_kg) }} kg{% else %}-{% endif %}</td>
@@ -205,125 +253,27 @@
   </details>{% endfor %}</section>{% endif %}
 </div>
 
-<script id="measurement-chart-data" type="application/json">{{ chart_payload_json | safe }}</script>
+{% if current_user.can_manage_child_records %}
+<dialog id="shared-health" class="no-print" data-child="{{ child.id }}" aria-labelledby="shared-health-title" hx-history="false">
+  <div class="shared-health-actions">
+    <span id="shared-health-title">保護者が共有した記録</span>
+    <button type="button" data-dismiss>{{ '訂正欄に戻る' if editing_record else '健診記録に戻る' }}</button>
+  </div>
+  <div class="shared-health-content">
+    <p role="status"></p>
+    <button type="button" data-retry hidden>再読み込み</button>
+    <div data-records></div>
+  </div>
+</dialog>
+{% endif %}
+<script id="measurement-chart-data" type="application/json">{{ chart_payload | tojson }}</script>
 {% endblock %}
 
 {% block body_end %}
 {{ super() }}
-<script>
-  (() => {
-    const dataElement = document.getElementById("measurement-chart-data");
-    if (!dataElement || typeof Chart === "undefined") {
-      return;
-    }
-
-    const payload = JSON.parse(dataElement.textContent || "{}");
-    const labels = payload.labels || [];
-    if (!labels.length) {
-      return;
-    }
-
-    const sharedOptions = {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: {
-        mode: "index",
-        intersect: false,
-      },
-      plugins: {
-        legend: {
-          display: false,
-        },
-        tooltip: {
-          callbacks: {
-            afterBody(context) {
-              const item = context[0];
-              const checkTypes = payload.check_types || [];
-              return checkTypes[item.dataIndex] ? `種別: ${checkTypes[item.dataIndex]}` : "";
-            },
-          },
-        },
-      },
-      elements: {
-        line: {
-          tension: 0,
-          borderWidth: 2,
-        },
-        point: {
-          radius: 4,
-          hoverRadius: 5,
-        },
-      },
-      scales: {
-        x: {
-          ticks: {
-            maxRotation: 0,
-            autoSkip: true,
-          },
-        },
-      },
-      spanGaps: false,
-    };
-
-    const heightCanvas = document.getElementById("height-chart");
-    if (heightCanvas) {
-      new Chart(heightCanvas, {
-        type: "line",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: "身長",
-              data: payload.height_values || [],
-              borderColor: "#0f766e",
-              backgroundColor: "rgba(15, 118, 110, 0.15)",
-            },
-          ],
-        },
-        options: {
-          ...sharedOptions,
-          scales: {
-            ...sharedOptions.scales,
-            y: {
-              title: {
-                display: true,
-                text: "cm",
-              },
-            },
-          },
-        },
-      });
-    }
-
-    const weightCanvas = document.getElementById("weight-chart");
-    if (weightCanvas) {
-      new Chart(weightCanvas, {
-        type: "line",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: "体重",
-              data: payload.weight_values || [],
-              borderColor: "#2563eb",
-              backgroundColor: "rgba(37, 99, 235, 0.15)",
-            },
-          ],
-        },
-        options: {
-          ...sharedOptions,
-          scales: {
-            ...sharedOptions.scales,
-            y: {
-              title: {
-                display: true,
-                text: "kg",
-              },
-            },
-          },
-        },
-      });
-    }
-  })();
-</script>
+<script src="{{ static_asset_url('js/health-growth.js') }}" defer></script>
+<script src="{{ static_asset_url('js/health-records.js') }}" defer></script>
+{% if current_user.can_manage_child_records %}
+<script src="{{ static_asset_url('js/health-shared-view.js') }}" defer></script>
+{% endif %}
 {% endblock %}

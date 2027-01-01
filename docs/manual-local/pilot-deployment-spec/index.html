@@ -1,0 +1,449 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>旧版: TrueNAS・Dockge・Cloudflare 実運用試験構成仕様 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="truenasdockgecloudflare">旧版: TrueNAS・Dockge・Cloudflare 実運用試験構成仕様</h1>
+<blockquote>
+<p>状態: 計画（実運用試験前の承認用）<br>
+基準日: 2026年8月31日<br>
+対象: TrueNAS SCALE上のDocker、Dockge、Cloudflare Tunnel / Access<br>
+重要: この文書の受け入れ条件を満たすまでは、実在する園児・保護者・職員の情報を投入しない。</p>
+</blockquote>
+<div class="admonition note">
+<p class="admonition-title">旧構成案</p>
+<p>この文書は8月31日時点の設計履歴です。現在の構成と受入条件は<a href="/manual/pilot-deployment-spec-v2/">改訂版</a>、導入・更新操作は<a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a>を参照してください。</p>
+</div>
+<h2 id="1">1. 目的</h2>
+<p>open-hoikuictをTrueNAS上で限定公開し、日常業務の流れ、認証、権限、データ永続化、バックアップ、障害時の代替運用を小規模に検証する。</p>
+<p>この試験は「完成済み本番システムの導入」ではない。現在のREADMEおよび<a href="/manual/release-checklist/">リリース前チェックリスト</a>に残る条件を解消し、施設が本番移行を判断するための段階的なパイロットである。</p>
+<h2 id="2">2. 試験段階</h2>
+<table>
+<thead>
+<tr>
+<th>段階</th>
+<th>データ</th>
+<th>利用者</th>
+<th>公開制御</th>
+<th>次段階へ進む条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A: 技術試験</td>
+<td>架空データのみ</td>
+<td>管理者と試験職員2〜5名</td>
+<td>Cloudflare Accessの個別許可 + アプリ認証</td>
+<td>起動、認証、権限、更新、停止、復元試験に合格</td>
+</tr>
+<tr>
+<td>B: 業務試験</td>
+<td>架空データのみ</td>
+<td>1クラス相当の職員</td>
+<td>同上</td>
+<td>2週間以上の業務シナリオと紙運用への切替に合格</td>
+</tr>
+<tr>
+<td>C: 限定実データ試験</td>
+<td>必要最小限</td>
+<td>承認済み職員・保護者</td>
+<td>Accessまたは承認済みの公開方針 + アプリ認証</td>
+<td>本文の全ゲート、個人情報取扱承認、復旧試験に合格</td>
+</tr>
+<tr>
+<td>D: 本番</td>
+<td>実データ</td>
+<td>全対象者</td>
+<td>別途承認</td>
+<td>本仕様の対象外</td>
+</tr>
+</tbody>
+</table>
+<p>段階A・Bで実在情報を入力してはならない。段階Cは、<a href="/manual/beta-production-data-migration-spec/">ベータ開始時の本番データ移行仕様</a>が実装・リハーサル済みであることを前提とする。</p>
+<h2 id="3">3. ブランチ・リリース方針</h2>
+<p>ブランチは分ける。ただし、環境ごとに機能コードを複製しない。</p>
+<ul>
+<li><code>main</code>: 共通コードの正本。検証済み変更だけを取り込む。</li>
+<li><code>codex/pilot-truenas-dockge</code>: 導入文書、Compose、監視・バックアップ補助など試験固有の短期作業ブランチ。</li>
+<li>TrueNASへは作業ツリーを直接コピーせず、承認したコミットを指すタグまたはコミットSHAを展開する。</li>
+<li>デプロイ記録に、Git SHA、イメージIDまたはdigest、Composeのハッシュ、実施者、実施日時を残す。</li>
+<li>DBや<code>.env</code>、Tunnel token、秘密鍵をブランチ間で管理しない。これらはGit外のTrueNAS datasetへ置く。</li>
+</ul>
+<p>現在の作業ツリーには未コミットの機能変更があるため、それらを整理してコミットするまではブランチ切替を行わない。</p>
+<h2 id="4">4. 論理構成</h2>
+<div class="highlight"><pre><span></span><code>利用端末
+  -&gt; Cloudflare (TLS / Access policy / edge protection)
+    -&gt; Cloudflare Tunnel (outbound-only connector)
+      -&gt; cloudflared container
+        -&gt; http://app:8000 (専用Docker network内のみ)
+          -&gt; open-hoikuict container
+            -&gt; /data/hoikuict.db + /app/storage (TrueNAS runtime dataset)
+</code></pre></div>
+<h3 id="41">4.1 境界</h3>
+<ul>
+<li>ルーターで80、443、8000番をTrueNASへポート転送しない。</li>
+<li><code>app</code>サービスにComposeの<code>ports</code>を設定しない。<code>expose: 8000</code>だけを使用する。</li>
+<li><code>cloudflared</code>と<code>app</code>だけを専用Docker networkへ参加させる。</li>
+<li>Dockge管理画面とTrueNAS管理画面をCloudflare Tunnelの同じ公開hostnameへ載せない。</li>
+<li>Cloudflare Accessは追加の入口制御であり、open-hoikuict自身の職員・保護者認証を置き換えない。</li>
+<li>CloudflareからTunnelまではHTTPS、Tunnelから<code>app</code>までは外部から到達できない専用Docker network上のHTTPとする。</li>
+</ul>
+<p>Cloudflare Tunnelはorigin側からCloudflareへ外向き接続を確立するため、originに公開IPや受信ポートを設けない構成にできる。Accessを使用する場合は、公開hostnameのTunnel routeを作る前にAccess applicationと許可policyを作成し、意図せず無認証公開される時間を作らない。</p>
+<h2 id="5-truenas">5. TrueNASストレージ仕様</h2>
+<p><code>&lt;pool&gt;</code>は実環境のpool名に置き換える。</p>
+<table>
+<thead>
+<tr>
+<th>dataset / path例</th>
+<th>内容</th>
+<th>SMB共有</th>
+<th>snapshot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/apps/dockge/stacks/open-hoikuict-pilot</code></td>
+<td><code>compose.yaml</code>、Git checkout</td>
+<td>原則しない</td>
+<td>更新前</td>
+</tr>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/runtime</code></td>
+<td>SQLite DB、施設文例DB、添付、preview</td>
+<td>禁止</td>
+<td>15分 + 日次 + 更新前</td>
+</tr>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/secrets</code></td>
+<td><code>.env</code>、Tunnel token、blocklist</td>
+<td>禁止</td>
+<td>暗号化・限定保管。通常snapshotの扱いを別途承認</td>
+</tr>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/backup/open-hoikuict-pilot</code></td>
+<td>検証済みDB backup</td>
+<td>禁止</td>
+<td>別poolまたは別装置へ複製</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>アプリデータはDocker内部の匿名領域だけに置かず、専用runtime datasetへbind mountする。</li>
+<li>runtime dataset内の<code>data</code>を<code>/data</code>、<code>storage</code>を<code>/app/storage</code>へmountする。後者にはお知らせ・職員ルーム添付が入る。</li>
+<li>DB本体、<code>-wal</code>、<code>-shm</code>は常に同じdatasetへ置く。</li>
+<li>datasetはアプリ実行UID/GIDだけが書き込めるようにし、全利用者への書込権限を与えない。</li>
+<li>snapshotはバックアップの一部であり、同一poolだけのsnapshotを唯一のバックアップにしない。RPO/RTO、保持、検査、復元は<a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a>に従う。</li>
+<li>少なくとも日次で別poolまたは別装置へ複製し、月1回以上、隔離した復元先で復元試験を行う。</li>
+<li>稼働中SQLiteの単純な<code>.db</code>ファイルコピーは禁止する。SQLite backup APIを使うか、コンテナを停止してDB関連ファイルを一貫した時点で保全する。</li>
+</ul>
+<p>段階Aの開始前は、短時間停止してdataset snapshotを取得する方式でよい。段階Cの前に、停止不要のSQLite backup APIを使う補助コマンドと世代管理を実装する。</p>
+<h2 id="6">6. コンテナ仕様</h2>
+<h3 id="61">6.1 アプリ</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>build</td>
+<td>承認済みGit SHAの<code>Dockerfile</code></td>
+</tr>
+<tr>
+<td>実行ユーザー</td>
+<td>image内の非root <code>appuser</code></td>
+</tr>
+<tr>
+<td>restart</td>
+<td><code>unless-stopped</code></td>
+</tr>
+<tr>
+<td>listen</td>
+<td>container内 <code>0.0.0.0:8000</code></td>
+</tr>
+<tr>
+<td>host port</td>
+<td>なし</td>
+</tr>
+<tr>
+<td>healthcheck</td>
+<td><code>GET http://127.0.0.1:8000/healthz</code></td>
+</tr>
+<tr>
+<td>永続化</td>
+<td>runtime datasetの<code>data</code>を<code>/data</code>、<code>storage</code>を<code>/app/storage</code>へbind mount</td>
+</tr>
+<tr>
+<td>DB</td>
+<td><code>sqlite:////data/hoikuict.db</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>/healthz</code>はプロセスの軽量な稼働確認であり、DB読書きや認証を検査しない。別途、ログインとDBを使う外形監視・日次確認を設ける。</p>
+<h3 id="62-cloudflared">6.2 cloudflared</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>image</td>
+<td>Cloudflare公式image。段階C前にdigest固定</td>
+</tr>
+<tr>
+<td>管理方式</td>
+<td>remotely-managed tunnel</td>
+</tr>
+<tr>
+<td>token</td>
+<td>Git外の読取専用file。Compose本文やDockge画面へ直書きしない</td>
+</tr>
+<tr>
+<td>origin service</td>
+<td><code>http://app:8000</code></td>
+</tr>
+<tr>
+<td>host port</td>
+<td>なし</td>
+</tr>
+<tr>
+<td>network</td>
+<td>appと同じ専用network</td>
+</tr>
+</tbody>
+</table>
+<h3 id="63-docker-network">6.3 Docker network</h3>
+<p>専用CIDRを1つ決め、既存Docker network、LAN、VPNと重複しないことを事前確認する。例は<code>172.30.50.0/24</code>とするが、実値は環境調査後に決める。</p>
+<p><code>FORWARDED_ALLOW_IPS</code>にはこの専用CIDRだけを設定し、<code>*</code>は設定しない。<code>app</code>のhost portを閉じることと組み合わせ、専用network内の<code>cloudflared</code>だけを信頼する。</p>
+<h2 id="7-production">7. production必須設定</h2>
+<p>値は<code>.env</code>等のGit管理外ファイルに保存する。秘密値を文書、Issue、チャット、スクリーンショットへ記録しない。</p>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>試験値・条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOIKUICT_ENV</code></td>
+<td><code>production</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_ENABLE_MOCK_AUTH</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_STAFF_AUTH_MODE</code></td>
+<td><code>local_password</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_AUTH_MODE</code></td>
+<td><code>local_password</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SECRET_KEY</code></td>
+<td>32文字以上の固定ランダム値</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</code></td>
+<td>32バイト以上の別の固定ランダム値</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_COOKIE_SECURE</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_CSRF_ENFORCE</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_ALLOWED_ORIGINS</code></td>
+<td><code>https://&lt;pilot-hostname&gt;</code>のみ</td>
+</tr>
+<tr>
+<td><code>FORWARDED_ALLOW_IPS</code></td>
+<td>専用Docker network CIDR。<code>*</code>禁止</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_KIOSK_ACCESS_MODE</code></td>
+<td>初期値<code>disabled</code>。利用時だけ<code>token</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_KIOSK_TOKEN</code></td>
+<td>kiosk=<code>token</code>時に別の固定ランダム値</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PUSH_TRANSPORT</code></td>
+<td><code>disabled</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_TRANSPORT</code></td>
+<td><code>smtp</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_REGISTRATION_BASE_URL</code></td>
+<td><code>https://&lt;pilot-hostname&gt;</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_HOST</code> / <code>PORT</code> / <code>STARTTLS</code></td>
+<td>承認済みSMTP。<code>STARTTLS=1</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_USERNAME</code> / <code>PASSWORD</code></td>
+<td>SMTP側が要求する場合に設定</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_FROM</code></td>
+<td>承認済み送信元</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PASSWORD_BLOCKLIST_PATH</code></td>
+<td>container内の読取専用blocklist file</td>
+</tr>
+</tbody>
+</table>
+<p>秘密鍵類は用途ごとに別値とし、アプリ再起動のたびに生成し直さない。変更すると既存sessionやtokenへ影響するため、ローテーション手順と実施記録を残す。</p>
+<h2 id="8-cloudflare">8. Cloudflare仕様</h2>
+<h3 id="81-hostname">8.1 hostname</h3>
+<ul>
+<li>試験専用subdomainを使う。例: <code>pilot-hoiku.example.jp</code>。</li>
+<li>本番hostnameと共有しない。</li>
+<li>Full DNS setupの場合、Tunnel route作成時のDNS recordをCloudflareで管理する。</li>
+</ul>
+<h3 id="82-access">8.2 Access</h3>
+<ul>
+<li>段階A・BはAccess self-hosted public applicationを作成する。</li>
+<li>policyはdeny-by-defaultとし、許可対象を試験参加者の個別メールアドレスまたは承認済みIdP groupへ限定する。</li>
+<li>MFAと短いsession durationを有効にする。</li>
+<li>Tunnel側の<code>Protect with Access</code>を有効にし、Access tokenをTunnelで検証する。</li>
+<li>Access通過後も、アプリの個別アカウントで再認証する。</li>
+</ul>
+<p>段階Cで保護者が参加する場合、全対象者がAccessを利用できるかを先に確認する。Accessを外す判断は、WAF/rate limit、アプリ認証、監視、インシデント対応を含む別の公開承認とする。</p>
+<h3 id="83-edge">8.3 edge設定</h3>
+<ul>
+<li>TLSはCloudflareの現行推奨設定を使用する。</li>
+<li>管理・認証URLへのrate limitingやbot対策は、正常な保護者・職員操作を妨げない条件で検証する。</li>
+<li>Cache RulesでHTML、認証後画面、個人情報を含むresponseをcacheしない。</li>
+<li>Cloudflare logへquery stringや個人情報を過剰に残さない。</li>
+</ul>
+<h2 id="9">9. 監視とログ</h2>
+<table>
+<thead>
+<tr>
+<th>対象</th>
+<th>確認</th>
+<th>初期頻度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>app container</td>
+<td>health、restart count、例外</td>
+<td>毎日 + alert</td>
+</tr>
+<tr>
+<td>cloudflared</td>
+<td>connector接続、再接続、認証失敗</td>
+<td>毎日 + alert</td>
+</tr>
+<tr>
+<td>公開URL</td>
+<td>Access、アプリlogin、主要画面</td>
+<td>毎日</td>
+</tr>
+<tr>
+<td>storage</td>
+<td>dataset使用率、pool状態</td>
+<td>毎日 + 閾値alert</td>
+</tr>
+<tr>
+<td>backup</td>
+<td>最終成功日時、世代数、別系統複製</td>
+<td>毎日</td>
+</tr>
+<tr>
+<td>security</td>
+<td>login失敗、権限変更、アカウント停止</td>
+<td>毎日</td>
+</tr>
+</tbody>
+</table>
+<p>通常ログへ氏名、住所、健康情報、password、session、Tunnel tokenを出さない。ログ閲覧者と保存期間を決める。</p>
+<h2 id="10">10. 更新・ロールバック</h2>
+<ol>
+<li>承認したGit SHAからimageをbuildし、image IDを記録する。</li>
+<li>検証環境で自動テストとスモークテストを行う。</li>
+<li>app停止またはSQLite backup APIで整合したbackupを作り、TrueNAS snapshotを取得する。</li>
+<li>Dockgeで更新し、health、login、主要画面、DB件数を確認する。</li>
+<li>失敗時はappを停止し、コードだけでなく、そのコードと対になるDB snapshotへ戻す。</li>
+</ol>
+<p>スキーマ変更後に古いimageだけへ戻してはならない。現時点ではAlembicによる正式なmulti-DB migrationがないため、更新前backupと復元リハーサルを必須とする。</p>
+<h2 id="11">11. 受け入れ条件</h2>
+<h3 id="a">段階A開始</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 作業ブランチの変更がレビューされ、デプロイ対象Git SHAが固定されている</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 架空データだけを使用することを参加者へ説明した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> appのhost portが公開されていない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> Access policyが個別許可・deny-by-defaultになっている</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> production security validationを通過している</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> Dockge、TrueNAS管理画面がインターネット公開されていない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 専用dataset、snapshot、別系統backup先が用意されている</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 紙・電話等の代替運用と連絡責任者が決まっている</li>
+</ul>
+<h3 id="c">段階C開始</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> <a href="/manual/release-checklist/">リリース前チェックリスト</a>の実運用該当項目がすべて合格している</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 本番データ移行を新規DBでリハーサルし、整合性検査に合格している</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 保護者が他家庭・未紐付け園児を閲覧できないことを直接URLを含め確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 管理者、編集者、閲覧専用、保護者の権限差を確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> SMTP、招待、password resetを実機確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> backupから隔離datasetへの復元を成功させ、所要時間を記録した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 更新失敗時にGit SHAとDBを対で戻す試験に成功した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 個人情報の利用目的、保存期間、削除、漏えい時連絡を承認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> サポート時間、停止判断者、Cloudflare/TrueNAS障害時の責任分界を決めた</li>
+</ul>
+<h2 id="12">12. 現時点の導入阻害事項</h2>
+<p>既存の<code>deploy/dockge/compose.yaml</code>は開発の土台であり、次の理由からそのまま段階Aへ使わない。</p>
+<ol>
+<li><code>ports</code>で8000番をhostへ公開している。</li>
+<li><code>cloudflared</code>が同一stackに定義されていない。</li>
+<li>production必須のstaff/parent auth、SMTP、password blocklist設定が不足している。</li>
+<li>named volumeの実体とTrueNAS snapshot/replication対象の対応が運用上明示されず、添付保存先<code>/app/storage</code>も永続化されていない。</li>
+<li>imageのcommit/digest固定、backup補助、restore検証、監視が未整備である。</li>
+<li>本番データ移行仕様が計画状態であり、実データ投入の受け入れ条件をまだ満たしていない。</li>
+</ol>
+<p>これらは<a href="/manual/truenas-dockge-cloudflare-pilot-runbook/">実運用試験手順書</a>に従って段階的に解消する。</p>
+<h2 id="13">13. 参考資料</h2>
+<ul>
+<li>Cloudflare Tunnel</li>
+<li>Cloudflare: Publish a self-hosted application</li>
+<li>Cloudflare Tunnel run parameters</li>
+<li>TrueNAS: Adding and Managing Datasets</li>
+<li>TrueNAS: Adding Periodic Snapshot Tasks</li>
+<li>Dockge README</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

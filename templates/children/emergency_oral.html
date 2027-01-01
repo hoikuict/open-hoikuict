@@ -14,6 +14,7 @@
   {% if emergency.legacy_usual or emergency.legacy_answer %}<p>以前の家族登録を参照しています。この園児について確認して保存してください。</p>{% endif %}
   {% if error %}<p role="alert" class="rounded bg-rose-50 p-2">{{ error }} <a class="underline" href="{{ url }}?{{ 'day=' ~ target_day if target_day else 'scope=base' }}">最新の連絡順を確認する</a></p>{% endif %}
   <form method="post" class="space-y-4">
+    <input type="hidden" name="family_key" value="{{ child.family_id or 0 }}">
     <input type="hidden" name="scope" value="{{ 'day' if target_day else 'base' }}">
     {% if target_day %}<input type="hidden" name="day" value="{{ target_day }}">{% endif %}
     <input type="hidden" name="base_revision" value="{{ form_data.get('base_revision', emergency.base_revision) }}">

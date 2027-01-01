@@ -12,7 +12,8 @@ class PrivateIngressTests(unittest.TestCase):
         self.requests = []
         def upstream(request):
             self.requests.append(request)
-            return httpx.Response(200, headers=[('set-cookie', 'one=1; Secure'), ('set-cookie', 'two=2; Secure')],
+            return httpx.Response(200, headers=[('set-cookie', 'one=1; Secure'), ('set-cookie', 'two=2; Secure'),
+                                  ('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY')],
                                   stream=httpx.ByteStream(b'upstream'))
         self.env = patch.dict(os.environ, {'HOIKUICT_CLASS_KIOSK_ORIGIN':'https://private.example:8443',
             'HOIKUICT_CLASS_KIOSK_INGRESS_KEY':'private-marker-'*4})
@@ -35,6 +36,9 @@ class PrivateIngressTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b'upstream')
         self.assertEqual(len(response.headers.get_list('set-cookie')), 2)
+        self.assertEqual(response.headers.get_list('referrer-policy'), ['no-referrer'])
+        self.assertEqual(response.headers.get_list('x-frame-options'), ['DENY'])
+        self.assertEqual(response.headers.get_list('x-content-type-options'), ['nosniff'])
         sent = self.requests[0]
         self.assertEqual(str(sent.url), 'http://app:8000/class-kiosk/api/history?scope=all')
         self.assertEqual(sent.headers['x-class-kiosk-ingress'], 'private-marker-'*4)

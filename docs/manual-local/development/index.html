@@ -1,0 +1,103 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>開発環境とテスト | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">開発環境とテスト</h1>
+<p>CIとDockerは <strong>Python 3.12</strong> を使います。Gitとブラウザーを用意し、リポジトリ直下でコマンドを実行します。ここではWindowsの起動スクリプトに合わせて仮想環境名を <code>venv</code> に統一します。</p>
+<h2 id="windows-powershell">Windows PowerShell</h2>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">hoikuict</span><span class="p">/</span><span class="nb">open-hoikuict</span><span class="p">.</span><span class="n">git</span>
+<span class="nb">Set-Location</span> <span class="nb">open-hoikuict</span>
+<span class="n">py</span> <span class="p">-</span><span class="n">3</span><span class="p">.</span><span class="n">12</span> <span class="n">-m</span> <span class="n">venv</span> <span class="n">venv</span>
+<span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">Activate</span><span class="p">.</span><span class="n">ps1</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">pip</span> <span class="n">install</span> <span class="n">-r</span> <span class="n">requirements</span><span class="p">.</span><span class="n">txt</span> <span class="n">-r</span> <span class="n">requirements-dev</span><span class="p">.</span><span class="n">txt</span>
+<span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">example</span> <span class="p">.</span><span class="n">env</span>
+<span class="nv">$env:HOIKUICT_DATABASE_URL</span> <span class="p">=</span> <span class="s2">"sqlite:///./hoikuict-dev.db"</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">uvicorn</span> <span class="n">main</span><span class="p">:</span><span class="n">app</span> <span class="p">-</span><span class="n">-reload</span> <span class="p">-</span><span class="n">-host</span> <span class="n">127</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">1</span> <span class="p">-</span><span class="n">-port</span> <span class="n">8000</span>
+</code></pre></div>
+<p><code>.env</code> のコピーは初回だけ行い、設定済みのファイルを上書きしないでください。仮想環境の有効化が実行ポリシーでできない場合は、各 <code>python</code> コマンドを <code>.\venv\Scripts\python.exe</code> で実行できます。</p>
+<h2 id="macos-linux">macOS / Linux</h2>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/hoikuict/open-hoikuict.git
+<span class="nb">cd</span><span class="w"> </span>open-hoikuict
+python3.12<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>venv
+<span class="nb">source</span><span class="w"> </span>venv/bin/activate
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt<span class="w"> </span>-r<span class="w"> </span>requirements-dev.txt
+cp<span class="w"> </span>.env.example<span class="w"> </span>.env
+<span class="nb">export</span><span class="w"> </span><span class="nv">HOIKUICT_DATABASE_URL</span><span class="o">=</span>sqlite:///./hoikuict-dev.db
+python<span class="w"> </span>-m<span class="w"> </span>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--reload<span class="w"> </span>--host<span class="w"> </span><span class="m">127</span>.0.0.1<span class="w"> </span>--port<span class="w"> </span><span class="m">8000</span>
+</code></pre></div>
+<p>新しいシェルで起動するときも、同じ仮想環境とDB設定を使います。継続して使う開発用DBの設定は <code>.env</code> に保存できます。</p>
+<h2 id="_2">起動と初期データ</h2>
+<p>ブラウザーで <code>http://127.0.0.1:8000/</code> を開きます。<code>.env.example</code> はdevelopment、モック認証、開発用のキオスクと通知captureを設定します。<code>main.py</code> はproduction以外でdotenvを読み込み、既存のプロセス環境変数を優先します。</p>
+<p>通常起動ではテーブル作成・スキーマ更新と既存データの整合処理を行い、職員・園児などの業務デモデータを自動投入しません。空DBにはモックで選択する職員もいません。</p>
+<p>画面確認に架空データが必要な場合は、アプリを止め、上で指定した <strong>専用の開発用DB</strong> で次を実行します。シードCLIを実行するシェルでもDBの環境変数を設定しておきます。</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>scripts.seed_demo_100<span class="w"> </span>--wipe-all
+python<span class="w"> </span>-m<span class="w"> </span>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--reload<span class="w"> </span>--host<span class="w"> </span><span class="m">127</span>.0.0.1<span class="w"> </span>--port<span class="w"> </span><span class="m">8000</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">デモ投入は既存データを削除する操作</p>
+<p><code>--wipe-all</code> は対象テーブルの既存データを削除します。認証版β・稼働中のDBを指定しないでください。データの範囲と生成期間は<a href="/manual/demo-data/">デモデータ</a>を参照します。</p>
+</div>
+<p>認証そのものを試す場合は<a href="/manual/environment-profiles/">ローカルβの設定</a>へ進みます。</p>
+<h2 id="_3">テストと静的検査</h2>
+<p>CIと同じ環境指定で実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="nv">$env:HOIKUICT_ENV</span> <span class="p">=</span> <span class="s2">"development"</span>
+<span class="nv">$env:HOIKUICT_ENABLE_MOCK_AUTH</span> <span class="p">=</span> <span class="s2">"1"</span>
+<span class="nv">$env:HOIKUICT_KIOSK_ACCESS_MODE</span> <span class="p">=</span> <span class="s2">"open"</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">pip</span> <span class="n">check</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">pip_audit</span> <span class="p">-</span><span class="n">-strict</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">ruff</span> <span class="n">check</span> <span class="p">.</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">pytest</span> <span class="n">-q</span> <span class="p">-</span><span class="n">-ignore</span><span class="p">=</span><span class="n">gen_bunnrei</span>
+</code></pre></div>
+<p>macOS / Linuxでは次を使います。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">HOIKUICT_ENV</span><span class="o">=</span>development
+<span class="nb">export</span><span class="w"> </span><span class="nv">HOIKUICT_ENABLE_MOCK_AUTH</span><span class="o">=</span><span class="m">1</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">HOIKUICT_KIOSK_ACCESS_MODE</span><span class="o">=</span>open
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>check
+python<span class="w"> </span>-m<span class="w"> </span>pip_audit<span class="w"> </span>--strict
+python<span class="w"> </span>-m<span class="w"> </span>ruff<span class="w"> </span>check<span class="w"> </span>.
+python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w"> </span>--ignore<span class="o">=</span>gen_bunnrei
+</code></pre></div>
+<p>ローカルβ用に設定した認証モードなどが残る場合は、新しいシェルで実行します。<code>pyproject.toml</code> がテスト探索範囲とRuffの検査規則を定め、<code>.github/workflows/ci.yml</code> がCIの実行条件です。変更した機能は関連テストで確認し、リリース時は全体の確認結果を記録します。</p>
+<p>CIはインストール済みの実行用・開発用依存関係を <code>pip-audit --strict</code> で監査します。変更がない期間にも毎週実行し、DependabotもPython依存関係とGitHub Actionsを毎週確認します。監査で見つかった問題は、対象バージョンと利用経路を確認して更新し、互換性検査とテストを再実行します。</p>
+<p>Windowsのプロキシ検証は、固定ダイジェストを検証した実物のCaddyと復旧用ゲートウェイを通して実行します。架空アカウントと一時DBを使い、IPv4・IPv6・WebSocketでの接続元引継ぎ、偽装ヘッダーの無視、職員・保護者のIP別ログイン制限を確認します。</p>
+<div class="highlight"><pre><span></span><code><span class="n">python</span> <span class="n">scripts</span><span class="p">/</span><span class="n">build_windows_components</span><span class="p">.</span><span class="n">py</span> <span class="p">-</span><span class="n">-output</span> <span class="p">.</span><span class="n">local-dev</span><span class="p">/</span><span class="n">ci-windows-components</span>
+<span class="nv">$env:HOIKUICT_TEST_CADDY</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Resolve-Path</span> <span class="p">.</span><span class="n">local-dev</span><span class="p">/</span><span class="n">ci-windows-components</span><span class="p">/</span><span class="n">caddy</span><span class="p">.</span><span class="n">exe</span><span class="p">).</span><span class="n">Path</span>
+<span class="nv">$env:HOIKUICT_ENV</span> <span class="p">=</span> <span class="s2">"test"</span>
+<span class="nv">$env:PYTHON_DOTENV_DISABLED</span> <span class="p">=</span> <span class="s2">"1"</span>
+<span class="nv">$env:HOIKUICT_DATABASE_URL</span> <span class="p">=</span> <span class="s2">"sqlite://"</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">pytest</span> <span class="n">-q</span> <span class="n">test_windows_proxy</span><span class="p">.</span><span class="n">py</span>
+</code></pre></div>
+<p>この検証はWindows CIで必須です。ローカルで <code>HOIKUICT_TEST_CADDY</code> が未指定の場合はスキップします。Windowsサービス、証明書ストア、DNS、業務DBは変更しません。</p>
+<p>導入キットを再作成するときは、更新後の <code>requirements.txt</code> からライブラリーを入れ直します。<code>scripts/build_beta_bundle.py</code> は指定されたライブラリーのバージョンを検査し、必須パッケージの欠落や古い固定バージョンを検出した場合、配布物の作成前に停止します。</p>
+<h2 id="_4">データを作り直すとき</h2>
+<p>既存DBを削除する前に、新しいファイル名へ <code>HOIKUICT_DATABASE_URL</code> を切り替えると、元の検証状態を残して空DBを確認できます。業務DB以外に施設文例DB・添付もあるため、全環境を分ける場合は<a href="/manual/architecture/#storage">保存先一覧</a>を参照してください。</p>
+<p>SQLiteの稼働中DBはWALを使います。単純なDBファイルのコピーをバックアップ手順にせず、<a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a>に従います。</p>
+<h2 id="_5">実装時に守る境界</h2>
+<ul>
+<li>保護者の園児アクセスは明示的なリンクを確認し、家庭への所属だけで許可しない。</li>
+<li>新しいフォームではCSRF、閲覧専用ユーザー、直接URLアクセスを確認する。</li>
+<li>業務日付は <code>time_utils.local_today()</code>、既存の登降園時刻は <code>local_naive_now()</code>、監査時刻は <code>utc_now()</code> を使う。</li>
+<li>データ・認証・添付の保存先を変える場合はバックアップ対象も更新する。</li>
+<li>URL・機能・運用条件を変えたら、同じ変更でドキュメントも更新する。</li>
+</ul>
+<p>MkDocsのプレビュー・リンク検査は<a href="/manual/documentation/">ドキュメントの更新</a>を参照してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

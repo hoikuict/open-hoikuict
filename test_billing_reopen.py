@@ -69,6 +69,9 @@ class BillingReopenTests(unittest.TestCase):
         self.client.close()
         self.fixture.tearDown()
 
+    def charge_baseline(self):
+        return self.client.get(f'/billing/cycles/{self.cycle_id}/child-charges').context['charge_baseline']
+
     def cancel(self, session, **changes):
         args = dict(reason='写真代を訂正', confirmed_unsubmitted=True, canceled_by=self.user.name)
         args.update(changes)
@@ -105,7 +108,7 @@ class BillingReopenTests(unittest.TestCase):
         with Session(self.engine) as session:
             self.assertTrue(session.get(BillingCycle, self.cycle_id).bank_review_required)
         edited = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table',
-            data={f'amount_temp_photo_{self.child_id}': '500'}, follow_redirects=False)
+            data={'charge_baseline': self.charge_baseline(), f'amount_temp_photo_{self.child_id}': '500'}, follow_redirects=False)
         self.assertEqual(edited.status_code, 303)
         with Session(self.engine) as session:
             self.assertFalse(session.get(BillingCycle, self.cycle_id).bank_review_required)
@@ -135,7 +138,7 @@ class BillingReopenTests(unittest.TestCase):
         self.assertEqual(cancel.status_code, 200)
         # Reconfirming the same amount must count, without requiring an artificial edit.
         saved = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table',
-            data={f'amount_temp_photo_{self.child_id}': '300'}, follow_redirects=False)
+            data={'charge_baseline': self.charge_baseline(), f'amount_temp_photo_{self.child_id}': '300'}, follow_redirects=False)
         self.assertEqual(saved.status_code, 303)
         created = self.client.post(f'/billing/zengin/{self.cycle_id}/create')
         self.assertEqual(created.status_code, 200)
@@ -274,6 +277,7 @@ class BillingReopenTests(unittest.TestCase):
         with Session(self.engine) as session:
             self.cancel(session)
         response = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table', data={
+            'charge_baseline': self.charge_baseline(),
             f'amount_monthly_meal_{self.child_id}':'4500', f'amount_temp_photo_{self.child_id}':'300.5'})
         self.assertEqual(response.status_code, 400)
         amounts = response.context['table_rows'][0]['amounts']
@@ -293,7 +297,7 @@ class BillingReopenTests(unittest.TestCase):
             session.commit()
             self.cancel(session)
         response = self.client.post(f'/billing/cycles/{self.cycle_id}/child-charges/table',
-                                    data={f'amount_temp_photo_{self.child_id}':'500'})
+                                    data={'charge_baseline': self.charge_baseline(), f'amount_temp_photo_{self.child_id}':'500'})
         self.assertEqual(response.status_code, 400)
         with Session(self.engine) as session:
             self.assertEqual(session.exec(select(BillingChargeLine)).one().amount, 300)

@@ -1,0 +1,171 @@
+{# Read-only daily report; retain the document detail's sections, rows and change history. #}
+{% with approval_details=daily_plan.approval, execution_changes=daily_plan.execution_changes,
+        reason_labels=daily_plan.reason_labels, impact_labels=daily_plan.impact_labels,
+        execution_actor_names=daily_plan.execution_actor_names %}
+  {% macro render_schedule(schedule) %}
+    <section class="report-section report-schedule">
+      <div class="report-section__heading">
+        <h2>{{ "1日の流れ" if schedule.layout == "daily_timeline" else "週の活動" }}</h2>
+      </div>
+      <div class="schedule-scroll">
+        <table class="schedule-table">
+          <thead>
+            <tr>
+              <th>{{ "時間" if schedule.layout == "daily_timeline" else "曜日" }}</th>
+              {% for column in schedule.columns %}
+                <th>{{ column.title }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in schedule.rows|sort(attribute="order") %}
+              <tr>
+                <th scope="row">
+                  {% if row.start_time %}<span class="schedule-time">{{ row.start_time }}</span>{% endif %}
+                  <span>{{ row.label }}</span>
+                </th>
+                {% for column in schedule.columns %}
+                  {% set cell = row.cells.get(column.key) %}
+                  <td>
+                    {% if document.document_type.value == "daily_plan" %}<span class="daily-print-cell-body">{{ cell.body if cell else "" }}</span>{% else %}{{ cell.body if cell else "" }}{% endif %}
+                    {% if cell and cell.needs_confirmation %}
+                      <div class="inline-note">{{ cell.editor_note or "確認が必要です。" }}</div>
+                    {% endif %}
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endmacro %}
+
+  {% macro render_section(section) %}
+    <section class="report-section{% if document.document_type.value == 'daily_plan' and section.section_key in ['daily_goal', 'daily_content'] %} daily-print-purpose{% endif %}">
+      <div class="report-section__heading">
+        <h2>{{ section.title }}</h2>
+      </div>
+      <p>{{ section.body }}</p>
+      <footer class="report-section__footer{% if document.document_type.value == 'daily_plan' and not (section.evidence_tags|reject('equalto', '入力')|list) %} daily-print-empty{% endif %}">
+        <span>
+          {% for tag in section.evidence_tags %}
+            {% if tag != "入力" %}<b>{{ tag }}</b>{% endif %}
+          {% endfor %}
+        </span>
+      </footer>
+      {% if section.needs_confirmation %}
+        <div class="inline-note">{{ section.editor_note or "確認が必要です。" }}</div>
+      {% endif %}
+    </section>
+  {% endmacro %}
+
+
+<nav class="review-jumps no-print" aria-label="日案と振り返りの確認">
+  <a href="#whole-plan">日案全体</a><a href="#execution">当日の実施変更</a><a href="#reflection-check">振り返り・承認へ</a>
+</nav>
+<section id="whole-plan" tabindex="-1">
+  <h2 class="whole-heading">日案全体</h2>
+  <p class="scope-note">日案と当日の実施変更は現在の保存内容です。承認する振り返りとあわせて確認できます。</p>
+  <p class="plan-identification">{{ document.title }}<br>園：{{ document.nursery_label }} / クラス：{{ document.classroom_label }} / 作成者：{{ document.owner_name }}</p>
+  {% if document.confirmation_items %}<aside class="notice"><strong>確認が必要な入力</strong> {{ document.confirmation_items|join('、') }}</aside>{% endif %}
+  <article class="report-sheet">
+    <header class="report-sheet__meta">
+      <span>{{ document.document_type_label }}</span>
+      <span>
+        {% if document.school_year %}{{ document.school_year }}年度{% endif %}
+        {% if document.target_month %}{{ document.target_month }}{% endif %}
+        {% if document.target_week %}{{ document.target_week }}（{{ document.week_start_date }}〜）{% endif %}
+        {% if document.target_date %}{{ document.target_date }}{% endif %}
+      </span>
+      <span class="report-sheet__approval">
+        <strong>{{ document.status_label }}</strong>
+        {% if document.daily_revision_phase in ['editing', 'pending'] %}
+          <small>この内容は再承認が必要です</small>
+        {% elif approval_details %}
+          <small>承認者: {{ approval_details.actor_name }}</small>
+          <small>承認日時: {{ approval_details.decided_at|jst_datetime("%Y年%m月%d日 %H:%M") }} JST</small>
+        {% elif document.status.value == "approved" %}
+          <small>承認履歴: 記録なし</small>
+        {% endif %}
+      </span>
+    </header>
+    {% set is_daily_timeline = document.schedule and document.schedule.layout == "daily_timeline" %}
+    {% if is_daily_timeline %}
+      {% for section in document.sections %}
+        {% if section.section_key in ["daily_goal", "daily_content"] %}
+          {{ render_section(section) }}
+        {% endif %}
+      {% endfor %}
+      {{ render_schedule(document.schedule) }}
+    {% endif %}
+    {% for section in document.sections %}
+      {% if not is_daily_timeline or section.section_key not in ["daily_goal", "daily_content", "daily_reflection_viewpoint"] %}
+        {{ render_section(section) }}
+      {% endif %}
+    {% endfor %}
+    {% if document.schedule and document.schedule.layout == "weekly_grid" %}
+      {{ render_schedule(document.schedule) }}
+    {% endif %}
+  </article>
+</section>
+<section id="execution" tabindex="-1">
+    <section class="form-panel execution-change-panel">
+      <h2>当日の実施変更</h2>
+      <p class="lead">雨天等で計画を変更した場合、承認版を上書きせず、変更前後を実績として記録します。</p>
+
+      {% if execution_changes %}
+        <div class="edit-section-list">
+          {% for change in execution_changes %}
+            <article class="edit-section">
+              <div class="report-section__heading">
+                <h3>
+                  {{ reason_labels.get(change.reason_code, change.reason_code) }}による変更
+                  <span class="status">{{ impact_labels.get(change.impact_level, change.impact_level) }}</span>
+                </h3>
+              </div>
+              <p>
+                変更時刻: {{ change.changed_at }} / 記録者: {{ execution_actor_names.get(change.recorded_by, '不明') }}
+                {% if change.approval_state_at_change == "in_review" %} / レビュー中の即時変更{% endif %}
+              </p>
+              {% if change.reason_note %}<p>理由: {{ change.reason_note }}</p>{% endif %}
+              <div class="field-grid">
+                <div>
+                  <strong>変更前</strong>
+                  {% if change.before_snapshot.get("row_key") %}
+                    <p>{{ change.before_snapshot.get("start_time", "") }} {{ change.before_snapshot.get("label", "") }}</p>
+                    {% for column_key, cell in change.before_snapshot.get("cells", {}).items() %}
+                      {% if cell.get("body") %}<p>{{ cell.get("body") }}</p>{% endif %}
+                    {% endfor %}
+                  {% else %}
+                    <p>文書全体の計画から変更</p>
+                  {% endif %}
+                </div>
+                <div>
+                  <strong>変更後</strong>
+                  <p>{{ change.after_snapshot.get("time_label", "") }} {{ change.after_snapshot.get("heading", "") }}</p>
+                  <p>{{ change.after_snapshot.get("details", "") }}</p>
+                </div>
+              </div>
+              {% if change.confirmation_status == "pending" %}
+                <div class="notice"><strong>事後確認待ち</strong></div>
+              {% elif change.confirmation_status == "confirmed" %}
+                <p class="inline-note">確認済み: {{ execution_actor_names.get(change.confirmed_by, '不明') }} / {{ change.confirmed_at }}{% if change.confirmation_comment %} / {{ change.confirmation_comment }}{% endif %}</p>
+              {% else %}
+                <p class="inline-note">軽微な変更（事後確認不要）</p>
+              {% endif %}
+              {% if change.corrects_change_id %}
+                <p class="inline-note">実施変更 #{{ change.corrects_change_id }} の訂正</p>
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p>実施変更はありません。</p>
+      {% endif %}
+
+</section>
+</section>
+<h2 id="reflection-check" tabindex="-1" class="whole-heading">振り返りの確認・承認</h2>
+<p class="scope-note">この画面で承認するのは振り返りです。{% if review %}振り返りはこの依頼時の内容を表示しています。{% else %}以下の保存済みの振り返りを管理者へ依頼します。{% endif %}</p>
+{% endwith %}

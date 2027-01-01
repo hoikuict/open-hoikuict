@@ -15,6 +15,7 @@ from models import (
     HealthCheckType,
 )
 from time_utils import local_today, utc_now
+from growth_reference import build_growth_reference
 
 GRAPH_CHECK_TYPES = {HealthCheckType.entrance, HealthCheckType.periodic}
 
@@ -44,7 +45,7 @@ def _normalized_legacy_allergy_names(extra_data: object) -> list[str]:
 def _normalized_legacy_medical_notes(extra_data: object) -> Optional[str]:
     if not isinstance(extra_data, dict):
         return None
-    value = str(extra_data.get("medical_notes", "") or "").strip()
+    value = str(extra_data.get("medical_notes", "") or "").strip().replace("\r\n", "\n")
     return value or None
 
 
@@ -63,7 +64,12 @@ def get_or_create_child_health_profile(
     profile = get_child_health_profile(session, child.id)
     if profile is not None:
         return profile
+    return _create_child_health_profile(session, child, actor_name=actor_name)
 
+
+def _create_child_health_profile(
+    session: Session, child: Child, *, actor_name: Optional[str],
+) -> ChildHealthProfile:
     now = utc_now()
     profile = ChildHealthProfile(
         child_id=child.id,
@@ -162,44 +168,63 @@ def sync_health_records_from_legacy_extra_data(
     child: Child,
     *,
     actor_name: Optional[str] = None,
+    previous_extra_data: Optional[dict] = None,
+    registering_allergen: Optional[str] = None,
 ) -> bool:
-    profile = get_or_create_child_health_profile(session, child, actor_name=actor_name)
-    now = utc_now()
-    changed = False
-
+    """Initialize legacy records; only explicit ledger edits may change existing ones."""
+    profile = get_child_health_profile(session, child.id)
+    migrating = profile is None
     medical_notes = _normalized_legacy_medical_notes(child.extra_data)
-    if profile.medical_history != medical_notes:
+    desired_names = _normalized_legacy_allergy_names(child.extra_data)
+    if registering_allergen in desired_names:
+        # The pending registration supplies the detailed record in this transaction.
+        desired_names.remove(registering_allergen)
+    if profile is None:
+        if not medical_notes and not desired_names:
+            return False
+        profile = _create_child_health_profile(session, child, actor_name=actor_name)
+
+    changed = migrating
+    now = utc_now()
+    if (
+        previous_extra_data is not None
+        and isinstance(child.extra_data, dict) and "medical_notes" in child.extra_data
+        and medical_notes != _normalized_legacy_medical_notes(previous_extra_data)
+        and profile.medical_history != medical_notes
+    ):
         profile.medical_history = medical_notes
         profile.updated_by = actor_name
         profile.updated_at = now
         session.add(profile)
         changed = True
 
-    desired_names = _normalized_legacy_allergy_names(child.extra_data)
+    previous_names = set(_normalized_legacy_allergy_names(previous_extra_data))
     if desired_names:
-        if not profile.has_allergy:
-            profile.has_allergy = True
-            profile.updated_by = actor_name
-            profile.updated_at = now
-            session.add(profile)
-            changed = True
+        # A profile (e.g. a parent medical response) can predate migration of
+        # the individual allergens. Check each name, not just the profile.
         existing_allergies = load_child_allergies(session, child.id, include_inactive=True)
         existing_by_name: dict[str, list[ChildAllergy]] = {}
         for allergy in existing_allergies:
             key = allergy.allergen_name.strip()
             existing_by_name.setdefault(key, []).append(allergy)
 
+        mark_present = False
         for name in desired_names:
+            added_by_edit = previous_extra_data is not None and name not in previous_names
             matches = existing_by_name.get(name, [])
             if matches:
                 active_match = next((item for item in matches if item.is_active), None)
                 if active_match is None:
+                    if not added_by_edit:
+                        # A legacy copy must not undo a recorded deactivation.
+                        continue
                     allergy = matches[0]
                     allergy.is_active = True
                     allergy.updated_by = actor_name
                     allergy.updated_at = now
                     session.add(allergy)
                     changed = True
+                mark_present = mark_present or migrating or added_by_edit
                 continue
 
             session.add(
@@ -217,6 +242,14 @@ def sync_health_records_from_legacy_extra_data(
                 )
             )
             changed = True
+            mark_present = mark_present or migrating or added_by_edit
+
+        if mark_present and not profile.has_allergy:
+            profile.has_allergy = True
+            profile.updated_by = actor_name
+            profile.updated_at = now
+            session.add(profile)
+            changed = True
 
     if changed:
         session.flush()
@@ -230,19 +263,19 @@ def sync_child_extra_data_from_health_records(
     profile: Optional[ChildHealthProfile] = None,
     allergies: Optional[Iterable[ChildAllergy]] = None,
 ) -> bool:
-    profile = profile or get_child_health_profile(session, child.id)
-    active_allergies = list(allergies) if allergies is not None else load_child_allergies(
-        session,
-        child.id,
-        include_inactive=False,
-    )
-    allergy_names = [allergy.allergen_name.strip() for allergy in active_allergies if allergy.allergen_name.strip()]
     extra_data = child.extra_data if isinstance(child.extra_data, dict) else {}
-    normalized_extra_data = {
-        **extra_data,
-        "allergy": allergy_names,
-        "medical_notes": (profile.medical_history if profile else None) or "",
-    }
+    normalized_extra_data = dict(extra_data)
+    # Each save owns one part of the compatibility record. Leave the other
+    # part intact, including information that has not been migrated yet.
+    if profile is None or allergies is not None:
+        active_allergies = allergies if allergies is not None else load_child_allergies(
+            session, child.id, include_inactive=False,
+        )
+        normalized_extra_data["allergy"] = [
+            allergy.allergen_name.strip() for allergy in active_allergies if allergy.allergen_name.strip()
+        ]
+    if profile is not None:
+        normalized_extra_data["medical_notes"] = profile.medical_history or ""
     if child.extra_data == normalized_extra_data:
         return False
 
@@ -269,14 +302,21 @@ def build_health_check_chart_records(
     return sorted(filtered, key=lambda item: (item.checked_at, item.check_type.value, item.id or 0))
 
 
-def build_measurement_chart_payload(records: Iterable[HealthCheckRecord]) -> dict[str, list[object]]:
+def build_measurement_chart_payload(
+    records: Iterable[HealthCheckRecord], *, child: Optional[Child] = None,
+) -> dict[str, object]:
     ordered = list(records)
-    return {
+    payload = {
         "labels": [record.checked_at.isoformat() for record in ordered],
         "height_values": [record.height_cm for record in ordered],
         "weight_values": [record.weight_kg for record in ordered],
         "check_types": [record.check_type.label for record in ordered],
     }
+    if child is not None:
+        payload["growth_reference"] = build_growth_reference(
+            [record.checked_at for record in ordered], birth_date=child.birth_date, sex=child.sex,
+        )
+    return payload
 
 
 def latest_measurement_summary(records: Iterable[HealthCheckRecord], attribute_name: str) -> dict[str, Optional[object]]:

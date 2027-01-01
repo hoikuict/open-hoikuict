@@ -1,0 +1,20 @@
+{% from "plan_docs/documents/_date_change_components.html" import dates %}
+{% set kind_labels = {'correction':'日付の訂正', 'move':'予定を別の日へ移動'} %}
+{% set resolution_labels = {'swap':'2日分を入れ替え', 'relocate':'先にある日案を別の日へ移動', 'withdraw':'先にある日案を取り消し'} %}
+<section class="report-section no-print" aria-labelledby="date-change-history-heading">
+  <h2 id="date-change-history-heading">日付変更・取消の履歴</h2>
+  <div class="date-change-history-list">
+    {% for entry in daily_date_change_history %}
+      <article class="date-change-request-card">
+        <h3>{{ kind_labels.get(entry.kind, "日付を変更") }}{% if entry.resolution in resolution_labels %} ／ {{ resolution_labels[entry.resolution] }}{% endif %}</h3>
+        {% if entry.actor or entry.at %}
+          <p class="field-note">{{ entry.actor }}{% if entry.actor and entry.at %} ／ {% endif %}{% if entry.at %}{{ entry.at if entry.at is string else entry.at|jst_datetime("%Y年%m月%d日 %H:%M") }}{% endif %}</p>
+        {% endif %}
+        {% if entry.reason %}<p class="date-change-reason"><strong>変更理由</strong>　{{ entry.reason }}</p>{% endif %}
+        {% if entry.cancel_reason %}<p class="date-change-reason"><strong>取消理由</strong>　{{ entry.cancel_reason }}</p>{% endif %}
+        {{ dates(entry.changes) }}
+        {% if entry.request_id %}<a class="text-link" href="/plans/date-change-requests/{{ entry.request_id }}">この変更の依頼を見る</a>{% endif %}
+      </article>
+    {% endfor %}
+  </div>
+</section>

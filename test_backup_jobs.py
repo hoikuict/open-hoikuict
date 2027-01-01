@@ -100,7 +100,8 @@ class BackupJobStoreTests(unittest.TestCase):
 
 class BackupWorkerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temporary_directory = tempfile.TemporaryDirectory()
+        from test_backup_support import backup_temp_directory, full_databases
+        self.temporary_directory = backup_temp_directory()
         self.root = Path(self.temporary_directory.name)
         self.runtime = self.root / "runtime"
         self.data = self.runtime / "data"
@@ -111,7 +112,6 @@ class BackupWorkerTests(unittest.TestCase):
         self.storage.mkdir(parents=True)
         self.main_db = self.data / "hoikuict.db"
         self.facility_db = self.data / "facility.sqlite"
-        from test_backup_support import full_databases
         full_databases(self.main_db, self.facility_db)
 
     def tearDown(self) -> None:

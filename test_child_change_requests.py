@@ -9,6 +9,7 @@ from sqlmodel import SQLModel, Session, create_engine, select
 
 from models import (
     Child,
+    ChildHealthProfile,
     ChildProfileChangeRequest,
     ChildProfileChangeRequestStatus,
     ChildProfileHistory,
@@ -252,6 +253,60 @@ class ChildChangeRequestTests(unittest.TestCase):
         self.assertEqual(profile_history.actor_name, "テスト職員")
         self.assertEqual(profile_history.snapshot["_history_source"], "parent_request")
         self.assertEqual(profile_history.snapshot["_requester_name"], "Ito Parent")
+
+    def test_phone_only_approval_preserves_health_changes_made_after_submission(self):
+        self._login_parent()
+        path = f"/parent-portal/children/{self.child_id}/profile"
+        with Session(self.engine) as session:
+            child = session.get(Child, self.child_id)
+            child.extra_data = {"medical_notes": "元の\n記録", "allergy": ["Egg"]}
+            session.commit()
+        form = self.client.get(path).context["form_data"]
+        posted = {key: value for key, value in form.items() if isinstance(value, str)}
+        posted["home_phone"] = "03-9999-9999"
+        posted["medical_notes"] = "元の\r\n記録"
+        self.assertEqual(self.client.post(path, data=posted, follow_redirects=False).status_code, 303)
+        new_data = {"medical_notes": "申請後の訂正", "allergy": ["Milk"]}
+        with Session(self.engine) as session:
+            pending = session.exec(select(ChildProfileChangeRequest)).one()
+            self.assertEqual(set(pending.change_details), {"home_phone"})
+            request_id = pending.id
+            child = session.get(Child, self.child_id)
+            child.extra_data = new_data
+            session.add(ChildHealthProfile(child_id=child.id, medical_history="申請後の訂正", updated_by="記録担当"))
+            session.commit()
+        current = self.client.get(path).context["form_data"]
+        self.assertEqual((current["medical_notes"], current["allergy"]), ("申請後の訂正", "Milk"))
+        approved = self.client.post(f"/child-change-requests/{request_id}/approve?as=admin", follow_redirects=False)
+        self.assertIn("notice=approved", approved.headers["location"])
+        with Session(self.engine) as session:
+            child = session.get(Child, self.child_id)
+            self.assertEqual(child.home_phone, posted["home_phone"])
+            self.assertEqual(child.extra_data, new_data)
+            profile = session.exec(select(ChildHealthProfile)).one()
+            self.assertEqual((profile.medical_history, profile.updated_by), ("申請後の訂正", "記録担当"))
+
+    def test_omitted_health_fields_are_not_an_explicit_clear(self):
+        self._login_parent()
+        path = f"/parent-portal/children/{self.child_id}/profile"
+        form = self.client.get(path).context["form_data"]
+        posted = {key: value for key, value in form.items() if isinstance(value, str)}
+        posted.pop("medical_notes")
+        posted.pop("allergy")
+        posted["home_phone"] = "03-9999-9999"
+        self.assertEqual(self.client.post(path, data=posted, follow_redirects=False).status_code, 303)
+        with Session(self.engine) as session:
+            pending = session.exec(select(ChildProfileChangeRequest)).one()
+            self.assertEqual(set(pending.change_details), {"home_phone"})
+            request_id = pending.id
+            self.assertEqual(pending.request_data["child_data"]["allergy"], "Egg")
+            self.assertEqual(pending.request_data["child_data"]["medical_notes"], "None")
+        posted.update(allergy="", medical_notes="")
+        self.assertEqual(self.client.post(path, data=posted, follow_redirects=False).status_code, 303)
+        approved = self.client.post(f"/child-change-requests/{request_id}/approve?as=admin", follow_redirects=False)
+        self.assertIn("notice=approved", approved.headers["location"])
+        with Session(self.engine) as session:
+            self.assertEqual(session.get(Child, self.child_id).extra_data, {"medical_notes": "", "allergy": []})
 
     def test_legacy_demo_phone_request_is_displayed_and_can_be_approved(self):
         with Session(self.engine) as session:

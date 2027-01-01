@@ -1,9 +1,16 @@
 {% extends "base.html" %}
 {% block title %}職員ホーム | open-hoikuict{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1"><script defer src="/static/js/reflection-reminders.js?v=20261208-r1"></script>{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1">
+<script defer src="/static/js/reflection-reminders.js?v=20261208-r1"></script>
+<link rel="stylesheet" href="/static/css/timeline-home.css?v=20261125-r2">
+{% if can_show_all %}<script defer src="{{ static_asset_url('js/staff-attendance-scope.js') }}"></script>{% endif %}
+{% if plan_notifications or returned_documents %}<script defer src="{{ static_asset_url('js/notification-dismiss.js') }}"></script>{% endif %}
+{% endblock %}
 
 {% block content %}
 <div class="mx-auto max-w-7xl space-y-6">
+  {% if current_user.is_admin and request is defined and request.state is defined and request.state.hoiku_ha is defined and request.state.hoiku_ha %}{% include "portal/_server_alert.html" %}{% endif %}
   {% if current_user.is_admin %}<div class="space-y-2" hx-get="/settings/guardian-terminals/alert" hx-trigger="every 30s" hx-swap="innerHTML">{% include "guardian/_monitor_alert.html" %}</div>{% endif %}
   <section class="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-6 text-white shadow-xl sm:p-8">
     <div class="flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
@@ -22,9 +29,9 @@
         </div>
       </div>
       {% set header_tile_count = (4 if staff_record.staff_role == 'admin' else 3) + (1 if returned_document_count else 0) %}
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-{{ header_tile_count }}">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr">
         {% if returned_document_count %}
-        <a href="#returned-documents" class="rounded-2xl border border-rose-300/50 bg-rose-400/20 px-4 py-3 hover:bg-rose-400/30">
+        <a href="#returned-documents" data-returned-tile class="rounded-2xl border border-rose-300/50 bg-rose-400/20 px-4 py-3 hover:bg-rose-400/30">
           <span class="block text-xs text-rose-100">差し戻し</span>
           <strong class="mt-1 block text-2xl">{{ returned_document_count }}件</strong>
         </a>
@@ -41,7 +48,7 @@
         </a>
         <a href="#attendance" class="rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur hover:bg-white/15">
           <span class="block text-xs text-slate-300">在園中</span>
-          <strong class="mt-1 block text-2xl">{{ present_count }}名</strong>
+          <strong data-present-count class="mt-1 block text-2xl">{{ present_count }}名</strong>
         </a>
         <a href="#schedule" class="{% if header_tile_count % 2 %}col-span-2 {% endif %}rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur hover:bg-white/15 sm:col-span-1">
           <span class="block text-xs text-slate-300">次の予定</span>
@@ -59,6 +66,16 @@
     </div>
   </section>
 
+  {% if facility_ui and facility_ui.home_card %}{% include facility_ui.home_card %}{% endif %}
+  {% if extra_attention %}
+  <section class="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+    <h2 class="text-sm font-bold text-amber-900">要確認　{{ extra_attention[0].kind_label }} {{ extra_attention | length }}件</h2>
+    {% for item in extra_attention[:3] %}
+    <a href="{{ item.url }}" class="mt-2 block font-semibold text-indigo-700 hover:underline">{{ item.title }}　<span class="text-sm text-slate-600">{{ item.detail }}</span></a>
+    {% endfor %}
+    {% if extra_attention | length > 3 %}<a href="{{ attention_url }}" class="mt-2 block text-sm text-indigo-700">すべての要確認を見る</a>{% endif %}
+  </section>
+  {% endif %}
   {% include "plan_docs/_reflection_reminders.html" %}
 
   {% include "portal/_returned_documents.html" %}
@@ -100,13 +117,13 @@
   {% endif %}
 
   {% if plan_notifications or (plan_notification_error and staff_record.staff_role != 'admin') %}
-  <section id="plan-notifications" class="rounded-3xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-sm sm:p-6">
+  <section id="plan-notifications" data-notification-list="unread" class="rounded-3xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-sm sm:p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-[0.2em] text-indigo-600">Document notifications</p>
         <h2 class="mt-1 text-xl font-bold text-slate-900">計画文書・児童票の通知</h2>
       </div>
-      {% if unread_plan_notification_count %}<span class="rounded-full bg-indigo-600 px-3 py-1 text-xs font-bold text-white">未読 {{ unread_plan_notification_count }}件</span>{% endif %}
+      {% if unread_plan_notification_count %}<span data-notification-count class="rounded-full bg-indigo-600 px-3 py-1 text-xs font-bold text-white">未読 {{ unread_plan_notification_count }}件</span>{% endif %}
     </div>
     {% if plan_notification_error %}
     <p class="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{{ plan_notification_error }}</p>
@@ -114,7 +131,7 @@
     <div class="mt-5 grid gap-3 lg:grid-cols-2">
       {% from 'plan_docs/_review_notifications.html' import label, message %}
       {% for notification in plan_notifications %}
-      <article class="rounded-2xl border {% if notification.read_at is none %}border-indigo-300 bg-white{% else %}border-slate-200 bg-slate-50{% endif %} p-4">
+      <article data-notification-card {% if notification.read_at is none %}data-notification-unread{% endif %} class="rounded-2xl border {% if notification.read_at is none %}border-indigo-300 bg-white{% else %}border-slate-200 bg-slate-50{% endif %} p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="rounded-full px-2.5 py-1 text-xs font-bold {% if notification.notification_kind == 'review_outcome' and notification.decision_status in ['approved','reapproved'] %}bg-emerald-100 text-emerald-700{% elif notification.notification_kind == 'review_outcome' and notification.decision_status == 'rejected' %}bg-rose-100 text-rose-700{% else %}bg-amber-100 text-amber-800{% endif %}">
             {{ label(notification) }}
@@ -130,7 +147,7 @@
           <form method="post" action="{{ notification.open_url if notification.open_url is defined else '/plans/notifications/' ~ notification.id ~ '/open' }}">
             <button type="submit" class="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700">帳票を確認</button>
           </form>
-          <form method="post" action="{{ notification.dismiss_url if notification.dismiss_url is defined else '/plans/notifications/' ~ notification.id ~ '/dismiss' }}">
+          <form method="post" action="{{ notification.dismiss_url if notification.dismiss_url is defined else '/plans/notifications/' ~ notification.id ~ '/dismiss' }}" data-notification-dismiss>
             <input type="hidden" name="redirect_to" value="/">
             <button type="submit" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100">確認済みにして消す</button>
           </form>
@@ -143,7 +160,7 @@
   {% endif %}
 
   <div class="grid gap-6 lg:grid-cols-12">
-    <section id="attendance" class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7 sm:p-6">
+    <section id="attendance" data-scope="{{ 'all' if show_all else 'assigned' }}" data-attendance-date="{{ target_date.isoformat() }}" class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7 sm:p-6">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p class="text-xs font-bold uppercase tracking-[0.2em] text-indigo-600">Attendance</p>
@@ -153,14 +170,18 @@
         </div>
         {% if can_show_all %}
         <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-          <a href="/?scope=assigned" class="rounded-lg px-3 py-2 {% if not show_all %}bg-white text-indigo-700 shadow-sm{% else %}text-slate-600{% endif %}">担当</a>
-          <a href="/?scope=all" class="rounded-lg px-3 py-2 {% if show_all %}bg-white text-indigo-700 shadow-sm{% else %}text-slate-600{% endif %}">全クラス</a>
+          <a href="/?scope=assigned" data-attendance-scope="assigned" {% if not show_all %}aria-current="true"{% endif %} class="rounded-lg px-3 py-2 {% if not show_all %}bg-white text-indigo-700 shadow-sm{% else %}text-slate-600{% endif %}">担当</a>
+          <a href="/?scope=all" data-attendance-scope="all" {% if show_all %}aria-current="true"{% endif %} class="rounded-lg px-3 py-2 {% if show_all %}bg-white text-indigo-700 shadow-sm{% else %}text-slate-600{% endif %}">全クラス</a>
         </div>
         {% endif %}
       </div>
 
+      <div data-scope-alert role="alert" class="mt-4 text-sm text-rose-700" hidden>
+        出欠を更新できませんでした。<button type="button" class="rounded-lg border px-3 py-2 font-semibold">再読み込み</button>
+      </div>
+      {% if facility_ui and facility_ui.attendance %}{% include facility_ui.attendance %}{% endif %}
       {% if attendance_error %}
-      <p class="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{{ attendance_error }}</p>
+      <p data-attendance-error class="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{{ attendance_error }}</p>
       {% elif attendance_summaries %}
       <div class="mt-5 space-y-4">
         {% for summary in attendance_summaries %}
@@ -237,20 +258,10 @@
       </div>
       {% if timeline_error %}
       <p class="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{{ timeline_error }}</p>
-      {% elif timeline_messages %}
-      <div class="mt-5 divide-y divide-slate-100">
-        {% for message in timeline_messages %}
-        <a href="/staff-rooms/threads/{{ message.id }}" class="block py-4 first:pt-0 last:pb-0 hover:bg-slate-50 sm:px-2">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <strong class="text-sm text-slate-900">{{ message.author_name }}</strong>
-            <time class="text-xs text-slate-400">{{ message.created_at|jst_datetime("%m-%d %H:%M") }}</time>
-          </div>
-          <p class="mt-2 line-clamp-2 whitespace-pre-line text-sm leading-6 text-slate-600">{{ message.display_body }}</p>
-        </a>
-        {% endfor %}
-      </div>
       {% else %}
-      <p class="mt-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">タイムラインへの投稿はまだありません</p>
+        <div id="home-timeline" class="mt-3" hx-get="/staff-rooms/partials/home-timeline" hx-trigger="every 5s" hx-swap="innerHTML">
+          {% include "staff_rooms/_home_timeline.html" %}
+        </div>
       {% endif %}
     </section>
 

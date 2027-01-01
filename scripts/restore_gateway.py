@@ -23,6 +23,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.background import BackgroundTask
 
+from response_security_headers import SecurityHeadersFastAPI
 from restore_control import (
     STEPS, TERMINAL, RestoreError, heartbeat, maintenance, read_job, viewer_allowed, viewer_cookie,
 )
@@ -151,7 +152,7 @@ def create_gateway(supervisor: Supervisor | None = None) -> FastAPI:
                 await task
                 await asyncio.to_thread(supervisor.stop)
 
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = SecurityHeadersFastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.websocket("/{path:path}")
     async def websocket_route(websocket: WebSocket, path: str):

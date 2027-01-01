@@ -1,0 +1,276 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>仕様・設計文書一覧 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">仕様・設計文書一覧</h1>
+<p>2026年12月25日追記　<a href="/manual/billing-bank-setting-preview/">園の振替口座設定</a>と<a href="/manual/billing-debit-contracts-proposal/#workflow">振替契約の登録・月次振替</a>に、銀行1行・複数銀行・収納代行の手順をまとめました。<a href="/manual/spec-decisions/#sd-142-implementation">SD-142の実装記録</a>で検証範囲を確認できます。</p>
+<p>現況確認: <strong>2026年9月17日</strong>。利用者向けの概要は<a href="/manual/features/">機能と実装状況</a>、操作入口は<a href="/manual/daily-work/">使い方</a>、URLは<a href="/manual/screen-transition-list/">画面一覧</a>を参照してください。</p>
+<p>追記（2026-11-01 JST）：<a href="/manual/spec-decisions/">仕様の決定・変更記録</a>を追加しました。月案の管理者編集権限は最終合意を要確認、年案の担任名の自動入力除外は別の決定として記録しています。以下の一覧全体を今回再確認したものではありません。</p>
+<p><a href="/manual/spec-improvements-2026-09-17/">9月17日の変更仕様</a>に、保護者入力・出欠集計・健診訂正・結果閲覧権限などの追加動作とDB更新をまとめています。</p>
+<p><a href="/manual/spec-consistency-review-2026-09-13/">仕様と実装の照合記録</a>に、今回修正した相違点、確認した範囲、残る実装課題をまとめています。</p>
+<h2 id="_2">ステータスの読み方</h2>
+<table>
+<thead>
+<tr>
+<th>表記</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>現行</td>
+<td>現在の実装で参照する契約・手順</td>
+</tr>
+<tr>
+<td>実装あり</td>
+<td>記載する主要機能がリポジトリに存在する。配備・実機受入の完了とは別</td>
+</tr>
+<tr>
+<td>一部実装</td>
+<td>実装済みの範囲と後続の設計を含む</td>
+</tr>
+<tr>
+<td>計画</td>
+<td>未実装の拡張。現行の画面・運用手順として扱わない</td>
+</tr>
+<tr>
+<td>履歴</td>
+<td>当時の設計判断や作業記録。冒頭の現況注記と新しいガイドを優先</td>
+</tr>
+</tbody>
+</table>
+<p>一つの仕様書に将来フェーズがある場合、文書全体を実装済みとは扱いません。</p>
+<h2 id="_3">園児・家庭・記録</h2>
+<table>
+<thead>
+<tr>
+<th>文書</th>
+<th>状況</th>
+<th>現在の範囲・残件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="/manual/child-records-spec/">児童記録・児童票・保育要録</a></td>
+<td>一部実装</td>
+<td>観察ログ、訂正・無効化、設定版、児童票・進捗一覧。保育要録・送付管理等は後続</td>
+</tr>
+<tr>
+<td><a href="/manual/health-record-spec-review/">健康管理レビュー</a></td>
+<td>一部実装・履歴</td>
+<td>プロフィール、アレルギー、健診・グラフ。感染症・与薬等は後続</td>
+</tr>
+<tr>
+<td><a href="/manual/import-export-spec/">インポート・エクスポート</a></td>
+<td>実装あり</td>
+<td>職員を含む6種のマスタ、事前検証・確定、CSV/Excel。家庭の保護者①②に対応</td>
+</tr>
+<tr>
+<td><a href="/manual/family-guardian-csv-guide/">家庭・園児CSVガイド</a></td>
+<td>現行</td>
+<td>変換ツール、家庭→園児の取り込み、既存情報の保持</td>
+</tr>
+<tr>
+<td><a href="/manual/guardian-account-sync/">家族プロフィールとアカウント同期</a></td>
+<td>現行</td>
+<td>初回入力の招待、明示的な保護者紐付け、連絡先同期</td>
+</tr>
+<tr>
+<td>緊急時の連絡順と日次連絡の夕食欄（ローカル資料: <code>docs/family-emergency-contacts-and-dinner-proposal-2026-11-09.md</code>）</td>
+<td>計画・仕様確認中</td>
+<td>家族共通の通常順、その日だけの変更を家族プロフィールに表示、園児別の夕食の内容と量。<a href="/manual/spec-decisions/#sd-045">SD-045</a></td>
+</tr>
+<tr>
+<td><a href="/manual/ninka-input-screen-spec/">認可施設帳票入力</a></td>
+<td>一部実装</td>
+<td>台帳からExcelへ直接出力。画面内プレビュー・補正・年度別保存は未実装</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_4">登降園・料金・職員</h2>
+<table>
+<thead>
+<tr>
+<th>文書</th>
+<th>状況</th>
+<th>現在の範囲・残件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="/manual/care-need-certification-spec/">保育認定・保育必要量</a></td>
+<td>一部実装</td>
+<td>園児別期間管理、区分別の朝夕料金、計算モード切替。専用の訂正・差額プレビュー・CSV等は後続</td>
+</tr>
+<tr>
+<td><a href="/manual/extended-care-fee-spec/">延長料金</a></td>
+<td>実装あり</td>
+<td>日別計算、月次、確定・調整・対象外、CSV、ルール</td>
+</tr>
+<tr>
+<td><a href="/manual/extended-care-billing-transfer-spec/">延長料金・請求転送</a></td>
+<td>実装あり</td>
+<td>プレビュー、転送・再転送・解除、競合処理、監査</td>
+</tr>
+<tr>
+<td><a href="/manual/staff-personal-portal-spec/">職員ポータル</a></td>
+<td>実装あり</td>
+<td>ホーム、担当クラス、予定、要確認、タイムライン。追加変更は9月11日記録も参照</td>
+</tr>
+<tr>
+<td><a href="/manual/spec-decisions/#sd-120-implementation">手書き文書（SD-120）</a></td>
+<td>実装あり</td>
+<td>散歩マップと手書きお便りの作成、個人の下書き、管理者への提出、散歩マップの職員向け共有。<a href="/manual/daily-work/#handwriting">操作手順</a></td>
+</tr>
+<tr>
+<td><a href="/manual/staff-permissions-and-billing-accounts-spec/">職員権限・請求口座</a></td>
+<td>実装あり</td>
+<td>集約権限設定、園児台帳・請求口座の専用権限、口座情報保護、監査</td>
+</tr>
+<tr>
+<td><a href="/manual/spec-improvements-2026-09-10/">9月10日の画面改善</a></td>
+<td>実装あり・履歴</td>
+<td>お迎え予定変更、料金表示・区分別設定、キオスク、日別予定</td>
+</tr>
+<tr>
+<td><a href="/manual/spec-improvements-2026-09-11/">9月11日の機能追加</a></td>
+<td>実装あり・履歴</td>
+<td>打刻取消、文書確認、端末監視、メール通知、家族検索・きょうだい選択など</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_5">認証・通知</h2>
+<table>
+<thead>
+<tr>
+<th>文書</th>
+<th>状況</th>
+<th>現在の範囲・残件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="/manual/accounts/">アカウントガイド</a></td>
+<td>現行</td>
+<td>職員・保護者の初期設定、登録経路、復旧、閲覧対象</td>
+</tr>
+<tr>
+<td><a href="/manual/local-authentication-spec/">ローカル認証設計</a></td>
+<td>一部実装</td>
+<td>職員・保護者のArgon2id認証、セッション、試行制限、コード、監査、管理者メール復旧。職員の通常パスワード変更・MFA等は後続</td>
+</tr>
+<tr>
+<td><a href="/manual/parent-local-authentication-spec/">保護者認証設計</a></td>
+<td>一部実装・設計履歴</td>
+<td>ログイン、招待・承認、本人パスワード変更、園による再設定、明示的な園児認可は実装あり</td>
+</tr>
+<tr>
+<td><a href="/manual/parent-public-registration/">共通QR登録</a></td>
+<td>現行</td>
+<td>受付切替、メール確認、初回申請、承認先選択、利用開始</td>
+</tr>
+<tr>
+<td><a href="/manual/parent-push-notification-spec/">プッシュ通知仕様</a></td>
+<td>実装あり・受入継続</td>
+<td>購読、Service Worker、Web Push、本番設定、配送・再試行・報告。OS別実機受入は別途記録</td>
+</tr>
+<tr>
+<td><a href="/manual/notifications/">通知ガイド</a></td>
+<td>現行</td>
+<td>出欠確認依頼のアプリ内・プッシュ・任意メール、本人端末テスト</td>
+</tr>
+</tbody>
+</table>
+<h2 id="plans">保育計画と文例</h2>
+<table>
+<thead>
+<tr>
+<th>文書</th>
+<th>状況</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="/manual/spec-daily-plan-v1/">日案仕様</a></td>
+<td>一部実装</td>
+<td>SQLModel永続化、版管理、楽観ロック、実施変更、文例、カレンダー、振り返り、確認通知</td>
+</tr>
+<tr>
+<td><a href="/manual/spec-weekly-daily-plans/">週案・日案追加仕様</a></td>
+<td>一部実装</td>
+<td>共通文書基盤と週案・日案。日案コーパス選択は実装済み、当初案の週案・日案文例専用URL等は未実装</td>
+</tr>
+<tr>
+<td><a href="/manual/daily-plan-corpus-contract/">日案コーパス契約</a></td>
+<td>現行</td>
+<td>別途用意する読み取り専用SQLite文例成果物の契約</td>
+</tr>
+<tr>
+<td><a href="/manual/daily-plan-sample-db-spec/">日案サンプルDB</a></td>
+<td>計画</td>
+<td>既存日案の確認・配布用DB作成、希望施設への任意導入・更新・停止</td>
+</tr>
+<tr>
+<td><a href="/manual/integration-contract/">連携契約</a></td>
+<td>現行</td>
+<td>文書種別、状態、セクション、参照キー、JSON互換性</td>
+</tr>
+<tr>
+<td><a href="/manual/spec-plan-docs-integration-v2-revised/">保育計画統合設計</a></td>
+<td>履歴・一部実装</td>
+<td>統合時の判断。児童記録は別仕様へ分割</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_6">未実装の計画</h2>
+<table>
+<thead>
+<tr>
+<th>文書</th>
+<th>現在との境界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="/manual/facility-settings-spec/">施設設定</a></td>
+<td><code>FacilitySettings</code>・<code>/settings/facility</code> は未実装</td>
+</tr>
+<tr>
+<td><a href="/manual/paid-leave-management-spec/">職員有給管理</a></td>
+<td>台帳・申請・承認ルートは未実装</td>
+</tr>
+<tr>
+<td><a href="/manual/beta-production-data-migration-spec/">一括データ移行</a></td>
+<td>移行元ID・マニフェスト・CSV一式の一括確定は未実装。明示的な園児リンクと家庭CSVの対応は現行実装へ反映済み</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_7">運用・開発の参照先</h2>
+<ul>
+<li>導入: <a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a>、<a href="/manual/pilot-deployment-spec-v2/">運用試験仕様の改訂版</a>。</li>
+<li>運用: <a href="/manual/backup-restore-spec/">バックアップ・復元</a>、<a href="/manual/security/">セキュリティ</a>、<a href="/manual/release-checklist/">リリース確認</a>。</li>
+<li>開発: <a href="/manual/development/">開発環境</a>、<a href="/manual/architecture/">コード構成</a>、<a href="/manual/documentation/">ドキュメント更新</a>。</li>
+<li>過去の構成案・配備記録: <a href="/manual/history/">変更履歴</a>。</li>
+</ul>
+<p>新機能の追加時は、この一覧・画面一覧・関連ガイド・navを一緒に見直し、実装の確認日と未実装部分を更新します。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

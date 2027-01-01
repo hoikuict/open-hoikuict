@@ -14,12 +14,13 @@ from auth import get_current_staff_user, require_admin
 from csrf import verify_csrf
 from database import get_session
 from models import Classroom, Message, MessageAttachment
+from message_attachments import inline_image_type
 from parent_push_validation import validate_production_subscription
 from time_utils import ensure_utc, utc_now
 from .models import (KioskAccount, KioskDevice, KioskEnrollment, KioskChange, KioskMessageOwner,
                      KioskSubscription, KioskDelivery, KioskOperation, KioskAudit)
 from .security import gate, current_device, set_device_cookie, digest, enroll, write_lock
-from . import service, push
+from . import service, push, config
 
 ROOT = Path(__file__).resolve().parent
 router = APIRouter(prefix="/class-kiosk", dependencies=[Depends(gate), Depends(verify_csrf)])
@@ -80,6 +81,13 @@ def index(request: Request):
     return shell(request)
 
 
+@router.get("/csrf")
+def csrf_token(request: Request):
+    # Like the shell, this exposes only the caller's signed form token. Device
+    # authentication and CSRF validation still apply to every protected write.
+    return {"csrf_token": request.state.csrf_token}
+
+
 @router.get("/sw.js")
 def service_worker():
     return FileResponse(ROOT / "sw.js", media_type="application/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/class-kiosk/"})
@@ -99,8 +107,9 @@ def state(session: Session = Depends(get_session), p=Depends(current_device)):
     session.commit()
     subscription = session.get(KioskSubscription, p.device_id)
     latest = session.exec(select(KioskDelivery).where(KioskDelivery.device_id == p.device_id).order_by(KioskDelivery.id.desc()).limit(1)).first()
+    page = service.timeline_page(session, p)
     return {"class_name": p.name, "device_name": p.device_name, "day": str(service.local_today()), "rows": service.roster(session, p),
-            "changes": service.changes_list(session, p), "messages": service.timeline(session, p),
+            "changes": service.changes_list(session, p), "messages": page["messages"], "timeline_cursor": page["next_cursor"], "timeline_total": page['total'], "timeline_revision": page['revision'],
             "home_timeline": service.home_timeline(session, p), "push_key": push.public_key(),
             "push_enabled": bool(subscription and subscription.active), "push_status": latest.state if latest else None,
             "time": service.format_jst_datetime(utc_now())}
@@ -163,13 +172,33 @@ def messages(before: int | None = None, session: Session = Depends(get_session),
     return service.timeline(session, p, before)
 
 
+@router.get("/api/messages/page")
+def message_page(cursor: str | None = None, q: str = '', period: str = 'all',
+                 session: Session = Depends(get_session), p=Depends(current_device)):
+    return service.timeline_page(session, p, cursor, search=q, period=period)
+
+
+@router.get("/api/messages/status")
+def message_status(parent_id: int | None = None, session: Session = Depends(get_session), p=Depends(current_device)):
+    from message_timeline import timeline_revision
+    from time_utils import local_today
+    parent = session.get(Message, parent_id) if parent_id is not None else None
+    if parent_id is not None and (not parent or parent.parent_message_id):
+        raise HTTPException(404)
+    return {'revision': timeline_revision(session), 'day': str(local_today()),
+            'thread_revision': timeline_revision(session, parent_id) if parent else None,
+            'thread_deleted': parent.is_deleted if parent else False}
+
+
 @router.get("/api/messages/{message_id}")
 def thread(message_id: int, session: Session = Depends(get_session), p=Depends(current_device)):
+    from message_timeline import timeline_revision
     parent = session.get(Message, message_id)
     if not parent or parent.parent_message_id:
         raise HTTPException(404)
-    replies = session.exec(select(Message).where(Message.parent_message_id == message_id).order_by(Message.id)).all()
-    return {"parent": service.message_json(session, p, parent), "replies": [service.message_json(session, p, m) for m in replies]}
+    replies = session.exec(select(Message).where(Message.parent_message_id == message_id).order_by(Message.created_at, Message.id)).all()
+    return {"parent": service.message_json(session, p, parent), "replies": [service.message_json(session, p, m) for m in replies],
+            "revision": timeline_revision(session, parent.id)}
 
 
 @router.post("/api/messages")
@@ -214,7 +243,7 @@ def post_message(request_id: str = Form(..., max_length=36), body: str = Form(""
             path = MESSAGE_UPLOAD_ROOT / storage
             path.write_bytes(data)
             created.append(path)
-            session.add(MessageAttachment(message_id=message.id, original_filename=name, storage_path=storage, content_type=kind, file_size=len(data), is_image=False))
+            session.add(MessageAttachment(message_id=message.id, original_filename=name, storage_path=storage, content_type=kind, file_size=len(data), is_image=bool(inline_image_type(kind))))
         return service.finish_operation(session, p, request_id, "message", stamp, {"message_id": message.id, "parent_id": parent_id})
     except Exception:
         session.rollback()
@@ -249,7 +278,10 @@ def attachment(attachment_id: int, session: Session = Depends(get_session), p=De
     path = (root / item.storage_path).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         raise HTTPException(404)
-    return FileResponse(path, filename=item.original_filename, media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+    image_type = service.attachment_image_type(item)
+    return FileResponse(path, filename=item.original_filename, media_type=image_type or "application/octet-stream",
+                        content_disposition_type="inline" if image_type else "attachment",
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/push/subscribe")
@@ -363,7 +395,7 @@ def issue(data: Registration, request: Request, session: Session = Depends(get_s
     session.add(KioskAudit(account_id=account.id, actor_name=user.name, kind="enrollment_issued", detail={"device_name": data.name.strip()}))
     session.commit()
     import qrcode
-    origin = os.getenv("HOIKUICT_CLASS_KIOSK_ORIGIN", "").rstrip("/")
+    origin = config.origin()
     qr = None
     if origin:
         buffer = BytesIO()

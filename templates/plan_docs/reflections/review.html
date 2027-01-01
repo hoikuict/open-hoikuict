@@ -1,24 +1,51 @@
 {% extends "base.html" %}
+{% from 'plan_docs/reflections/_daily_approval_audit.html' import cancellation %}
 {% block title %}反省の承認確認{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ static_asset_url('css/reflection-review.css') }}">
-<section class="reflection-review-page">
-  <p>{{ labels[review.status] if review else '承認依頼の確認' }}</p>
+{% if daily_plan %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/daily-reflection-whole.css') }}">
+  <link rel="stylesheet" href="{{ static_asset_url('css/daily-reflection-approval.css') }}">
+{% endif %}
+{% if snapshot.weekly_plan %}<link rel="stylesheet" href="{{ static_asset_url('css/weekly-library.css') }}">{% endif %}
+<section class="reflection-review-page{% if daily_plan %} daily-whole-review{% endif %}">
+  {% set viewing_canceled = review and daily_reflection_cancellation and review.id == daily_reflection_cancellation.prior_review_id %}
+  <p>{% if viewing_canceled %}承認取り消し済み{% elif not review and daily_reflection_is_reapproval %}再承認依頼の確認{% elif review and review.status == 'approved' and daily_reflection_is_reapproval %}再承認済み{% else %}{{ labels[review.status] if review else '承認依頼の確認' }}{% endif %}</p>
   <h1>{{ snapshot.title }}</h1>
   <p>{{ snapshot.classroom }} / 担任：{{ snapshot.owner }}</p>
   {% if review %}<p>{{ review.requested_by_name }} · {{ review.created_at|jst_datetime('%Y-%m-%d %H:%M') }} に依頼</p>
-  {% else %}<p>反省の下書きを保存しました。以下の内容で管理者へ承認を依頼します。</p>{% endif %}
-  <div class="reflection-review-values">
-  {% for column in snapshot.columns %}<section><h2>{{ column }}</h2><p class="reflection-body">{{ snapshot['values'][loop.index0] or '未入力' }}</p></section>{% endfor %}
+  {% else %}<p>{% if daily_plan %}振り返りの下書きを保存しました。{% if not daily_reflection_submission_block %}以下の内容で管理者へ{{ "再承認" if daily_reflection_is_reapproval else "承認" }}を依頼します。{% endif %}{% else %}反省の下書きを保存しました。以下の内容で管理者へ承認を依頼します。{% endif %}</p>{% endif %}
+  {% if daily_plan %}{% include "plan_docs/reflections/_daily_plan.html" %}{% endif %}
+  {% if snapshot.weekly_plan %}{% include "plan_docs/reflections/_weekly_plan.html" %}{% endif %}
+  {% if daily_reflection_cancellation %}
+    {{ cancellation(daily_reflection_cancellation, link=not viewing_canceled) }}
+  {% endif %}
+  <div class="reflection-review-values{% if daily_reflection_previous and not viewing_canceled %} daily-reflection-comparison{% endif %}">
+    {% if daily_reflection_previous and not viewing_canceled %}
+      <section>
+        <h2>取り消す前に承認した振り返り</h2>
+        <p class="reflection-body">{{ daily_reflection_previous.body or '未入力' }}</p>
+        {% if daily_reflection_previous.decided_by_name or daily_reflection_previous.decided_at %}
+          <p class="field-note">{{ daily_reflection_previous.decided_by_name or '' }}{% if daily_reflection_previous.decided_at %} {{ daily_reflection_previous.decided_at if daily_reflection_previous.decided_at is string else daily_reflection_previous.decided_at|jst_datetime("%Y年%m月%d日 %H:%M") }}{% endif %}</p>
+        {% endif %}
+        {% if daily_reflection_previous.id %}<a class="text-link" href="/plans/reflection-reviews/{{ daily_reflection_previous.id }}">以前の承認内容を開く</a>{% endif %}
+      </section>
+    {% endif %}
+    {% for column in snapshot.columns %}<section><h2>{% if daily_reflection_previous and not viewing_canceled %}今回の振り返り{% else %}{{ column }}{% endif %}</h2><p class="reflection-body">{{ snapshot['values'][loop.index0] or '未入力' }}</p></section>{% endfor %}
   </div>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if daily_reflection_submission_block and (not review or (review.status == 'pending' and state.status == 'pending')) %}
+    <p class="daily-reflection-date-guidance" id="daily-reflection-review-date-guidance" role="status">{{ daily_reflection_submission_block }}</p>
+  {% endif %}
+  {% if error and not (daily_reflection_cancel_open and daily_reflection_can_cancel_approval) %}<p role="alert">{{ error }}</p>{% endif %}
   {% if review and review.decided_by_name %}<p>{{ review.decided_by_name }} · {{ labels[review.status] }} · {{ review.decided_at|jst_datetime('%Y-%m-%d %H:%M') }}</p>{% endif %}
   {% if review and review.decision_comment %}<p class="reflection-body">{{ review.decision_comment }}</p>{% endif %}
   {% if not review %}
     <form method="post" action="/plans/documents/{{ document.id }}/reflections/{{ snapshot.period }}/request">
       <input type="hidden" name="version" value="{{ state.version }}">
+      {% if daily_plan %}<input type="hidden" name="expected_target_date" value="{{ document.target_date or '' }}">{% endif %}
+      {% if snapshot.weekly_plan %}<input type="hidden" name="plan_lock_version" value="{{ plan_lock_version }}">{% endif %}
       <a class="button button--secondary" href="{{ input_url }}">入力へ戻る</a>
-      <button class="button button--primary" type="submit">管理者へ承認を依頼</button>
+      <button class="button button--primary" type="submit"{% if daily_reflection_submission_block %} disabled aria-describedby="daily-reflection-review-date-guidance"{% endif %}>{{ "再承認を依頼" if daily_reflection_is_reapproval else "管理者へ承認を依頼" }}</button>
     </form>
   {% else %}
     <a class="button button--secondary" href="{{ input_url }}">入力・承認状況へ戻る</a>
@@ -27,17 +54,46 @@
     <form method="post" action="/plans/reflection-reviews/{{ review.id }}">
       {% if review.status == 'pending' and state.status == 'pending' %}
         {% if user.is_admin %}<label>承認・差戻しのコメント（差戻し時は必須）<textarea name="comment" maxlength="4000" rows="3"></textarea></label>
-          <button class="button button--primary" name="action" value="approve">承認する</button>
+          <button class="button button--primary" name="action" value="approve"{% if daily_reflection_submission_block %} disabled aria-describedby="daily-reflection-review-date-guidance"{% endif %}>{{ "再承認する" if daily_reflection_is_reapproval else "承認する" }}</button>
           <button class="button button--secondary" name="action" value="return">差し戻す</button>{% endif %}
         {% if user.is_admin or review.requested_by == user.actor_ref %}<button class="button button--secondary" name="action" value="withdraw">依頼を取り下げる</button>{% endif %}
-      {% elif review.status == 'approved' and state.status == 'approved' %}
+      {% elif review.status == 'approved' and state.status == 'approved' and not daily_plan %}
         <button class="button button--secondary" name="action" value="revise">修正して再依頼する</button>
       {% endif %}
     </form>
     {% endif %}
   {% endif %}
-  {% if history is defined and history|length > 1 %}<details><summary>これまでの承認依頼</summary><ul>
-    {% for item in history %}<li><a href="/plans/reflection-reviews/{{ item.id }}">{{ item.created_at|jst_datetime('%Y-%m-%d %H:%M') }} · {{ labels[item.status] }}</a></li>{% endfor %}
+  {% if daily_reflection_can_cancel_approval %}
+    <details class="daily-reflection-cancel no-print" data-reflection-cancel{% if daily_reflection_cancel_open %} open{% endif %}>
+      <summary class="button button--secondary">振り返りの承認を取り消す</summary>
+      <form method="post" action="/plans/reflection-reviews/{{ review.id }}" aria-labelledby="daily-reflection-cancel-heading">
+        <h2 id="daily-reflection-cancel-heading">振り返りの承認を取り消す</h2>
+        <p><strong>{{ document.target_date }} ／ {{ snapshot.classroom }}</strong></p>
+        <p>確定すると、提出者が振り返りを修正できる状態に戻ります。取り消し前の本文と承認は履歴に残り、取り消した理由は提出者に通知されます。</p>
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token|default('') }}">
+        <label for="daily-reflection-cancel-reason">取り消す理由（必須）
+          <textarea id="daily-reflection-cancel-reason" name="reason" maxlength="400" rows="3" required{% if error and daily_reflection_cancel_open %} aria-describedby="daily-reflection-cancel-error"{% endif %}>{{ daily_reflection_cancel_reason|default('', true) }}</textarea>
+        </label>
+        {% if error and daily_reflection_cancel_open %}<p id="daily-reflection-cancel-error" role="alert">{{ error }}</p>{% endif %}
+        <div class="form-actions">
+          <a class="button button--secondary" href="/plans/reflection-reviews/{{ review.id }}" data-reflection-cancel-back>戻る</a>
+          <button class="button button--danger" type="submit" name="action" value="cancel_approval">承認を取り消して修正に戻す</button>
+        </div>
+      </form>
+    </details>
+    <script defer src="{{ static_asset_url('js/daily-reflection-approval.js') }}"></script>
+  {% endif %}
+  {% if history is defined and (history|length > 1 or daily_reflection_cancellations) %}<details class="daily-reflection-approval-history"><summary>これまでの承認依頼</summary><ul>
+    {% for item in history %}
+      {% set item_cancellation = daily_reflection_cancellations.get(item.id) if daily_reflection_cancellations else none %}
+      <li>
+        <a href="/plans/reflection-reviews/{{ item.id }}">{{ item.created_at|jst_datetime('%Y-%m-%d %H:%M') }} · {{ labels[item.status] }}{% if item_cancellation %}（取り消し済み）{% endif %}</a>
+      </li>
+    {% endfor %}
   </ul></details>{% endif %}
 </section>
+{% if snapshot.weekly_plan %}
+<dialog id="reflection-action-confirm"><h2>入力内容の確認</h2><p></p><div class="dialog-actions"><button type="button" data-confirm="no">やめる</button><button type="button" data-confirm="yes">続ける</button></div></dialog>
+<script src="{{ static_asset_url('js/weekly-reflection-review.js') }}"></script>
+{% endif %}
 {% endblock %}

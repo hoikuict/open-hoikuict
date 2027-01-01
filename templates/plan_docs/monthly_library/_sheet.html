@@ -1,15 +1,17 @@
 <link rel="stylesheet" href="{{ static_asset_url('css/monthly-library.css') }}">
 <div id="drive-monthly-plan" lang="ja" aria-label="月案の帳票編集">
   {% if request.app.state.monthly_library_fixture is defined %}<p role="note" style="padding:12px;background:#fff5d6;color:#624600">検証用：園児・文例・履歴はすべて架空データです。本番の記録には保存されません。</p>{% endif %}
-  <header><strong>月案</strong><span id="document-status"></span><a id="document-link" hidden>承認・文書情報</a></header>
+  <header><strong>月案</strong><span id="document-status"></span><a id="document-link" hidden>承認・文書情報</a>
+    {% if detail_mode %}<a id="monthly-return" href="/plans/monthly-library?document_id={{ boot.document_id }}" hidden>月案に戻る</a>{% endif %}
+  </header>
   <div class="toolbar">
     <div><h2>帳票から月案をつくる</h2><div class="pickers">
-      <label>クラス <select id="classroom" {% if detail_mode %}disabled{% endif %}>
+      <label>クラス <select id="classroom" autocomplete="off" {% if detail_mode %}disabled{% endif %}>
         {% for classroom in classrooms %}<option value="{{ classroom.id }}">{{ classroom.name }}</option>{% endfor %}
         {% if detail_mode %}<option value="{{ boot.classroom_id }}">{{ boot.classroom_name }}</option>{% endif %}
       </select></label>
-      <label>対象月 <input id="month" type="month" min="1900-01" max="2199-12" {% if detail_mode %}disabled{% endif %}></label>
-      <label>年齢クラス <select id="age" {% if detail_mode %}disabled{% endif %}>{% for age in range(6) %}<option value="{{ age }}">{{ age }}歳児</option>{% endfor %}</select></label>
+      <label>対象月 <input id="month" type="month" autocomplete="off" min="1900-01" max="2199-12" {% if detail_mode %}disabled{% endif %}></label>
+      <label>年齢クラス <select id="age" autocomplete="off" {% if detail_mode %}disabled{% endif %}>{% for age in range(6) %}<option value="{{ age }}">{{ age }}歳児</option>{% endfor %}</select></label>
       <strong id="scope"></strong>
     </div></div>
     <div class="actions">
@@ -21,12 +23,36 @@
     </div>
   </div>
   <p id="permission-banner" role="note"></p>
-  <section id="editing-presence" aria-label="ほかの担当者の状況"><h3>ほかの担当者の状況</h3><div id="presence-people"></div><p id="presence-warning" role="status"></p><small id="presence-status">状況を確認しています…</small></section>
-  <div class="context"><label id="child-wrap">入力する園児 <select id="child"></select></label><label id="page-wrap">帳票ページ <select id="page"></select></label><button type="button" id="history-toggle" aria-expanded="false" aria-controls="past-plans">過去3か月を表示</button><span id="count"></span></div>
+  <p id="monthly-selection-warning" class="monthly-feedback" data-error="true" role="alert" hidden>前の入力先を確認できません。園児または入力欄を選び直してください。</p>
+  <span id="monthly-saved" class="no-print" role="status" hidden></span>
+  <section id="monthly-withdrawn" aria-label="対象外の園児の記録" hidden></section>
+  {% if not detail_mode %}
+  <button type="button" id="presence-toggle" aria-controls="editing-presence" aria-expanded="false" hidden>
+    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <g class="normal"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1q0-5 7-5t7 5v1M16 4q6 3 0 6M18 14q4 1 4 6"/></g>
+      <g class="alert"><path d="M12 2 1 21h22Z M12 9v5M12 17v.5"/></g>
+    </svg>
+    <span aria-live="polite">状況を確認中</span>
+    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" class="arrow" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+  </button>
+  <button type="button" id="search-toggle" aria-controls="example-library" aria-expanded="false" hidden>
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+    <span>文例検索</span>
+  </button>
+  {% endif %}
+  <section id="editing-presence" aria-label="ほかの担当者の状況">
+    <h3>ほかの担当者の状況</h3>
+    {% if not detail_mode %}<button type="button" id="presence-close" hidden>閉じる</button>{% endif %}
+    <div id="presence-people"></div><p id="presence-warning" role="status"></p><small id="presence-status">状況を確認しています…</small>
+  </section>
+  <div class="context"><label id="child-wrap">入力する園児 <select id="child" autocomplete="off"></select></label><label id="page-wrap">帳票ページ <select id="page" autocomplete="off"></select></label><button type="button" id="history-toggle" aria-expanded="false" aria-controls="past-plans">過去3か月を表示</button><span id="count"></span></div>
   <div class="workspace">
     <div class="paper" aria-label="原本に合わせた月案の帳票"><div class="sheet-scroll"><div id="form"></div></div><footer><a id="template" target="_blank" rel="noopener noreferrer"></a><span id="save-state"></span><button type="button" id="revert" class="text-button">保存した内容に戻す</button></footer></div>
-    <aside class="library" aria-label="選択したセルの文例候補">
-      <div class="target"><small id="target"></small><strong id="field-label"></strong></div>
+    <aside class="library" id="example-library" aria-label="選択したセルの文例候補">
+      <div class="target">
+        <small id="target"></small><strong id="field-label"></strong>
+        {% if not detail_mode %}<button type="button" id="search-close" hidden>閉じる</button>{% endif %}
+      </div>
       <div class="modes"><button type="button" data-mode="original" aria-pressed="true">過去の原文</button><button type="button" data-mode="ai" aria-pressed="false">AIの提案</button></div>
       <div class="keyword-box"><input id="keyword" type="search" aria-label="候補のキーワード検索" placeholder="文例をキーワードで検索" autocomplete="off" maxlength="200"><small id="candidate-count" role="status" aria-live="polite"></small></div>
       <div id="ai-controls" hidden><p id="ai-info"></p><button type="button" id="generate">候補を生成</button><p id="ai-progress" role="status" aria-live="polite"></p></div>

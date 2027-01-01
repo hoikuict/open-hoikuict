@@ -138,10 +138,14 @@ def test_reply_empty_errors_stale_revision_and_same_child_navigation(nursery):
     data.update(action="draft", reply_message="消さないメモ", reply_temperature="36.")
     invalid = w.client.post(url, data=data)
     assert invalid.status_code == 400 and "消さないメモ" in invalid.text
+    invalid_json = w.client.post(url, data=data, headers=headers)
+    assert invalid_json.status_code == 400 and invalid_json.json()["field"] == "reply_temperature"
     data["reply_temperature"] = "36.7"
     saved = w.client.post(url, data=data, headers=headers)
     assert saved.status_code == 200 and saved.json()["status"] == "未送信"
     assert w.client.post(url, data={**data, "reply_message": "古い画面"}, headers=headers).status_code == 409
+    stale = w.client.post(url, data={**data, "reply_temperature": ".8"}, headers=headers)
+    assert stale.status_code == 409 and "field" not in stale.json()
     with Session(w.engine) as session:
         assert session.exec(select(DailyContactReply)).one().message == "消さないメモ"
     detail = w.client.get(f"/daily-contacts/{w.child}?date={w.day}&classroom_id={w.classroom}&sort=unsent_first")

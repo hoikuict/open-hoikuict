@@ -1,9 +1,11 @@
 from datetime import datetime
+from functools import wraps
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from sqlalchemy import case, or_
+from sqlalchemy import case, or_, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
@@ -33,6 +35,7 @@ from notice_content import (
 )
 from template_utils import create_templates
 from time_utils import ensure_utc_from_local, utc_now
+from notice_targets import input_error, notice_revision, notice_target_summary, saved_notice_target, validate_notice_target
 
 router = APIRouter(prefix="/notices", tags=["notices"])
 templates = create_templates()
@@ -46,6 +49,41 @@ NOTICE_SORT_OPTIONS = (
     ("status_draft", "状態（下書き→公開中）"),
     ("title_asc", "タイトル（昇順）"),
 )
+
+
+def _notice_write(handler):
+    """Keep target validation, content, attachments and status in one transaction."""
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        session = kwargs["session"]
+        require_can_edit(kwargs["current_user"])
+        try:
+            connection = session.connection()
+            # SQLite has no row locks. Take its write reservation before reading
+            # references, so another request cannot remove a target during saving.
+            if connection.dialect.name == "sqlite" and not connection.connection.driver_connection.in_transaction:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+            return handler(*args, **kwargs)
+        except HTTPException:
+            session.rollback()
+            raise
+        except (SQLAlchemyError, OSError):
+            session.rollback()
+            raise HTTPException(status_code=503, detail="処理を完了できませんでした。入力は残っています。再操作の前に、別タブで最新の保存結果を確認してください。") from None
+    return wrapped
+
+
+def _claim_notice(session: Session, notice: Notice, expected_revision: str) -> None:
+    if not expected_revision or expected_revision != notice_revision(notice):
+        raise HTTPException(status_code=409, detail="画面を開いた後に内容または状態が変わっています。変更は保存していません。確認画面を別タブで開き、最新の配信対象・本文・添付を確認してください。")
+    changed_at = utc_now()
+    result = session.execute(
+        update(Notice).where(Notice.id == notice.id, Notice.updated_at == notice.updated_at)
+        .values(updated_at=changed_at).execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        raise HTTPException(status_code=409, detail="別の操作で更新されました。変更は保存していません。最新の内容を確認してください。")
+    notice.updated_at = changed_at
 
 
 def _parse_optional_datetime(raw: str) -> Optional[datetime]:
@@ -75,8 +113,8 @@ def _parse_publish_window(publish_start_at: str, publish_end_at: str) -> tuple[O
     return start_at, end_at
 
 
-def _load_notice(session: Session, notice_id: int) -> Notice:
-    notice = session.exec(
+def _load_notice(session: Session, notice_id: int, *, lock: bool = False) -> Notice:
+    statement = (
         select(Notice)
         .options(
             selectinload(Notice.targets),
@@ -85,7 +123,10 @@ def _load_notice(session: Session, notice_id: int) -> Notice:
             selectinload(Notice.workflow_actions),
         )
         .where(Notice.id == notice_id)
-    ).first()
+    )
+    if lock:
+        statement = statement.with_for_update()
+    notice = session.exec(statement).first()
     if not notice:
         raise HTTPException(status_code=404, detail="お知らせが見つかりません")
     return notice
@@ -117,49 +158,15 @@ def _upsert_targets(
     target_classroom_id: Optional[str],
     target_child_id: Optional[str],
 ) -> None:
+    # Validate before deleting any previously saved target. There is no fallback.
+    kind, value = validate_notice_target(
+        session, target_type.value, target_classroom_id or "", target_child_id or "", lock=True,
+    )
     for target in list(notice.targets):
         session.delete(target)
     session.flush()
 
-    if target_type == NoticeTargetType.all:
-        session.add(NoticeTarget(notice_id=notice.id, target_type=target_type))
-        return
-
-    if target_type == NoticeTargetType.classroom and (target_classroom_id or "").strip():
-        try:
-            classroom_id = int(target_classroom_id)
-        except (TypeError, ValueError):
-            classroom_id = None
-        if classroom_id is None:
-            session.add(NoticeTarget(notice_id=notice.id, target_type=NoticeTargetType.all))
-            return
-        session.add(
-            NoticeTarget(
-                notice_id=notice.id,
-                target_type=target_type,
-                target_value=str(classroom_id),
-            )
-        )
-        return
-
-    if target_type == NoticeTargetType.child and (target_child_id or "").strip():
-        try:
-            child_id = int(target_child_id)
-        except (TypeError, ValueError):
-            child_id = None
-        if child_id is None:
-            session.add(NoticeTarget(notice_id=notice.id, target_type=NoticeTargetType.all))
-            return
-        session.add(
-            NoticeTarget(
-                notice_id=notice.id,
-                target_type=target_type,
-                target_value=str(child_id),
-            )
-        )
-        return
-
-    session.add(NoticeTarget(notice_id=notice.id, target_type=NoticeTargetType.all))
+    session.add(NoticeTarget(notice_id=notice.id, target_type=kind, target_value=value))
 
 
 def _load_reference_data(session: Session) -> tuple[list[Classroom], list[Child]]:
@@ -316,7 +323,7 @@ def new_notice_form(
             "current_user": current_user,
             "status_options": list(NoticeStatus),
             "priority_options": list(NoticePriority),
-            "selected_target_type": NoticeTargetType.all.value,
+            "selected_target_type": "",
             "selected_target_classroom_id": "",
             "selected_target_child_id": "",
             "editor_body_html": "",
@@ -325,6 +332,7 @@ def new_notice_form(
 
 
 @router.post("/")
+@_notice_write
 def create_notice(
     title: str = Form(...),
     body: str = Form(""),
@@ -333,7 +341,7 @@ def create_notice(
     status: str = Form("draft"),
     publish_start_at: str = Form(""),
     publish_end_at: str = Form(""),
-    target_type: str = Form("all"),
+    target_type: str = Form(""),
     target_classroom_id: str = Form(""),
     target_child_id: str = Form(""),
     new_image_size: str = Form("medium"),
@@ -348,10 +356,9 @@ def create_notice(
     except ValueError:
         normalized_priority = NoticePriority.normal
     _ = status
-    try:
-        normalized_target_type = NoticeTargetType(target_type)
-    except ValueError:
-        normalized_target_type = NoticeTargetType.all
+    if not title.strip():
+        raise input_error("title", "タイトルを入力してください。")
+    normalized_target_type, _value = validate_notice_target(session, target_type, target_classroom_id, target_child_id, lock=True)
     publish_start, publish_end = _parse_publish_window(publish_start_at, publish_end_at)
 
     sanitized_body_html = sanitize_notice_html(body_html)
@@ -412,6 +419,8 @@ def preview_notice(
                 reverse=True,
             ),
             "current_user": current_user,
+            "target_summary": notice_target_summary(session, notice),
+            "notice_revision": notice_revision(notice),
         },
     )
 
@@ -432,10 +441,10 @@ def edit_notice_form(
     )
     classrooms, children = _load_reference_data(session)
 
-    selected_target_type = NoticeTargetType.all.value
+    selected_target_type = ""
     selected_target_classroom_id = ""
     selected_target_child_id = ""
-    if notice.targets:
+    if len(notice.targets) == 1:
         target = notice.targets[0]
         selected_target_type = target.target_type.value
         if target.target_type == NoticeTargetType.classroom:
@@ -460,11 +469,14 @@ def edit_notice_form(
             "selected_target_classroom_id": selected_target_classroom_id,
             "selected_target_child_id": selected_target_child_id,
             "editor_body_html": _editor_body_html(notice),
+            "notice_revision": notice_revision(notice),
+            "target_summary": notice_target_summary(session, notice),
         },
     )
 
 
 @router.post("/{notice_id}/edit")
+@_notice_write
 def update_notice(
     notice_id: int,
     title: str = Form(...),
@@ -474,7 +486,8 @@ def update_notice(
     status: str = Form("draft"),
     publish_start_at: str = Form(""),
     publish_end_at: str = Form(""),
-    target_type: str = Form("all"),
+    target_type: str = Form(""),
+    expected_revision: str = Form(""),
     target_classroom_id: str = Form(""),
     target_child_id: str = Form(""),
     new_image_size: str = Form("medium"),
@@ -486,7 +499,7 @@ def update_notice(
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    notice = _load_notice(session, notice_id)
+    notice = _load_notice(session, notice_id, lock=True)
     _require_notice_status(
         notice,
         NoticeStatus.draft,
@@ -498,10 +511,10 @@ def update_notice(
     except ValueError:
         normalized_priority = NoticePriority.normal
     _ = status
-    try:
-        normalized_target_type = NoticeTargetType(target_type)
-    except ValueError:
-        normalized_target_type = NoticeTargetType.all
+    if not title.strip():
+        raise input_error("title", "タイトルを入力してください。")
+    normalized_target_type, _value = validate_notice_target(session, target_type, target_classroom_id, target_child_id, lock=True)
+    _claim_notice(session, notice, expected_revision)
     publish_start, publish_end = _parse_publish_window(publish_start_at, publish_end_at)
 
     attachment_by_id = {
@@ -575,16 +588,20 @@ def update_notice(
 
 
 @router.post("/{notice_id}/submit")
+@_notice_write
 def submit_notice_for_approval(
     notice_id: int,
+    expected_revision: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    notice = _load_notice(session, notice_id)
+    notice = _load_notice(session, notice_id, lock=True)
     _require_notice_status(notice, NoticeStatus.draft, "下書きだけ承認申請できます。")
     if not notice.title.strip() or (not notice.body.strip() and not notice.attachments):
         raise HTTPException(status_code=400, detail="タイトルと本文または添付を確認してください。")
+    _claim_notice(session, notice, expected_revision)
+    saved_notice_target(session, notice, lock=True)
     notice.status = NoticeStatus.pending_approval
     notice.updated_at = utc_now()
     session.add(notice)
@@ -599,19 +616,23 @@ def submit_notice_for_approval(
 
 
 @router.post("/{notice_id}/approve")
+@_notice_write
 def approve_notice(
     notice_id: int,
     comment: str = Form(""),
+    expected_revision: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_admin(current_user)
-    notice = _load_notice(session, notice_id)
+    notice = _load_notice(session, notice_id, lock=True)
     _require_notice_status(
         notice,
         NoticeStatus.pending_approval,
         "承認待ちのお知らせだけ承認できます。",
     )
+    _claim_notice(session, notice, expected_revision)
+    saved_notice_target(session, notice, lock=True)
     notice.status = NoticeStatus.published
     notice.updated_at = utc_now()
     session.add(notice)
@@ -627,22 +648,25 @@ def approve_notice(
 
 
 @router.post("/{notice_id}/reject")
+@_notice_write
 def reject_notice(
     notice_id: int,
     reason: str = Form(""),
+    expected_revision: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_admin(current_user)
     normalized_reason = reason.strip()
     if not normalized_reason:
-        raise HTTPException(status_code=400, detail="差戻し理由を入力してください。")
-    notice = _load_notice(session, notice_id)
+        raise input_error("reason", "差戻し理由を入力してください。")
+    notice = _load_notice(session, notice_id, lock=True)
     _require_notice_status(
         notice,
         NoticeStatus.pending_approval,
         "承認待ちのお知らせだけ差戻しできます。",
     )
+    _claim_notice(session, notice, expected_revision)
     notice.status = NoticeStatus.draft
     notice.updated_at = utc_now()
     session.add(notice)
@@ -658,18 +682,21 @@ def reject_notice(
 
 
 @router.post("/{notice_id}/cancel-submission")
+@_notice_write
 def cancel_notice_submission(
     notice_id: int,
+    expected_revision: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    notice = _load_notice(session, notice_id)
+    notice = _load_notice(session, notice_id, lock=True)
     _require_notice_status(
         notice,
         NoticeStatus.pending_approval,
         "承認待ちのお知らせだけ申請を取り消せます。",
     )
+    _claim_notice(session, notice, expected_revision)
     notice.status = NoticeStatus.draft
     notice.updated_at = utc_now()
     session.add(notice)
@@ -684,19 +711,22 @@ def cancel_notice_submission(
 
 
 @router.post("/{notice_id}/unpublish")
+@_notice_write
 def unpublish_notice(
     notice_id: int,
     reason: str = Form(""),
+    expected_revision: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_admin(current_user)
-    notice = _load_notice(session, notice_id)
+    notice = _load_notice(session, notice_id, lock=True)
     _require_notice_status(
         notice,
         NoticeStatus.published,
         "公開中のお知らせだけ下書きに戻せます。",
     )
+    _claim_notice(session, notice, expected_revision)
     notice.status = NoticeStatus.draft
     notice.updated_at = utc_now()
     session.add(notice)

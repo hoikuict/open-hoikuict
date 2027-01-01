@@ -80,9 +80,11 @@ def schema(path: Path) -> list:
 
 
 def schema_compatible(source: Path, current: Path) -> bool:
-    from restore_family_archive import compatible
+    from restore_family_archive import compatible, private_features
     source_rows, current_rows = schema(source), schema(current)
-    return source_rows == current_rows or compatible(source_rows, current_rows)
+    if source_rows == current_rows:
+        return private_features(source_rows) is not None
+    return compatible(source_rows, current_rows)
 
 
 def admin_credential(database: Path, actor_id: str) -> dict:
@@ -104,7 +106,8 @@ def admin_credential(database: Path, actor_id: str) -> dict:
 def summary_counts(database: Path, storage: Path) -> dict:
     counts = _table_counts(database)
     record_tables = ("daily_contact_entries", "daily_contact_replies", "attendance_verifications",
-                     "institutional_records", "document_review_requests", "meeting_notes", "notices", "messages")
+                     "institutional_records", "document_review_requests", "meeting_notes", "notices", "messages",
+                     "parent_health_records")
     return {"children": counts.get("children", 0), "records": sum(counts.get(t, 0) for t in record_tables),
             "files": sum(1 for p in storage.rglob("*") if p.is_file()), "photos": counts.get("profile_photos", 0)}
 
@@ -179,29 +182,21 @@ def list_backups(paths: RestorePaths) -> list[dict]:
 
 def invalidate(database: Path, job_id: str) -> dict:
     """Retire all bearer grants and queued delivery on the isolated copy only."""
-    from datetime import UTC, datetime
-    now = datetime.now(UTC).isoformat()
-    statements = {
-        "sessions": ("UPDATE auth_sessions SET revoked_at=?,revoke_reason='backup_restore' WHERE revoked_at IS NULL", (now,)),
-        "tokens": ("UPDATE credential_action_tokens SET revoked_at=? WHERE revoked_at IS NULL AND consumed_at IS NULL", (now,)),
-        "recoveries": ("UPDATE staff_password_recoveries SET consumed_at=? WHERE consumed_at IS NULL", (now,)),
-        "registrations": ("UPDATE parent_registration_sessions SET consumed_at=? WHERE consumed_at IS NULL", (now,)),
-        "invitations": ("UPDATE parent_registration_requests SET invitation_token_hash=NULL,completion_token_hash=NULL,invitation_expires_at=NULL,completion_expires_at=NULL,updated_at=? WHERE invitation_token_hash IS NOT NULL OR completion_token_hash IS NOT NULL", (now,)),
-        "parent_mail": ("UPDATE parent_mail_deliveries SET status='cancelled',body='',failure_code='backup_restore',processing_started_at=NULL,lease_expires_at=NULL,next_retry_at=NULL WHERE status IN ('pending','processing')", ()),
-        "staff_mail": ("UPDATE staff_mail_deliveries SET status='cancelled',body='',failure_code='backup_restore',lease_expires_at=NULL,next_retry_at=NULL WHERE status IN ('pending','processing')", ()),
-        "push": ("UPDATE parent_push_delivery_targets SET status='suppressed',next_retry_at=NULL,lease_expires_at=NULL,processing_started_at=NULL,last_error_code='backup_restore',updated_at=? WHERE status IN ('pending','processing','retry_wait')", (now,)),
-        "push_delivery": ("UPDATE parent_notification_deliveries SET status='suppressed',planning_lease_expires_at=NULL,completed_at=?,updated_at=?,error_message='backup_restore' WHERE channel='push' AND status IN ('pending','processing')", (now, now)),
-        "receipts": ("UPDATE parent_push_delivery_targets SET shown_receipt_token_hash=NULL,clicked_receipt_token_hash=NULL WHERE shown_receipt_token_hash IS NOT NULL OR clicked_receipt_token_hash IS NOT NULL", ()),
-        "calendar": ("UPDATE notification_jobs SET status='cancelled',updated_at=? WHERE status IN ('pending','processing')", (now,)),
+    from scripts.backup_recovery import _invalidate
+
+    try:
+        with closing(sqlite3.connect(database)) as connection:
+            counts = _invalidate(connection, job_id)
+    except (sqlite3.Error, BackupError) as exc:
+        raise RestoreError("復元後の認証・配送の失効処理または関連データ検査に失敗しました。") from exc
+
+    # Keep the management interface's existing count names.
+    aliases = {
+        "action_tokens": "tokens", "staff_recoveries": "recoveries",
+        "registration_sessions": "registrations", "push_targets": "push",
+        "push_deliveries": "push_delivery", "push_receipts": "receipts", "calendar_jobs": "calendar",
     }
-    with closing(sqlite3.connect(database)) as connection:
-        connection.execute("PRAGMA foreign_keys=ON")
-        with connection:
-            result = {key: connection.execute(sql, args).rowcount for key, (sql, args) in statements.items()}
-            connection.execute("INSERT INTO authentication_events(event_type,result,reason_code,principal_type,request_id,occurred_at) VALUES ('backup_restore','success','restore_invalidation','system',?,?)", (job_id, now))
-            if connection.execute("PRAGMA foreign_key_check").fetchall():
-                raise RestoreError("復元後の関連データ検査に失敗しました。")
-    return result
+    return {aliases.get(key, key): value for key, value in counts.items()}
 
 
 def prepare_copy(paths: RestorePaths, backup_id: str, job_id: str, *, suffix: str = "target") -> Path:

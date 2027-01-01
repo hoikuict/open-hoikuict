@@ -1,0 +1,179 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>認可施設帳票入力・出力仕様 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">認可施設帳票入力・出力仕様</h1>
+<ul>
+<li>実装照合日: 2026-09-13</li>
+<li>ステータス: 一部実装（台帳からのExcel出力。画面内プレビュー・補正は未実装）</li>
+<li>入口: <code>/data-transfers/</code> の「認可施設帳票入力連携」</li>
+<li>根拠: <code>routers/data_transfers.py</code>、<code>ninka_transfer_service.py</code>、<code>templates/data_transfers/index.html</code>、<code>test_data_transfers.py</code></li>
+</ul>
+<h2 id="_2">現在できること</h2>
+<p>職員が年度と認可施設帳票の <code>.xlsx</code> を指定すると、園児台帳の集計値を <code>シート４</code> と <code>施設情報</code> に書き込み、Excelをダウンロードする。アップロードした帳票を恒久保存せず、出力のためにメモリ上で処理する。</p>
+<p>現行画面には、集計結果の事前プレビュー、人数・定員・学級数の補正欄、施設情報の編集フォームはない。従来の仕様書でこれらを「実装済み」としていた記載を訂正する。</p>
+<h2 id="_3">操作と権限</h2>
+<ol>
+<li>データ入出力画面の「認可施設帳票入力連携」を開く。</li>
+<li>年度と帳票ファイルを指定する。</li>
+<li>「帳票へ反映して出力」を押す。</li>
+<li>ダウンロードしたExcelの人数、定員、学級数、施設情報を確認する。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>メソッド</th>
+<th>URL</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/data-transfers/</code></td>
+<td>入力フォーム</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/data-transfers/ninka/export</code></td>
+<td>台帳集計とExcel出力</td>
+</tr>
+</tbody>
+</table>
+<p>出力は職員ログインに加え、<code>require_child_record_manager()</code> による園児台帳管理権限を要求する。一般の編集ロールだけでは出力権限にならない。POSTには共通のCSRF保護を適用する。</p>
+<h2 id="_4">入力と検証</h2>
+<table>
+<thead>
+<tr>
+<th>入力</th>
+<th>現在の扱い</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>template_file</code></td>
+<td>必須。拡張子 <code>.xlsx</code>、空ファイル、Excelブック構造、必須シートを検証</td>
+</tr>
+<tr>
+<td><code>fiscal_year</code></td>
+<td>整数。省略時は当日の属する4月始まりの年度</td>
+</tr>
+</tbody>
+</table>
+<p><code>シート４</code>（全角の４）と <code>施設情報</code> の両シートを必要とする。形式不正・空ファイル・必須シート不足等は画面上部にエラーを表示し、出力しない。</p>
+<p>年度の入力欄には2000〜2100のブラウザー制約があるが、サーバー側には同じ範囲の明示検証がない。人数補正値の入力検証や「利用者0人」「学級数0」の警告も、補正フォームとともに後続の実装課題とする。</p>
+<h2 id="_5">台帳からの集計</h2>
+<ul>
+<li>在籍状態が <code>enrolled</code> の園児を取得する。</li>
+<li>入園日が集計日より後、または退園日が集計日以前の園児は除外する。</li>
+<li>Web画面からの出力の集計日は当日。過去年度を指定しても、在籍判定の日付を年度初日に戻す機能ではない。</li>
+<li>年齢は指定年度の4月1日時点で算出し、0歳未満は0歳、6歳以上は5歳の枠へまとめる。</li>
+<li>年齢ごとに園児数と、園児に紐づく重複しないクラスID数を集計する。</li>
+<li>学級数の合計は年齢別のクラス数の合計。同じクラスに複数年齢が在籍すると、年齢ごとに数える。</li>
+</ul>
+<p>この出力値を自治体様式上の定員・学級数の確定値とは扱わない。実際の提出条件と照合し、必要な修正は出力したExcelで行う。</p>
+<h2 id="_6">書き込み先</h2>
+<h3 id="4">シート４</h3>
+<table>
+<thead>
+<tr>
+<th>年齢</th>
+<th>行</th>
+<th>利用定員数</th>
+<th>利用者数</th>
+<th>学級数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0歳</td>
+<td>25</td>
+<td>H25</td>
+<td>L25</td>
+<td>P25</td>
+</tr>
+<tr>
+<td>1歳</td>
+<td>27</td>
+<td>H27</td>
+<td>L27</td>
+<td>P27</td>
+</tr>
+<tr>
+<td>2歳</td>
+<td>29</td>
+<td>H29</td>
+<td>L29</td>
+<td>P29</td>
+</tr>
+<tr>
+<td>3歳</td>
+<td>31</td>
+<td>H31</td>
+<td>L31</td>
+<td>P31</td>
+</tr>
+<tr>
+<td>4歳</td>
+<td>33</td>
+<td>H33</td>
+<td>L33</td>
+<td>P33</td>
+</tr>
+<tr>
+<td>5歳</td>
+<td>35</td>
+<td>H35</td>
+<td>L35</td>
+<td>P35</td>
+</tr>
+<tr>
+<td>合計</td>
+<td>37</td>
+<td>H37</td>
+<td>L37</td>
+<td>P37</td>
+</tr>
+</tbody>
+</table>
+<p>現在は <strong>利用定員数と利用者数の両方に同じ園児数</strong> を書き込む。認可定員を別に保存・取得しているわけではない。学級数には前節の年齢別クラス数を書く。</p>
+<h3 id="_7">施設情報</h3>
+<ul>
+<li><code>C2</code>: 出力時のローカル日時（<code>YYYY-MM-DD HH:mm:ss</code>）。</li>
+<li><code>D2</code>: 指定年度。</li>
+</ul>
+<p>元のZIP内のファイルを引き継ぎ、対象シートのセル値を書き換える方式。既存セルの属性を残すが、あらゆる自治体様式・マクロ・外部参照との互換性まで保証するものではない。対象は <code>.xlsx</code>。</p>
+<h2 id="_8">保存と出力</h2>
+<p>年度別の入力値、認可定員、補正値を保存する専用テーブルはない。出力ファイル名は <code>hoikuict-ninka-input-{年度}-{出力日時}.xlsx</code>。バックアップの代替には使わない。</p>
+<h2 id="_9">後続設計</h2>
+<p>次は当初仕様の要件を維持するが、現行の操作として案内しない。</p>
+<ul>
+<li>年齢別の集計プレビューと、定員・利用者数・学級数の画面内補正。</li>
+<li>合計の再計算、0人・0学級の警告、年度と補正値のサーバー検証。</li>
+<li>施設・年度単位の入力値保存と、翌年度へのコピー。</li>
+<li>法人名、施設名、所在地、連絡先、設置者、施設長等の基本情報入力。</li>
+<li>開所時間、休園日、事業区分、延長保育等の運営情報入力。</li>
+<li>職種別人数、常勤・非常勤、勤務時間、配置等の職員体制入力。</li>
+<li>自治体ごとに異なる様式への対応と、出力した帳票の検証。</li>
+</ul>
+<p>施設設定の共通モデル自体も<a href="/manual/facility-settings-spec/">未実装の施設設定仕様</a>であり、この帳票機能に実装済みとは扱わない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

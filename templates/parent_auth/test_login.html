@@ -1,0 +1,12 @@
+{% extends "parent_auth/base.html" %}
+{% block title %}テスト登録のログイン確認{% endblock %}
+{% block content %}
+<h1>ログインまで完了しました</h1>
+<p class="success" role="status">{{ child_name }}さんの保護者としてテスト登録に成功しました。</p>
+<p>テスト用のため、園への連絡や登録情報の変更はできません。</p>
+<p class="muted">もう一度試す場合は、管理者が職員画面の「認証管理」からテスト登録をリセットしてください。</p>
+<form method="post" action="/parent-portal/logout">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <button type="submit">ログアウト</button>
+</form>
+{% endblock %}

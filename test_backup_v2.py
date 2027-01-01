@@ -23,12 +23,14 @@ from scripts.backup_runtime import (
     convert_legacy, create_backup, verify_backup_set,
 )
 from scripts.backup_validation import CURRENT_CONTRACT, load_contract, schema_check
-from test_backup_support import full_databases, make_pre_debit_contract_fixture
+from test_backup_support import full_databases, load_backup_models, make_pre_debit_contract_fixture
+from test_backup_support import backup_directory  # noqa: F401
 from time_utils import utc_now
 
 
 @pytest.fixture
-def runtime(tmp_path):
+def runtime(backup_tmp_path):
+    tmp_path = backup_tmp_path
     data = tmp_path / "source/data"
     data.mkdir(parents=True)
     main, facility = data / "hoikuict.db", data / "facility.sqlite"
@@ -116,11 +118,51 @@ def legacy(backup):
 
 
 def test_contract_covers_registered_application_schema():
-    import child_records.models  # noqa: F401
-    import class_kiosk.models  # noqa: F401
-    import plan_docs.db_models  # noqa: F401
+    load_backup_models()
     contract, _ = load_contract()
     assert contract["main"] == {name: sorted(table.columns.keys()) for name, table in SQLModel.metadata.tables.items()}
+
+
+@pytest.mark.parametrize("contract_id,expected_digest", [
+    ("class-kiosk-workflows-20261123", "f670d944d32abef3f04d8bba6a598f00ba6cdcf26f4c618243993955260b9dd0"),
+    ("daily-reflection-deadlines-20261208", "6eb8c55b3c84944e8567446c2bdb7a1b777e3c7ad51e7ecee0df7ac70c42e251"),
+    ("garden-diary-workflows-20261213", "5fbfa20434be8e4f1f44162a012f3f11eacda5259c0f8494c9256cc34e0fe593"),
+    ("handwriting-20261220", "2e4ae5c8a88b4f35adbdfff7f2868b98faa4b14453dc630f167aed5c5a33fdb3"),
+    ("garden-diary-handwriting-20261220", "e7fe2d4e5876e1be3b4587a97007f953c68faed8d7279d0d45c44d0330d096df"),
+    ("parent-named-qr-20261221", "bc9cf212690c6c231a6b0e8381a21f358db36eb8d39a4b748a09b4d92b1005de"),
+    ("parent-test-registration-20261222", "ef0cbc6cf0b10f5351899b1f5987663761d5bc61df0c4d0f2668a32f7db017f9"),
+    ("billing-bank-20261225", "a9787664c2849375952e69ef89b80119b1c91c171b1a751c8c0b4194013e33e7"),
+    ("billing-contracts-20261225", "08d759b18c7de1561c15a7715d6161f5fe78cdced2edfdcd902c0cfc18481039"),
+    ("billing-debit-20261225", "129abda19680c63fb802711e18f02bac647e02fd40d7822ad33746c43d5d475a"),
+    ("billing-debit-retry-20261225", "86d0d84fcb1cca1afed4016d8ba6b7fd4fb09f64bb8142a2e53566c288293938"),
+    ("billing-contracts-retry-20261225", "38a005d2ea09de1048c5d9976d47495fb544b84bcf87205abe15343c2dfef30b"),
+    ("guardian-monitor-20261226", "829e21023c31de9b2fdcf5d16f8e33707c76cfe64b81d391cdc3785ec332c2da"),
+])
+def test_published_backup_contract_bytes_are_preserved(contract_id, expected_digest):
+    assert load_contract(contract_id)[1] == expected_digest
+
+
+@pytest.mark.parametrize("previous_contract,missing_table", [
+    ("class-kiosk-workflows-20261123", "plan_daily_reflection_deadlines"),
+    ("daily-reflection-deadlines-20261208", "garden_diaries"),
+    ("garden-diary-handwriting-20261220", "parent_named_qrs"),
+    ("parent-named-qr-20261221", "parent_test_registrations"),
+    ("parent-test-registration-20261222", "billing_setting_change_logs"),
+])
+def test_old_contract_stays_verifiable_without_a_later_table(runtime, previous_contract, missing_table):
+    execute(runtime.main, f'DROP TABLE "{missing_table}"')
+    assert schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)["missing"] == [f"main.{missing_table}"]
+    backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
+    schema = verify_backup_set(backup)["verification"]["schema"]
+    assert schema["status"] == "ok" and schema["contract_id"] == previous_contract
+
+
+def _make_pre_bank_fixture(main):
+    make_pre_debit_contract_fixture(main)
+    execute(main, "DROP TABLE billing_setting_change_logs")
+    for column in ("verified_at", "verified_by", "verification_digest"):
+        execute(main, f"ALTER TABLE billing_settings DROP COLUMN {column}")
+    execute(main, "ALTER TABLE billing_cycles DROP COLUMN bank_review_required")
 
 
 def test_pre_debit_contract_restore_upgrades_only_the_isolated_copy(runtime, monkeypatch):
@@ -153,7 +195,7 @@ def test_pre_debit_contract_restore_upgrades_only_the_isolated_copy(runtime, mon
         engine.dispose()
     current = runtime.root / "current.db"
     shutil.copyfile(runtime.main, current)
-    make_pre_debit_contract_fixture(runtime.main)
+    _make_pre_bank_fixture(runtime.main)
     execute(runtime.main, """INSERT INTO zengin_exports
         (id, billing_cycle_id, withdrawal_date, file_name, total_count, total_amount, status,
          content_hash, settings_snapshot, created_by, created_at)
@@ -215,6 +257,57 @@ def test_pre_debit_contract_restore_upgrades_only_the_isolated_copy(runtime, mon
         assert not compatible(modified, schema(current))
 
 
+def test_pre_bank_verification_restore_upgrades_only_the_isolated_copy(runtime):
+    from datetime import date
+    from restore_data import schema, schema_compatible
+    from restore_family_archive import upgrade_copy
+
+    engine = create_engine(runtime.config.database_url)
+    try:
+        with Session(engine) as session:
+            session.add(models.BillingSetting(
+                facility_name="架空園", collector_code="1234567890", collector_name_kana="HOIKU",
+                withdrawal_bank_code="0001", withdrawal_branch_code="001", collector_account_number="1234567",
+            ))
+            session.add(models.BillingCycle(
+                year_month="2026-12", period_start=date(2026, 12, 1),
+                period_end=date(2026, 12, 31), withdrawal_date=date(2027, 1, 27),
+            ))
+            session.commit()
+    finally:
+        engine.dispose()
+    current = runtime.root / "current.db"
+    shutil.copyfile(runtime.main, current)
+    _make_pre_bank_fixture(runtime.main)
+    check = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
+    assert set(check["missing"]) == {
+        "main.billing_setting_change_logs", "main.billing_cycles.bank_review_required",
+        "main.billing_settings.verified_at", "main.billing_settings.verified_by",
+        "main.billing_settings.verification_digest",
+        "main.billing_settings.contract_config", "main.family_billing_profiles.debit_contracts",
+        "main.billing_claims.bank_review_required", "main.zengin_exports.contract_id",
+        "main.zengin_exports.result_file_hash", "main.billing_retries",
+    }
+    previous = "parent-test-registration-20261222"
+    backup = create_backup(replace(runtime.config, schema_contract=previous))
+    assert verify_backup_set(backup)["verification"]["schema"]["contract_id"] == previous
+    source, staged = backup / "db/hoikuict.db", runtime.root / "staged.db"
+    original = source.read_bytes()
+    assert schema_compatible(source, current)
+    assert not schema_compatible(current, source)
+    shutil.copyfile(source, staged)
+    for _ in range(2):
+        upgrade_copy(staged, schema(current))
+    assert source.read_bytes() == original
+    assert schema_compatible(staged, current) and schema_compatible(current, staged)
+    assert schema_check(staged, runtime.facility, CURRENT_CONTRACT)["status"] == "ok"
+    assert rows(staged, "SELECT collector_code, verified_at, verified_by, verification_digest "
+                "FROM billing_settings") == [("1234567890", None, None, None)]
+    assert rows(staged, "SELECT bank_review_required FROM billing_cycles") == [(0,)]
+    assert rows(staged, "SELECT * FROM billing_setting_change_logs") == []
+    assert rows(staged, "PRAGMA foreign_key_check") == []
+
+
 def test_debit_contract_backup_round_trip_preserves_routing_and_result_history(runtime):
     from datetime import date
     from billing_bank_service import verify_setting
@@ -235,9 +328,6 @@ def test_debit_contract_backup_round_trip_preserves_routing_and_result_history(r
             )
             verify_setting(setting, "架空管理者")
             session.add(setting)
-            session.add(models.BillingSettingChangeLog(
-                setting_id=1, changed_fields=["contract_config"], changed_by_name_snapshot="fixture",
-            ))
             session.add(models.FamilyBillingProfile(
                 family_id=1, customer_number="04200000000000000001",
                 debit_contracts=[{"contract_id": 1, "customer_number": "00200000000000000001",
@@ -263,12 +353,68 @@ def test_debit_contract_backup_round_trip_preserves_routing_and_result_history(r
     dest = runtime.root / "debit-restore"
     prepare_restore(backup, dest, incident_ref="test-debit", isolated=True)
     restored = dest / "runtime/data/hoikuict.db"
-    for table in ("billing_settings", "billing_setting_change_logs", "family_billing_profiles",
-                  "billing_claims", "zengin_exports"):
+    for table in ("billing_settings", "family_billing_profiles", "billing_claims", "zengin_exports"):
         query = f"SELECT * FROM {table}"
         original = rows(runtime.main, query)
         assert original and rows(restored, query) == original
     assert rows(restored, "PRAGMA foreign_key_check") == []
+
+
+def test_pre_debit_contract_backup_preserves_verified_settings_and_upgrades_only_a_copy(runtime):
+    from billing_bank_service import verify_setting, setting_issue
+    from restore_data import schema, schema_compatible
+    from restore_family_archive import compatible, upgrade_copy
+
+    engine = create_engine(runtime.config.database_url)
+    try:
+        with Session(engine) as session:
+            setting = models.BillingSetting(
+                facility_name="架空園", collector_code="0009871234", collector_name_kana="ｶｸｳｴﾝ",
+                withdrawal_bank_code="9801", withdrawal_branch_code="121", collector_account_number="0032145",
+            )
+            verify_setting(setting, "架空管理者")
+            original_digest = setting.verification_digest
+            session.add(setting)
+            session.add(models.FamilyBillingProfile(family_id=1, customer_number="04200000000000000001"))
+            session.commit()
+    finally:
+        engine.dispose()
+    current = runtime.root / "current.db"
+    shutil.copyfile(runtime.main, current)
+    make_pre_debit_contract_fixture(runtime.main)
+    previous = "billing-bank-20261225"
+    backup = create_backup(replace(runtime.config, schema_contract=previous))
+    assert verify_backup_set(backup)["verification"]["schema"]["contract_id"] == previous
+    source, staged = backup / "db/hoikuict.db", runtime.root / "staged.db"
+    original = source.read_bytes()
+    assert schema_compatible(source, current)
+    assert not schema_compatible(current, source)
+    shutil.copyfile(source, staged)
+    for _ in range(2):
+        upgrade_copy(staged, schema(current))
+    assert source.read_bytes() == original
+    assert schema_compatible(staged, current) and schema_compatible(current, staged)
+    assert schema_check(staged, runtime.facility, CURRENT_CONTRACT)["status"] == "ok"
+    assert rows(staged, "SELECT customer_number, debit_contracts FROM family_billing_profiles") == [
+        ("04200000000000000001", None)
+    ]
+    assert rows(staged, "PRAGMA foreign_key_check") == []
+    # Neither an incorrect reference nor a changed default is a supported migration.
+    for old, new in (("contract_id INTEGER REFERENCES billing_settings(id)",
+                      "contract_id INTEGER REFERENCES billing_cycles(id)"),
+                     ("bank_review_required BOOLEAN DEFAULT 0 NOT NULL",
+                      "bank_review_required BOOLEAN DEFAULT 1 NOT NULL")):
+        modified = [(*row[:3], row[3].replace(old, new)) for row in schema(staged)]
+        assert not compatible(modified, schema(current))
+    engine = create_engine(f"sqlite:///{staged}")
+    try:
+        with Session(engine) as session:
+            setting = session.get(models.BillingSetting, 1)
+            assert setting.contract_config is None
+            assert setting.verification_digest == original_digest
+            assert not setting_issue(setting)
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.parametrize("change", [
@@ -295,13 +441,152 @@ def test_partial_bank_verification_schema_cannot_be_repaired_as_legacy(runtime, 
     assert damaged.read_bytes() == before
 
 
-def test_before_retries_adds_only_empty_audit_history_on_startup_and_restore(runtime, monkeypatch):
+def test_backup_before_class_kiosk_keeps_recorded_contract(runtime):
+    for table in (
+        "class_kiosk_accounts", "class_kiosk_attempts", "class_kiosk_audits",
+        "class_kiosk_changes", "class_kiosk_deliveries", "class_kiosk_devices",
+        "class_kiosk_enrollments", "class_kiosk_message_owners",
+        "class_kiosk_operations", "class_kiosk_subscriptions", "meeting_note_actions",
+    ):
+        execute(runtime.main, f'DROP TABLE "{table}"')
+    for table, column in (
+        ("meeting_notes", "lifecycle_status"),
+        ("meeting_notes", "lifecycle_version"),
+    ):
+        execute(runtime.main, f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
+    # SQLite cannot drop a column referenced by a table-level foreign key.
+    # This empty fixture table is rebuilt with its pre-reapproval schema.
+    execute(runtime.main, "DROP TABLE plan_document_actions")
+    execute(runtime.main, """CREATE TABLE plan_document_actions (
+        id INTEGER NOT NULL PRIMARY KEY,
+        document_id INTEGER NOT NULL REFERENCES plan_documents(id),
+        document_type VARCHAR NOT NULL,
+        action VARCHAR NOT NULL,
+        comment VARCHAR,
+        actor_ref VARCHAR NOT NULL,
+        actor_name VARCHAR,
+        created_at DATETIME NOT NULL
+    )""")
+    execute(runtime.main, "CREATE INDEX ix_plan_document_actions_document_id ON plan_document_actions(document_id)")
+    result = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
+    assert result["status"] == "failed"
+    assert "main.class_kiosk_devices" in result["missing"]
+    assert "main.meeting_notes.lifecycle_status" in result["missing"]
+    assert "main.plan_document_actions.revision_id" in result["missing"]
+
+    previous_contract = "health-contact-plans-20261116"
+    backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
+    result = verify_backup_set(backup)
+    assert result["verification"]["schema"]["status"] == "ok"
+    assert result["verification"]["schema"]["contract_id"] == previous_contract
+
+
+def test_pre_kiosk_restore_does_not_require_device_tables(runtime):
+    with closing(sqlite3.connect(runtime.main)) as connection:
+        tables = connection.execute(
+            "SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'class_kiosk_*'"
+        ).fetchall()
+        for (name,) in tables:
+            connection.execute(f'DROP TABLE "{name}"')
+    assert "main.class_kiosk_devices" in schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)["missing"]
+    backup = create_backup(replace(runtime.config, schema_contract="health-contact-plans-20261116"))
+    receipt = prepare_restore(backup, runtime.root / "old-copy", incident_ref="old-restore", isolated=True)
+    assert receipt["status"] == "prepared"
+    assert "kiosk_devices" not in receipt["invalidated"]
+
+
+def test_incomplete_kiosk_grants_abort_restore_invalidation_atomically(runtime):
+    from class_kiosk.models import KioskAccount, KioskDevice
+    from restore_control import RestoreError
+    from restore_data import invalidate
+
+    engine = create_engine(runtime.config.database_url)
+    with Session(engine) as session:
+        session.add(KioskAccount(id=1, classroom_id=1))
+        session.flush()
+        session.add(KioskDevice(id=1, account_id=1, name="架空端末", token_hash="synthetic"))
+        session.commit()
+    engine.dispose()
+    execute(runtime.main, "DROP TABLE class_kiosk_deliveries")
+    with pytest.raises(RestoreError):
+        invalidate(runtime.main, "partial-kiosk")
+    assert rows(runtime.main, "SELECT active FROM class_kiosk_devices") == [(1,)]
+    assert rows(runtime.main, "SELECT COUNT(*) FROM authentication_events") == [(0,)]
+
+
+def test_guardian_monitor_upgrade_keeps_existing_terminals_visible_on_startup_and_restore(runtime, monkeypatch):
     import database
     from restore_data import schema, schema_compatible
     from restore_family_archive import upgrade_copy
 
-    previous = "billing-debit-20261225"
-    assert load_contract(previous)[1] == "129abda19680c63fb802711e18f02bac647e02fd40d7822ad33746c43d5d475a"
+    previous = "billing-contracts-retry-20261225"
+    current = runtime.root / "current.db"
+    # Both snapshots need the additional indexes installed by application startup.
+    engine = create_engine(runtime.config.database_url)
+    monkeypatch.setattr(database, "engine", engine)
+    try:
+        database.create_db_and_tables()
+    finally:
+        engine.dispose()
+    shutil.copyfile(runtime.main, current)
+    execute(runtime.main, "ALTER TABLE guardian_terminal_status DROP COLUMN hidden_at")
+    columns = "device_id, label, monitoring_enabled, start_hour, end_hour, last_seen_at, created_at"
+    terminal = ("a" * 32, "架空の玄関", 0, 8, 18, "2026-12-25 10:00:00", "2026-12-01 01:00:00")
+    execute(runtime.main, f"INSERT INTO guardian_terminal_status ({columns}) VALUES (?, ?, ?, ?, ?, ?, ?)", terminal)
+    assert schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)["missing"] == [
+        "main.guardian_terminal_status.hidden_at"
+    ]
+    backup = create_backup(replace(runtime.config, schema_contract=previous))
+    source = backup / "db/hoikuict.db"
+    original = source.read_bytes()
+    assert schema_compatible(source, current) and not schema_compatible(current, source)
+    destination = runtime.root / "guardian-upgrade"
+    prepare_restore(backup, destination, incident_ref="test-guardian", isolated=True)
+    staged = destination / "runtime/data/hoikuict.db"
+    try:
+        for _ in range(2):
+            database.create_db_and_tables()
+            upgrade_copy(staged, schema(current))
+            for path in (runtime.main, staged):
+                assert schema_compatible(path, current) and schema_compatible(current, path)
+                assert schema_check(path, runtime.facility, CURRENT_CONTRACT)["status"] == "ok"
+                assert rows(path, f"SELECT {columns}, hidden_at FROM guardian_terminal_status") == [(*terminal, None)]
+    finally:
+        engine.dispose()
+    assert source.read_bytes() == original
+    assert verify_backup_set(backup)["verification"]["schema"]["contract_id"] == previous
+
+    for invalid in ("VARCHAR", "DATETIME DEFAULT CURRENT_TIMESTAMP"):
+        malformed = runtime.root / "malformed.db"
+        shutil.copyfile(current, malformed)
+        execute(malformed, "ALTER TABLE guardian_terminal_status DROP COLUMN hidden_at")
+        execute(malformed, f"ALTER TABLE guardian_terminal_status ADD COLUMN hidden_at {invalid}")
+        assert not schema_compatible(malformed, current)
+        with pytest.raises(ValueError, match="Unsupported restore schema"):
+            upgrade_copy(malformed, schema(current))
+
+
+def test_guardian_monitor_hidden_state_survives_backup_and_restore(runtime):
+    execute(runtime.main, """
+        INSERT INTO guardian_terminal_status
+        (device_id, label, monitoring_enabled, start_hour, end_hour, last_seen_at, created_at, hidden_at)
+        VALUES (?, '架空の玄関', 1, 6, 20, '2026-12-25 10:00:00', '2026-12-01 01:00:00', '2026-12-26 01:00:00')
+    """, ("b" * 32,))
+    backup = create_backup(runtime.config)
+    destination = runtime.root / "guardian-restore"
+    prepare_restore(backup, destination, incident_ref="test-guardian", isolated=True)
+    restored = destination / "runtime/data/hoikuict.db"
+    query = "SELECT * FROM guardian_terminal_status"
+    assert rows(restored, query) == rows(runtime.main, query)
+    assert rows(restored, "SELECT hidden_at FROM guardian_terminal_status") == [("2026-12-26 01:00:00",)]
+
+
+@pytest.mark.parametrize("previous", ["billing-debit-20261225", "billing-contracts-20261225"])
+def test_before_retries_adds_only_empty_audit_history_on_startup_and_restore(runtime, monkeypatch, previous):
+    import database
+    from restore_data import schema, schema_compatible
+    from restore_family_archive import upgrade_copy
+
     current = runtime.root / "current.db"
     shutil.copyfile(runtime.main, current)
     execute(runtime.main, "DROP TABLE billing_retries")
@@ -406,59 +691,6 @@ def test_backup_before_staff_session_settings_keeps_recorded_contract(runtime):
     assert result["verification"]["schema"]["contract_id"] == previous_contract
 
 
-def test_backup_before_class_kiosk_keeps_recorded_contract(runtime):
-    for table in (
-        "class_kiosk_accounts", "class_kiosk_attempts", "class_kiosk_audits",
-        "class_kiosk_changes", "class_kiosk_deliveries", "class_kiosk_devices",
-        "class_kiosk_enrollments", "class_kiosk_message_owners",
-        "class_kiosk_operations", "class_kiosk_subscriptions", "meeting_note_actions",
-    ):
-        execute(runtime.main, f'DROP TABLE "{table}"')
-    for table, column in (
-        ("meeting_notes", "lifecycle_status"),
-        ("meeting_notes", "lifecycle_version"),
-    ):
-        execute(runtime.main, f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
-    # SQLite cannot drop a column referenced by a table-level foreign key.
-    # This empty fixture table is rebuilt with its pre-reapproval schema.
-    execute(runtime.main, "DROP TABLE plan_document_actions")
-    execute(runtime.main, """CREATE TABLE plan_document_actions (
-        id INTEGER NOT NULL PRIMARY KEY,
-        document_id INTEGER NOT NULL REFERENCES plan_documents(id),
-        document_type VARCHAR NOT NULL,
-        action VARCHAR NOT NULL,
-        comment VARCHAR,
-        actor_ref VARCHAR NOT NULL,
-        actor_name VARCHAR,
-        created_at DATETIME NOT NULL
-    )""")
-    execute(runtime.main, "CREATE INDEX ix_plan_document_actions_document_id ON plan_document_actions(document_id)")
-    result = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
-    assert result["status"] == "failed"
-    assert "main.class_kiosk_devices" in result["missing"]
-    assert "main.meeting_notes.lifecycle_status" in result["missing"]
-    assert "main.plan_document_actions.revision_id" in result["missing"]
-
-    previous_contract = "health-contact-plans-20261116"
-    backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
-    result = verify_backup_set(backup)
-    assert result["verification"]["schema"]["status"] == "ok"
-    assert result["verification"]["schema"]["contract_id"] == previous_contract
-
-
-def test_backup_before_reflection_deadlines_keeps_recorded_contract(runtime):
-    execute(runtime.main, "DROP TABLE plan_daily_reflection_deadlines")
-    result = schema_check(runtime.main, runtime.facility, CURRENT_CONTRACT)
-    assert result["status"] == "failed"
-    assert result["missing"] == ["main.plan_daily_reflection_deadlines"]
-
-    previous_contract = "class-kiosk-workflows-20261123"
-    backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
-    result = verify_backup_set(backup)
-    assert result["verification"]["schema"]["status"] == "ok"
-    assert result["verification"]["schema"]["contract_id"] == previous_contract
-
-
 HANDWRITING_TABLES = (
     "handwriting_submissions", "handwriting_shared_maps", "handwriting_layers", "handwriting_drafts",
 )
@@ -471,7 +703,7 @@ def test_backup_before_handwriting_keeps_recorded_contract(runtime):
     assert result["status"] == "failed"
     assert sorted(result["missing"]) == sorted(f"main.{table}" for table in HANDWRITING_TABLES)
 
-    previous_contract = "daily-reflection-deadlines-20261208"
+    previous_contract = "garden-diary-workflows-20261213"
     backup = create_backup(replace(runtime.config, schema_contract=previous_contract))
     result = verify_backup_set(backup)
     assert result["verification"]["schema"]["status"] == "ok"
@@ -596,6 +828,8 @@ def test_invalid_photo_references_or_image_rejected(runtime, statement):
 
 
 @pytest.mark.parametrize("database, statement", [
+    ("main", "DROP TABLE garden_diary_approvals"),
+    ("main", "ALTER TABLE meeting_notes DROP COLUMN lifecycle_version"),
     ("main", "DROP TABLE attendance_contact_confirmations"),
     ("main", "DROP TABLE children"), ("main", "ALTER TABLE children DROP COLUMN sex"),
     ("facility", "DROP TABLE bunrei_facility"),
@@ -757,6 +991,133 @@ def test_failure_monitor_catches_missing_jobs(runtime):
                      required_destinations=["local", "offsite"], control_dir=runtime.control)
     assert result["status"] == "failed"
     assert {"verified_backup_missing", "worker_offline", "restore_test_overdue"} <= set(result["problems"])
+
+
+def test_both_restore_paths_revoke_kiosk_access_and_cancel_only_pending_deliveries(runtime):
+    from fastapi import HTTPException
+    from class_kiosk.models import (
+        KioskAccount, KioskDelivery, KioskDevice, KioskEnrollment, KioskSubscription,
+    )
+    from class_kiosk.security import authenticate, digest, enroll
+    from restore_data import RestorePaths, invalidate, prepare_copy
+    from time_utils import ensure_utc
+
+    now = utc_now()
+    until = now + timedelta(minutes=10)
+    engine = create_engine(runtime.config.database_url)
+    with Session(engine) as session:
+        session.add(KioskAccount(id=1, classroom_id=1))
+        session.flush()
+        session.add(KioskDevice(id=1, account_id=1, name="架空端末", token_hash=digest("test-device")))
+        session.flush()
+        for i, code in enumerate(("PENDING", "USED"), 1):
+            session.add(KioskEnrollment(id=i, account_id=1, name=code, created_by="test", code_hash=digest(code),
+                                        expires_at=until, used_at=now if i == 2 else None))
+        session.add(KioskSubscription(device_id=1, endpoint="https://push.example.invalid/test",
+                                      p256dh_key="synthetic", auth_key="synthetic"))
+        for state in ("queued", "accepted", "failed"):
+            session.add(KioskDelivery(device_id=1, event_key=state, expires_at=until, state=state))
+        session.commit()
+        assert authenticate(session, digest("test-device")).device_id == 1
+    engine.dispose()
+    backup = create_backup(runtime.config)
+    source = backup / "db/hoikuict.db"
+    original = source.read_bytes()
+    # The administrator revoked the device after the snapshot.
+    execute(runtime.main, "UPDATE class_kiosk_devices SET active=0")
+    execute(runtime.main, "UPDATE class_kiosk_subscriptions SET active=0")
+    execute(runtime.main, "UPDATE class_kiosk_deliveries SET state='cancelled' WHERE state='queued'")
+    paths = RestorePaths(runtime.main.parent, runtime.storage, backup.parent, runtime.root / "staging")
+    app = prepare_copy(paths, backup.name, "kiosk-app") / "data/hoikuict.db"
+    cli = runtime.root / "kiosk-cli"
+    receipt = prepare_restore(backup, cli, incident_ref="kiosk-cli", isolated=True)
+    keys = ("kiosk_devices", "kiosk_enrollments", "kiosk_subscriptions", "kiosk_deliveries")
+    assert all(receipt["invalidated"][key] == 1 for key in keys)
+    for database in (app, cli / "runtime/data/hoikuict.db"):
+        restored = create_engine(f"sqlite:///{database}")
+        with Session(restored) as session:
+            with pytest.raises(HTTPException) as auth:
+                authenticate(session, digest("test-device"))
+            assert auth.value.status_code == 401
+            with pytest.raises(HTTPException) as registration:
+                enroll(session, "PENDING", "test")
+            assert registration.value.status_code == 400
+            pending = session.get(KioskEnrollment, 1)
+            assert pending.used_at is None and ensure_utc(pending.expires_at) <= utc_now()
+            assert ensure_utc(session.get(KioskEnrollment, 2).used_at) == now
+            assert session.get(KioskAccount, 1).active
+            assert not session.get(KioskSubscription, 1).active
+        restored.dispose()
+        assert dict(rows(database, "SELECT event_key,state FROM class_kiosk_deliveries")) == {
+            "queued": "cancelled", "accepted": "accepted", "failed": "failed",
+        }
+        counts = invalidate(database, "kiosk-repeat")
+        assert all(counts[key] == 0 for key in keys)
+        assert rows(database, "PRAGMA foreign_key_check") == []
+    assert source.read_bytes() == original
+    assert rows(runtime.main, "SELECT active FROM class_kiosk_devices") == [(0,)]
+
+
+def test_both_restore_paths_cancel_open_named_qrs_and_clear_secrets(runtime):
+    from restore_data import RestorePaths, invalidate, prepare_copy
+
+    engine = create_engine(runtime.config.database_url)
+    with Session(engine) as session:
+        email = "guardian@example.invalid"
+        session.add(models.ParentAccount(id=1, family_id=1, display_name="架空保護者", email=email))
+        session.flush()
+        for state in ("pending_review", "invited"):
+            registration = models.ParentRegistrationRequest(
+                parent_account_id=1, email_normalized_snapshot=email, status=state,
+            )
+            session.add(registration)
+            session.flush()
+            paper = models.ParentNamedQR(registration_id=registration.id, token_hash=f"test-{state}")
+            if state == "pending_review":
+                session.add(models.ParentTestRegistration(
+                    parent_account_id=1, family_id=1, child_id=1, guardian_order=1,
+                    identity_stamp="a" * 64, reset_count=2, reset_at=utc_now(),
+                    current_registration_id=registration.id,
+                ))
+            if state == "invited":
+                delivery = models.ParentMailDelivery(
+                    parent_account_id=1, registration_request_id=registration.id,
+                    message_type="named_qr_code", recipient=email, subject="架空", body="test mail",
+                )
+                session.add(delivery)
+                paper.delivery_id = delivery.id
+                paper.protected_token = "test-paper"
+                paper.protected_code = "test-code"
+            session.add(paper)
+        session.commit()
+    engine.dispose()
+
+    backup = create_backup(runtime.config)
+    source = backup / "db/hoikuict.db"
+    original = source.read_bytes()
+    paths = RestorePaths(runtime.main.parent, runtime.storage, backup.parent, runtime.root / "staging")
+    app = prepare_copy(paths, backup.name, "named-qr-app") / "data/hoikuict.db"
+    # Keep the pending rehearsal isolated from normal approvals after recovery.
+    designation = rows(runtime.main, "SELECT * FROM parent_test_registrations")
+    assert len(designation) == 1
+    cli = runtime.root / "named-qr-cli"
+    receipt = prepare_restore(backup, cli, incident_ref="named-qr-cli", isolated=True)
+    keys = ("named_qr_invitations", "named_qr_secrets", "parent_mail")
+    assert all(receipt["invalidated"][key] == 1 for key in keys)
+    for database in (app, cli / "runtime/data/hoikuict.db"):
+        assert rows(database, "SELECT status FROM parent_registration_requests ORDER BY status") == [
+            ("cancelled",), ("pending_review",),
+        ]
+        assert rows(database, "SELECT protected_token,protected_code FROM parent_named_qrs") == [(None, None)] * 2
+        assert rows(database, "SELECT * FROM parent_test_registrations") == designation
+        assert rows(database, "SELECT status,body FROM parent_mail_deliveries") == [("cancelled", "")]
+        counts = invalidate(database, "named-qr-repeat")
+        assert all(counts[key] == 0 for key in keys)
+        assert rows(database, "PRAGMA foreign_key_check") == []
+    assert source.read_bytes() == original
+    assert rows(runtime.main, "SELECT protected_token,protected_code FROM parent_named_qrs WHERE token_hash='test-invited'") == [
+        ("test-paper", "test-code"),
+    ]
 
 
 def test_recovery_revokes_old_grants_cancels_mail_and_push_and_allows_fresh_login(runtime, monkeypatch):

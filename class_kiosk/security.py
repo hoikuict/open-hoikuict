@@ -13,6 +13,7 @@ from models import Classroom
 from security_config import is_production, secure_cookie_enabled, csrf_enforced
 from time_utils import ensure_utc, utc_now
 from .models import KioskAccount, KioskDevice, KioskEnrollment, KioskAttempt
+from . import config
 
 
 def digest(value: str) -> str:
@@ -38,6 +39,19 @@ def gate(request: Request):
         raise HTTPException(404)
     if not csrf_enforced() or len(os.getenv("HOIKUICT_SECRET_KEY", "")) < 32:
         raise HTTPException(503, "クラス端末にはCSRF保護と署名鍵の設定が必要です。")
+    try:
+        mode = config.access_mode()
+        origin = config.origin() if mode == "registered_device" else None
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    if mode == "registered_device":
+        if not secure_cookie_enabled():
+            raise HTTPException(503, "クラス端末にはSecure Cookieの設定が必要です。")
+        # Use the scheme supplied by the trusted TLS proxy, never raw forwarded
+        # headers. The origin is a routing boundary, not device authentication.
+        if str(request.base_url).rstrip("/") != origin:
+            raise HTTPException(403, "施設の通常のHTTPS URLから利用してください。")
+        return
     # Dedicated ingress must overwrite this header. Never infer trust from X-Forwarded-For.
     marker = os.getenv("HOIKUICT_CLASS_KIOSK_INGRESS_KEY", "")
     if is_production() and (len(marker) < 32 or not hmac.compare_digest(request.headers.get("x-class-kiosk-ingress", ""), marker)):
@@ -46,7 +60,7 @@ def gate(request: Request):
     try:
         host = ip_address(request.client.host)
         permitted = any(host in ip_network(n.strip()) for n in raw.split(",") if n.strip())
-    except ValueError:
+    except (ValueError, AttributeError):
         permitted = False
     if not permitted:
         raise HTTPException(403, "この接続ではクラス端末を利用できません。")

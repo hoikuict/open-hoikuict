@@ -1,0 +1,266 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrueNASへ初期状態で導入する | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="truenas">TrueNASへ初期状態で導入する</h1>
+<p>作成日: 2026-09-06。対象はベータ公開に向けた実機検証の開始。
+実機情報・接続先の確認前に用意した手順であり、実機試験の合格記録ではない。</p>
+<h2 id="_1">今回の初期状態</h2>
+<p>園児・家庭・保護者・職員・クラス・業務記録が空の状態から、初期管理者を1人作成して始める。
+開発PCのDB、添付、<code>.env</code>、<code>.env.beta.local</code>は移さない。通常起動は業務デモデータを投入しない。
+保育計画で使う配布済み文例DBは含むため、すべてのSQLiteファイルが0件という意味ではない。
+園固有の変更を加える前の基準環境として、設定・イメージ・検証結果を残す。</p>
+<p>構成は既存の<a href="/manual/pilot-deployment-spec-v2/">運用試験仕様の改訂版</a>に合わせた
+TrueNAS / Dockge / Cloudflare Tunnel・Access / SMTPを基準とする。
+接続経路が異なる場合は、実機の構成を確認してHTTPSとプロキシ設定を合わせる。
+最初は架空の業務データで確認する。</p>
+<h2 id="_2">導入前に埋める値</h2>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>記録欄</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TrueNASの種類・バージョン、管理IP</td>
+<td>未確認</td>
+</tr>
+<tr>
+<td>Docker / Compose / Dockgeのバージョン、stack保存先</td>
+<td>未確認</td>
+</tr>
+<tr>
+<td>runtime用プール、バックアップ先</td>
+<td>未確認</td>
+</tr>
+<tr>
+<td>検証用HTTPSホスト名、Tunnel・Accessの準備状況</td>
+<td>未確認</td>
+</tr>
+<tr>
+<td>SMTP接続先、送信元、受信用テストメール</td>
+<td>未確認</td>
+</tr>
+<tr>
+<td>展開するGit SHA、アプリimage ID</td>
+<td>未確定</td>
+</tr>
+</tbody>
+</table>
+<p>TrueNASのDockerベースのAppsを前提にする。COREや古いKubernetesベースのSCALEではこの手順を直接実行しない。
+標準AppsにもCompose YAMLによる導入機能があるが、本手順は<code>.env</code>を使えるDockge / Compose CLI向け。
+標準Appsへそのまま貼り付けず、そちらを使う場合はホスト上のimage、変数、ファイルパスを別途合わせる。
+公式資料: Custom Apps、
+App Storage。</p>
+<h2 id="1">1. ソースと保存先を分離する</h2>
+<p>以下の<code>&lt;...&gt;</code>は実環境の値へ置き換える。以降のコマンドはTrueNASのLinuxシェルで実行する。</p>
+<p>TrueNASのDatasets画面で専用の新規datasetを用意する。
+既存のデモや稼働環境のdirectoryを再利用せず、新しい名前を選ぶ。
+runtime配下のdataとstorageは同じdataset内のdirectoryとし、一緒にsnapshotを取得できるようにする。</p>
+<div class="highlight"><pre><span></span><code>/mnt/&lt;pool&gt;/apps/dockge/stacks/open-hoikuict-pilot/
+  compose.yaml
+  .env
+  source/                  # 展開する版だけのcheckout
+/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/runtime/
+  data/                    # 新規・空
+  storage/                 # 新規・空
+/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/secrets/
+  tunnel-token
+  password-blocklist.txt
+/mnt/&lt;backup-pool&gt;/backup/open-hoikuict-pilot/sets/
+</code></pre></div>
+<p>runtimeはローカルZFS上に置き、DBをSMB/NFS経由で使用しない。
+Dockgeのstack pathはホストとcontainer内で同じabsolute pathにする。</p>
+<p>展開する版をcommitで固定してから、専用checkoutを作る。
+開発PCに未コミット変更がある場合、その変更は<code>git clone</code>では転送されない。
+認証変更などを含める版と含めない版を混同せず、必要な変更を整理してからSHAを決める。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>/mnt/&lt;pool&gt;/apps/dockge/stacks/open-hoikuict-pilot
+git<span class="w"> </span>clone<span class="w"> </span>https://github.com/hoikuict/open-hoikuict.git<span class="w"> </span><span class="nb">source</span>
+git<span class="w"> </span>-C<span class="w"> </span><span class="nb">source</span><span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span>&lt;deploy-full-sha&gt;
+git<span class="w"> </span>-C<span class="w"> </span><span class="nb">source</span><span class="w"> </span>status<span class="w"> </span>--short
+</code></pre></div>
+<p>最後の出力が空で、必要なファイルがそのSHAに含まれることを確認する。
+この新手順・Compose・<code>.dockerignore</code>も展開する版に含める。
+初回の空stackで次を実行する。<code>-n</code>で既存設定の上書きを避ける。</p>
+<div class="highlight"><pre><span></span><code>cp<span class="w"> </span>-n<span class="w"> </span>source/deploy/truenas/compose.yaml<span class="w"> </span>compose.yaml
+cp<span class="w"> </span>-n<span class="w"> </span>source/deploy/truenas/.env.example<span class="w"> </span>.env
+chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>.env
+docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>open-hoikuict:&lt;deploy-full-sha&gt;<span class="w"> </span>./source
+docker<span class="w"> </span>image<span class="w"> </span>inspect<span class="w"> </span>open-hoikuict:&lt;deploy-full-sha&gt;<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Id}}'</span>
+docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--entrypoint<span class="w"> </span>id<span class="w"> </span>open-hoikuict:&lt;deploy-full-sha&gt;
+sha256sum<span class="w"> </span>compose.yaml
+</code></pre></div>
+<p>実測したUID/GIDにruntime/data、runtime/storage、backup出力先の書込み権限を与える。
+secretsのblocklistはappの実行userから読める必要がある。ホスト全体の権限を変更しない。
+初回起動前のdata・storageが空であることをTrueNAS側で確認する。</p>
+<h2 id="2">2. 設定を完成させる</h2>
+<p>Composeと環境変数雛形を使う。
+<code>.env</code>のすべての<code>&lt;...&gt;</code>を置き換える。リポジトリ直下のローカル用設定は使わない。</p>
+<ul>
+<li><code>APP_IMAGE</code>: 直前にbuildした<code>open-hoikuict:&lt;deploy-full-sha&gt;</code>。</li>
+<li><code>BACKUP_GIT_SHA</code> / <code>BACKUP_APP_IMAGE</code> / <code>BACKUP_COMPOSE_SHA256</code>: ソースSHA / image ID / ComposeのSHA-256実測値。</li>
+<li><code>APP_RUNTIME_PATH</code> / <code>APP_SECRETS_PATH</code> / <code>BACKUP_SET_PATH</code>: 新規に用意したabsolute path。</li>
+<li><code>PILOT_HOSTNAME</code>: スキームやパスを含めない検証用ホスト名。</li>
+<li><code>PILOT_NETWORK_CIDR</code>: LAN・VPN・他のDocker networkと重複しない専用CIDR。</li>
+<li><code>HOIKU_NURSERY_REF</code>: 検証施設の識別名。</li>
+<li><code>HOIKUICT_SECRET_KEY</code>と<code>HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</code>: 用途別の固定ランダム値。各32バイト以上を推奨し、再起動時に変更しない。</li>
+<li>SMTPの接続先・587等のポート・認証情報・送信元: STARTTLSを使える設定。管理者再設定メールも共用する。</li>
+<li><code>CLOUDFLARED_IMAGE</code>: 実際に取得・確認した<code>cloudflare/cloudflared@sha256:...</code>。</li>
+</ul>
+<p>秘密値はpassword manager等で生成・保管する。<code>.env</code>で<code>$</code>などを含む値はComposeの引用規則に従う。
+実値をチャットや作業ログに貼らない。</p>
+<p><code>password-blocklist.txt</code>は空でない禁止パスワード一覧を用意する。
+Tunnel tokenを<code>secrets/tunnel-token</code>に保存する。
+cloudflaredの実行UID/GIDがComposeの<code>65532:65532</code>と一致することと、tokenの読取り権限を確認する。</p>
+<p>Accessの個別許可を設定してから、Tunnelの検証ホスト名を<code>http://app:8000</code>へ接続する。
+詳細は<a href="/manual/truenas-dockge-cloudflare-pilot-runbook/#cloudflare-setup">既存手順のCloudflare準備</a>を参照する。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span><span class="s1">'*'</span><span class="w"> </span>config<span class="w"> </span>--quiet
+docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>--entrypoint<span class="w"> </span>python<span class="w"> </span>app<span class="w"> </span>-c<span class="w"> </span><span class="s1">'from security_config import validate_runtime_security; validate_runtime_security(); print("production settings: OK")'</span>
+docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>--entrypoint<span class="w"> </span>python<span class="w"> </span>app<span class="w"> </span>-c<span class="w"> </span><span class="s1">'from pathlib import Path; import tempfile; roots = [Path("/data"), Path("/app/storage")]; assert all(p.is_dir() and not any(p.iterdir()) for p in roots), "runtime must be empty before first startup"; [tempfile.TemporaryFile(dir=p).close() for p in roots]; assert Path("/run/secrets/password-blocklist.txt").read_text(encoding="utf-8").strip(), "blocklist must not be empty"; print("fresh runtime and permissions: OK")'</span>
+</code></pre></div>
+<p>空領域の確認は初回起動前だけ実行する。2回目以降はDBが存在するため失敗するのが正常。
+production設定の確認でエラーが出たら該当設定を直す。</p>
+<h2 id="3-db">3. 起動し、空DBを確認する</h2>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>app
+docker<span class="w"> </span>compose<span class="w"> </span>ps
+docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--tail<span class="o">=</span><span class="m">100</span><span class="w"> </span>app
+docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=3).read().decode())'</span>
+</code></pre></div>
+<p>healthcheckが正常になってから、初期管理者の作成前に次を実行する。
+主DBを読取り専用で開き、業務データの混入がないことを確認する。データは削除しない。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-<span class="w"> </span><span class="s">&lt;&lt;'PY'</span>
+<span class="s">import sqlite3</span>
+<span class="s">with sqlite3.connect("file:/data/hoikuict.db?mode=ro", uri=True) as db:</span>
+<span class="s">    tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]</span>
+<span class="s">    assert {"users", "children", "families", "classrooms", "parent_accounts"} &lt;= set(tables), "application schema missing"</span>
+<span class="s">    populated = {}</span>
+<span class="s">    for name in tables:</span>
+<span class="s">        quoted = '"' + name.replace('"', '""') + '"'</span>
+<span class="s">        count = db.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]</span>
+<span class="s">        if count:</span>
+<span class="s">            populated[name] = count</span>
+<span class="s">    assert not populated, f"database is not fresh: {populated}"</span>
+<span class="s">    print(f"fresh business database: OK ({len(tables)} tables)")</span>
+<span class="s">PY</span>
+</code></pre></div>
+<p>続けてTunnelを起動し、検証URLがAccessで保護されていることを確認する。
+管理者の入力はUTF-8のJSONで渡す。<code>deploy/truenas/bootstrap-admin.example.json</code>の6項目を自施設の値に変更し、
+SSHユーザーのホームへ<code>bootstrap-admin.json</code>として転送する。パスワードは含めず、内容を確認してから次を実行する。
+PCでの作成・転送手順は<a href="/manual/truenas-beginner-installation-guide/">初心者向け手順書の第11章</a>を参照。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>cloudflared
+chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>~/bootstrap-admin.json
+docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>scripts.auth_user<span class="w"> </span>bootstrap-admin<span class="w"> </span>--input-json<span class="w"> </span>-<span class="w"> </span>--yes<span class="w"> </span>&lt;<span class="w"> </span>~/bootstrap-admin.json
+</code></pre></div>
+<p><code>-T</code>で対話端末を使わず、UTF-8のファイルをCLIが直接読み取る。<code>--yes</code>は確認済みの内容で作成する指定。
+必須項目の不足・不正な文字コードはDB変更前に拒否し、既存の有効な管理者がいる場合も重複作成しない。
+表示された有効化コードを使い、<code>https://&lt;PILOT_HOSTNAME&gt;/staff/activate</code>でパスワードを設定する。
+コードは一度だけ表示されるため、有効時間内に本人が操作する。
+ログアウト・再ログイン後、園児・家庭・クラスが空、職員が初期管理者1人であることを確認する。</p>
+<h2 id="4">4. 最初の実機検証</h2>
+<p>以下を順に確認し、日時・結果・不具合を記録する。</p>
+<table>
+<thead>
+<tr>
+<th>順番</th>
+<th>確認内容</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>空領域、初回起動、主DBの全tableが0件</td>
+<td>未実施</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Accessの許可・拒否、初期管理者の有効化・ログイン</td>
+<td>未実施</td>
+</tr>
+<tr>
+<td>3</td>
+<td>架空のクラス1件、職員1人、家庭1件、園児1人を画面で作成</td>
+<td>未実施</td>
+</tr>
+<tr>
+<td>4</td>
+<td>保護者の招待・有効化、日次連絡、職員側の確認</td>
+<td>未実施</td>
+</tr>
+<tr>
+<td>5</td>
+<td>お知らせと添付を登録し、対象保護者から閲覧</td>
+<td>未実施</td>
+</tr>
+<tr>
+<td>6</td>
+<td>app再起動、container再作成後も認証・記録・添付が保持される</td>
+<td>未実施</td>
+</tr>
+<tr>
+<td>7</td>
+<td>停止snapshot・可搬backupを作成し、別runtimeに隔離復元</td>
+<td>未実施</td>
+</tr>
+</tbody>
+</table>
+<p>再起動は<code>docker compose restart app</code>、同じimageでの再作成は
+<code>docker compose up -d --force-recreate app</code>を使う。
+検証中にデモseedや<code>--wipe-all</code>は実行しない。</p>
+<p>backup CLIは同梱している。停止・snapshot・backup・隔離復元の手順は
+<a href="/manual/pilot-deployment-spec-v2/">改訂仕様の第9〜10章</a>を使う。
+<code>backup-worker</code>は<code>backup-ui-trial</code> profileで明示的に起動する検証用補助機能。
+初回はappとcloudflaredだけを常駐させる。</p>
+<h2 id="_3">ローカル事前検証と実機の区別</h2>
+<p>2026-09-06、開発PCの現在の作業ツリー（未コミットの認証変更を含む）で次を確認した。</p>
+<table>
+<thead>
+<tr>
+<th>検証</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>全profileのCompose config、変数対応、ホストポート非公開、backupのnetwork分離</td>
+<td>成功。架空の設定値を使用</td>
+</tr>
+<tr>
+<td>Composeから取り出したproduction設定による隔離DBの2回初期化</td>
+<td>104テーブルすべて0件。SQLite整合性・外部キー・WAL確認成功</td>
+</tr>
+<tr>
+<td>HTTPSを指定したTestClient</td>
+<td>health、未認証時のログイン誘導、ログイン・有効化画面の応答を確認</td>
+</tr>
+<tr>
+<td>起動・セキュリティ・職員認証・保護者認証・職員再設定・backupの既存6テストファイル</td>
+<td>88件成功</td>
+</tr>
+</tbody>
+</table>
+<p>開発PCのDocker daemonは起動しておらず、Linuxイメージのbuild・起動は未実施。
+TrueNASのLinuxコンテナ起動、bind mount権限、HTTPS/Tunnel、SMTP実送信、snapshot・復元は
+実機で確認し終えた項目だけを上表へ記録する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

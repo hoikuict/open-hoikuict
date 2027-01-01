@@ -1,0 +1,20 @@
+{% extends "parent_auth/base.html" %}
+{% block title %}確認コードを入力{% endblock %}
+{% block content %}
+<h1>確認コードを入力</h1>
+<style>#named-code button:disabled{opacity:.5;cursor:default}</style>
+<p>園から届いたメールの6桁を入力してください。</p>
+<form id="named-code" action="/parent-portal/register/named-qr" method="post" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <label>確認コード
+    <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+           pattern="[0-9]{6}" placeholder="数字6桁" required style="font-size:1.5rem;letter-spacing:.2em">
+  </label>
+  <div id="code-message" role="status" tabindex="-1" hidden></div>
+  <button value="verify" disabled>確認する</button>
+  <p class="muted">メールが見つからないときは、迷惑メールもご確認ください。お困りのときは園にご相談ください。</p>
+  <button class="secondary" value="resend" formnovalidate disabled>コードを再送</button>
+</form>
+<noscript>スマホのブラウザでJavaScriptを有効にして、用紙をもう一度読み取ってください。</noscript>
+<script src="{{ static_asset_url('js/parent-named-qr-entry.js') }}" defer></script>
+{% endblock %}

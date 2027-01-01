@@ -17,8 +17,9 @@ from time_utils import ensure_utc, utc_now
 
 
 def email_enabled(session, parent_id):
+    from parent_test_registration import in_cycle
     preference = session.get(ParentEmailPreference, parent_id)
-    return bool(preference and preference.attendance_confirmation_enabled)
+    return bool(preference and preference.attendance_confirmation_enabled and not in_cycle(session, parent_id))
 
 
 def queue_notification_email(session, notification, expires_at):

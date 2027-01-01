@@ -47,11 +47,13 @@ from models import (
     ParentEnrollment,
     ParentCredentialProvisioningAudit,
     ParentMailDelivery,
+    ParentNamedQR,
     ParentPushSubscription,
     ParentPushSubscriptionStatus,
     ParentPublicRegistration,
     ParentRegistrationRequest,
     ParentRegistrationSession,
+    ParentTestRegistration,
     PasswordCredential,
     User,
 )
@@ -61,7 +63,8 @@ from time_utils import ensure_utc, format_jst_datetime, utc_now
 PRINCIPAL_PARENT = "parent"
 PARENT_LOGIN_FAILURE_MESSAGE = "ログインIDまたはパスワードを確認してください"
 REGISTRATION_GENERIC_MESSAGE = "園に確認を依頼しました"
-INVITATION_TTL = timedelta(hours=24)
+REGISTRATION_MAIL_HOURS = 48
+INVITATION_TTL = timedelta(hours=REGISTRATION_MAIL_HOURS)
 PARENT_ACTION_CODE_TTL = timedelta(hours=24)
 REGISTRATION_SESSION_TTL = timedelta(minutes=15)
 PARENT_SESSION_IDLE = timedelta(hours=12)
@@ -263,6 +266,10 @@ def cancel_open_parent_registrations(
         )
     ).all()
     for item in requests:
+        qr = session.get(ParentNamedQR, item.id)
+        if qr:
+            from parent_named_qr import discard
+            discard(session, item, qr)
         item.status = "cancelled"
         item.invitation_token_hash = None
         item.completion_token_hash = None
@@ -285,6 +292,9 @@ def issue_parent_invitation(
     reason: str,
     enrollment: ParentEnrollment | None = None,
 ) -> tuple[ParentRegistrationRequest, str]:
+    if session.get(ParentTestRegistration, account.id):
+        from parent_test_registration import USE_RESET
+        raise ValueError(USE_RESET)
     if not reason.strip():
         raise ValueError("操作理由を入力してください")
     if account.email_removed:
@@ -330,6 +340,8 @@ def issue_parent_invitation(
         .where(ParentRegistrationRequest.parent_account_id == account.id)
         .order_by(ParentRegistrationRequest.created_at.desc())
     ).first()
+    if previous and previous_enrollment and not previous_enrollment.applied_at and session.get(ParentNamedQR, previous.id):
+        raise ValueError("この保護者の初回入力は個別QRの発行画面から管理してください。")
     cancel_open_parent_registrations(session, account.id, now)
     raw_token = secrets.token_urlsafe(32)
     registration = ParentRegistrationRequest(
@@ -436,27 +448,49 @@ def _queue_registration_mail(
     if message_type == "invitation":
         link = f"{_registration_base_url()}/parent-portal/register/invite#{raw_token}"
         subject = "保護者ポータル 初回登録のご案内"
-        body = f"保護者ポータルの初回登録手続きを開始してください。\n\n{link}\n\nこのリンクは24時間有効です。"
+        body = "保護者ポータルの初回登録手続きを開始してください。"
         enrollment = session.get(ParentEnrollment, registration.id)
         if enrollment:
             if enrollment.child_id is not None:
                 subject = "保護者アカウント登録のお願い"
-                body = f"保護者ご本人の氏名・カナ・続柄・電話番号・勤務先などをご入力ください。お子さまの登録情報の再入力は不要です。園が内容を確認後、パスワード設定の案内をお送りします。\n\n{link}\n\nこのリンクは24時間有効です。"
+                body = (
+                    "次のリンクからご本人の登録情報を確認し、変更点や不足分を入力して園へ提出してください。"
+                    "お子さまの情報は登録済みのため、再入力は不要です。園の承認後にパスワード設定のメールが届きます。"
+                )
             else:
                 subject = "入園時の情報入力のお願い"
-                body = f"入園に必要なお子さま・保護者・連絡先の情報をご入力ください。園が内容を確認後、パスワード設定の案内をお送りします。\n\n{link}\n\nこのリンクは24時間有効です。"
+                body = (
+                    "入園に必要なお子さま・保護者・連絡先の情報をご入力ください。"
+                    "園が内容を確認後、パスワード設定の案内をお送りします。"
+                )
         if session.get(ParentPublicRegistration, registration.id):
             subject = "保護者アカウント 初回申請のメール確認"
-            body = f"保護者アカウントの初回申請を受け付けました。次のリンクからお子さま・保護者・連絡先の情報をご入力ください。園が内容を確認後、パスワード設定の案内をお送りします。\n\n{link}\n\nこのリンクは24時間有効です。お心当たりがない場合は、このメールを破棄してください。"
+            body = (
+                "保護者アカウントの初回申請を受け付けました。"
+                "次のリンクからお子さま・保護者・連絡先の情報をご入力ください。"
+                "園が内容を確認後、パスワード設定の案内をお送りします。"
+                "お心当たりがない場合は、このメールを破棄してください。"
+            )
     else:
         link = f"{_registration_base_url()}/parent-portal/register/complete#{raw_token}"
         subject = "保護者ポータル パスワード設定のご案内"
-        body = f"施設での確認が完了しました。パスワードを設定してください。\n\n{link}\n\nこのリンクは24時間有効です。"
+        body = "園での確認が完了しました。次のリンクからパスワードを設定してください。"
+        from parent_enrollment import is_auto_enrollment
+        from parent_test_registration import is_test
+        enrollment = session.get(ParentEnrollment, registration.id)
+        if is_auto_enrollment(enrollment):
+            body = "個別QRでの本人確認が完了しました。次のリンクからパスワードを設定してください。"
+            if is_test(enrollment):
+                body += "テスト登録です。台帳は変わりません。"
+            elif enrollment.submitted_data.get("_qr_contact_changes"):
+                body += "変更した連絡先は利用開始後に園が確認し、承認後に反映します。"
     body += (
-        "\n\nリンクを開いても入力画面へ進めない場合は、画面の「登録コードまたはメールのリンク」に"
-        "次の登録コードをコピーして貼り付けてください。Cloudflareの認証コードとは別のコードです。"
+        f"\n\n{link}\n\n発行から{REGISTRATION_MAIL_HOURS}時間有効・1回限り\n"
+        "リンクと登録コードは、どちらか一方を一度だけ使えます。\n\n"
+        "リンクが開けないときは、下の登録コードをコピーして、"
+        "画面の「登録コードまたはメールのリンク」に貼り付けてください。"
         f"\n\n登録コード：\n{raw_token}\n\n"
-        "登録コードも24時間有効で、リンクと共通の1回限りです。他の方へ共有しないでください。"
+        "リンクと登録コードはほかの方に知らせないでください。"
     )
     session.add(
         ParentMailDelivery(
@@ -550,6 +584,17 @@ def dispatch_pending_parent_mail(
         delivery = session.get(ParentMailDelivery, delivery_id)
         if delivery is None:
             continue
+        named_body = None
+        if delivery.message_type == "named_qr_code":
+            from parent_named_qr import mail_body
+            named_body = mail_body(session, delivery)
+            if not named_body:
+                delivery.status = "cancelled"
+                delivery.failure_code = "named_qr_no_longer_valid"
+                delivery.next_retry_at = delivery.lease_expires_at = None
+                session.add(delivery)
+                session.commit()
+                continue
         if delivery.message_type == "attendance_confirmation":
             from parent_notification_email_service import notification_mail_is_current
             if not notification_mail_is_current(session, delivery):
@@ -572,7 +617,10 @@ def dispatch_pending_parent_mail(
             if transport == "capture":
                 delivery.status = "captured"
             elif transport == "smtp":
-                _send_smtp(delivery)
+                if named_body:
+                    send_auth_mail(recipient=delivery.recipient, subject=delivery.subject, body=named_body)
+                else:
+                    _send_smtp(delivery)
                 delivery.status = "sent"
             else:
                 raise RuntimeError("mail_transport_disabled")
@@ -597,7 +645,9 @@ async def parent_mail_worker_loop() -> None:
     import database
 
     def run_cycle() -> None:
+        from parent_named_qr import expire_unused
         with Session(database.engine) as worker_session:
+            expire_unused(worker_session)
             dispatch_pending_parent_mail(worker_session)
 
     while True:
@@ -791,20 +841,83 @@ def submit_parent_identity(
     return registration
 
 
+def _start_completion(session, registration, account, enrollment, now):
+    """Issue a single-use password link in the transaction that accepts the registration."""
+    from parent_test_registration import is_test
+    current_link = session.exec(
+        select(ParentChildLink).where(
+            ParentChildLink.parent_account_id == account.id,
+            ParentChildLink.child_id == registration.matched_child_id,
+        )
+    ).first()
+    if current_link is None and not is_test(enrollment):
+        raise ValueError("園児との紐付けが変更されています。再招待してください")
+    if registration.email_normalized_snapshot != normalize_login_id(account.email):
+        raise ValueError("メールアドレスが変更されています。再招待してください")
+    raw_token = secrets.token_urlsafe(32)
+    registration.status = "approved"
+    registration.completion_token_hash = token_hash(raw_token)
+    registration.completion_expires_at = now + INVITATION_TTL
+    _queue_registration_mail(session, registration, account, raw_token, "completion")
+    return raw_token
+
+
+def _auto_approve_named_registration(session, registration, account, enrollment):
+    from parent_enrollment import apply_enrollment
+    from parent_test_registration import is_test
+    credential = _credential_for_parent(session, account.id)
+    if (not credential or credential.disabled_at or credential.password_hash or account.password_hash
+            or credential.login_id_normalized != registration.email_normalized_snapshot):
+        raise AuthenticationFailed("登録情報が変わりました。園にご確認ください。")
+    apply_enrollment(session, registration, account, actor=None)
+    now = utc_now()
+    _start_completion(session, registration, account, enrollment, now)
+    registration.reviewed_by_user_id = None
+    registration.reviewed_at = registration.updated_at = now
+    registration.review_reason = "個別QRとメールの確認コードで本人確認。氏名・カナ・続柄一致のため自動承認。"
+    if is_test(enrollment):
+        registration.review_reason += "テスト登録のため台帳の更新・閲覧許可の追加なし。"
+    session.add(registration)
+    _event(session, event_type="registration_auto_approved", result="success",
+           reason_code="named_qr_test" if is_test(enrollment) else "named_qr_identity_match",
+           parent_account_id=account.id, credential=credential)
+
+
 def review_parent_registration(
     session: Session,
     *,
     registration: ParentRegistrationRequest,
     actor_user: User,
     approve: bool,
-    reason: str,
+    reason: str = "",
     enrollment_confirmed: bool = False,
     public_child_target: str = "",
 ) -> str | None:
-    if not reason.strip():
-        raise ValueError("操作理由を入力してください")
+    from parent_enrollment import is_guardian_only_submission
+    from parent_test_registration import USE_RESET, is_test, lock_account
+
     if registration.status != "pending_review":
         raise ValueError("確認待ちの申請ではありません")
+    lock_account(session, registration.parent_account_id)
+    if registration.status != "pending_review":
+        raise ValueError("この申請は既に処理されています")
+    # Only an issued, server-side named QR qualifies for checkbox-only approval.
+    named_qr = session.exec(
+        select(ParentNamedQR.registration_id).where(ParentNamedQR.registration_id == registration.id)
+    ).first() is not None
+    enrollment = session.get(ParentEnrollment, registration.id) if approve else None
+    if approve and session.get(ParentTestRegistration, registration.parent_account_id) and not is_test(enrollment):
+        raise ValueError(USE_RESET)
+    if named_qr and approve:
+        if not is_guardian_only_submission(enrollment) or session.get(ParentPublicRegistration, registration.id):
+            raise ValueError("個別QRの申請内容を確認してください")
+        reason = "個別QRの初回登録で招待先のメールアドレス、園児と保護者の関係、提出内容を確認しました。"
+        if is_test(enrollment):
+            reason = "テスト申請を確認して承認しました。台帳の更新・閲覧許可の追加はありません。"
+    elif not reason.strip():
+        raise ValueError("却下理由を入力してください" if named_qr else "操作理由を入力してください")
+    elif named_qr and len(reason.strip()) > 500:
+        raise ValueError("却下理由は500文字以内で入力してください")
     account = session.get(ParentAccount, registration.parent_account_id)
     if account is None or account.status != ParentAccountStatus.active:
         raise ValueError("保護者アカウントが見つかりません")
@@ -812,7 +925,6 @@ def review_parent_registration(
     now = utc_now()
     raw_token = None
     if approve:
-        enrollment = session.get(ParentEnrollment, registration.id)
         if enrollment:
             if not enrollment_confirmed:
                 raise ValueError("初回入力の内容と保護者・園児の対応を確認してください")
@@ -827,25 +939,19 @@ def review_parent_registration(
             and registration.matched_child_id
         ):
             raise ValueError("照合結果に不一致がある申請は承認できません")
-        current_link = session.exec(
-            select(ParentChildLink).where(
-                ParentChildLink.parent_account_id == account.id,
-                ParentChildLink.child_id == registration.matched_child_id,
-            )
-        ).first()
-        if current_link is None:
-            raise ValueError("園児との紐付けが変更されています。再招待してください")
-        if registration.email_normalized_snapshot != normalize_login_id(account.email):
-            raise ValueError("メールアドレスが変更されています。再招待してください")
-        raw_token = secrets.token_urlsafe(32)
-        registration.status = "approved"
-        registration.completion_token_hash = token_hash(raw_token)
-        registration.completion_expires_at = now + INVITATION_TTL
+        raw_token = _start_completion(session, registration, account, enrollment, now)
         operation = "registration_approve"
-        _queue_registration_mail(
-            session, registration, account, raw_token, "completion"
-        )
     else:
+        if named_qr:
+            # An approval may already have claimed this submission in another tab.
+            claimed = session.execute(
+                update(ParentRegistrationRequest)
+                .where(ParentRegistrationRequest.id == registration.id,
+                       ParentRegistrationRequest.status == "pending_review")
+                .values(status="rejected")
+            )
+            if claimed.rowcount != 1:
+                raise ValueError("この申請は既に処理されています")
         registration.status = "rejected"
         registration.completion_token_hash = None
         operation = "registration_reject"
@@ -868,6 +974,8 @@ def review_parent_registration(
 
 
 def exchange_completion_token(session: Session, raw_token: str) -> str:
+    from parent_enrollment import auto_target_current, is_auto_enrollment
+    from parent_test_registration import current_test, is_test, lock_account
     now = utc_now()
     registration = session.exec(
         select(ParentRegistrationRequest).where(
@@ -877,6 +985,9 @@ def exchange_completion_token(session: Session, raw_token: str) -> str:
     ).first()
     if registration is None:
         raise AuthenticationFailed("パスワード設定リンクを確認してください")
+    lock_account(session, registration.parent_account_id)
+    if registration.status != "approved" or registration.completion_token_hash != token_hash(raw_token):
+        raise AuthenticationFailed("パスワード設定リンクを確認してください")
     if ensure_utc(registration.completion_expires_at) <= now:
         registration.status = "expired"
         registration.completion_token_hash = None
@@ -885,17 +996,21 @@ def exchange_completion_token(session: Session, raw_token: str) -> str:
         session.commit()
         raise AuthenticationFailed("パスワード設定リンクを確認してください")
     account = session.get(ParentAccount, registration.parent_account_id)
+    enrollment = session.get(ParentEnrollment, registration.id)
+    if is_test(enrollment):
+        allowed = current_test(session, registration, enrollment)
+    elif is_auto_enrollment(enrollment):
+        allowed = account is not None and auto_target_current(session, registration, enrollment, account)
+    else:
+        allowed = session.exec(select(ParentChildLink).where(
+            ParentChildLink.parent_account_id == registration.parent_account_id,
+            ParentChildLink.child_id == registration.matched_child_id,
+        )).first() is not None
     if (
         account is None
         or account.status != ParentAccountStatus.active
         or registration.email_normalized_snapshot != normalize_login_id(account.email)
-        or session.exec(
-            select(ParentChildLink).where(
-                ParentChildLink.parent_account_id == registration.parent_account_id,
-                ParentChildLink.child_id == registration.matched_child_id,
-            )
-        ).first()
-        is None
+        or not allowed
     ):
         registration.status = "expired"
         registration.completion_token_hash = None
@@ -925,6 +1040,10 @@ def complete_parent_registration(
     password: str,
     password_confirmation: str,
 ) -> ParentAccount:
+    from parent_enrollment import auto_target_current, is_auto_enrollment
+    from parent_test_registration import current_test, is_test, lock_account
+    state = _get_registration_session(session, raw_state, "complete")
+    lock_account(session, state.parent_account_id)
     state = _get_registration_session(session, raw_state, "complete", consume=True)
     registration = session.get(ParentRegistrationRequest, state.registration_request_id)
     account = session.get(ParentAccount, state.parent_account_id)
@@ -935,9 +1054,20 @@ def complete_parent_registration(
         account is None
         or registration is None
         or registration.status != "approved"
+        or registration.parent_account_id != account.id
         or credential is None
     ):
         raise AuthenticationFailed("手続きを最初からやり直してください")
+    enrollment = session.get(ParentEnrollment, registration.id)
+    if is_test(enrollment) and not current_test(session, registration, enrollment):
+        raise AuthenticationFailed("手続きを最初からやり直してください")
+    automatic = is_auto_enrollment(enrollment)
+    if automatic and (
+        credential.disabled_at or credential.password_hash or credential.id != state.credential_id
+        or credential.login_id_normalized != registration.email_normalized_snapshot
+        or (not is_test(enrollment) and not auto_target_current(session, registration, enrollment, account))
+    ):
+        raise AuthenticationFailed("登録情報が変わりました。園にご確認ください。")
     normalized = validate_new_password(
         password,
         login_id=credential.login_id,
@@ -960,6 +1090,9 @@ def complete_parent_registration(
     registration.updated_at = now
     session.add(credential)
     session.add(registration)
+    if automatic and not is_test(enrollment) and enrollment.submitted_data.get("_qr_contact_changes"):
+        from parent_qr_contact_changes import create_request
+        create_request(session, registration, account, enrollment)
     _event(
         session,
         event_type="password_activated",
@@ -1036,6 +1169,13 @@ def authenticate_parent(
             network_bucket_hash=network_bucket,
         )
         session.commit()
+        raise AuthenticationFailed(PARENT_LOGIN_FAILURE_MESSAGE)
+    from parent_test_registration import lock_account
+    # Do not issue a live session (or rehash a password) across a concurrent reset.
+    version = credential.credential_version
+    lock_account(session, account.id)
+    if (credential.credential_version != version or credential.password_hash != password_hash
+            or credential.disabled_at or account.status != ParentAccountStatus.active):
         raise AuthenticationFailed(PARENT_LOGIN_FAILURE_MESSAGE)
     throttle = session.get(LoginThrottle, account_bucket)
     if throttle:
@@ -1201,6 +1341,10 @@ def issue_parent_password_code(
     send_email: bool = False,
     commit: bool = True,
 ) -> str:
+    from parent_test_registration import USE_RESET, in_cycle, lock_account
+    lock_account(session, account.id)
+    if in_cycle(session, account.id):
+        raise ValueError(USE_RESET)
     if not reason.strip():
         raise ValueError("操作理由を入力してください")
     credential = ensure_parent_credential(session, account)
@@ -1286,7 +1430,6 @@ def issue_parent_password_code(
                 f"設定後のログインURL：\n{base_url}/parent-portal/login\n"
                 f"ログインID：{credential.login_id}\n\n"
                 "認証コードはログイン用のパスワードではありません。設定したパスワードでログインしてください。\n"
-                "Cloudflareの認証が表示された場合は、その認証を済ませてから上記のコードを入力してください。\n"
                 "心当たりがない場合や期限が切れた場合は施設へご連絡ください。"
             ),
         ))
@@ -1342,6 +1485,10 @@ def exchange_parent_action_code(
         _record_failure(session, network_bucket, "action_code", now)
         session.commit()
         raise AuthenticationFailed("再設定コードを確認してください")
+    from parent_test_registration import in_cycle, lock_account
+    lock_account(session, credential.parent_account_id)
+    if token.revoked_at or token.consumed_at or in_cycle(session, credential.parent_account_id):
+        raise AuthenticationFailed("再設定コードを確認してください")
     token.consumed_at = now
     session.add(token)
     raw_state = _issue_registration_session(
@@ -1363,6 +1510,11 @@ def complete_parent_action_password(
     password_confirmation: str,
 ) -> ParentAccount:
     if purpose not in {"parent_reset", "parent_activate", "parent_resume"}:
+        raise AuthenticationFailed("手続きを最初からやり直してください")
+    from parent_test_registration import in_cycle, lock_account
+    state = _get_registration_session(session, raw_state, purpose)
+    lock_account(session, state.parent_account_id)
+    if in_cycle(session, state.parent_account_id):
         raise AuthenticationFailed("手続きを最初からやり直してください")
     state = _get_registration_session(session, raw_state, purpose, consume=True)
     account = session.get(ParentAccount, state.parent_account_id)
@@ -1430,9 +1582,12 @@ def change_parent_password(
     new_password: str,
     password_confirmation: str,
 ) -> str:
+    from parent_test_registration import in_cycle, lock_account
+    lock_account(session, account.id)
     credential = _credential_for_parent(session, account.id)
     if (
-        not credential
+        in_cycle(session, account.id)
+        or not credential
         or not credential.password_hash
         or not verify_password(credential.password_hash, current_password)
     ):
@@ -1476,6 +1631,8 @@ def change_parent_login_id_by_admin(
     new_email: str,
     reason: str,
 ) -> None:
+    if session.get(ParentTestRegistration, account.id):
+        raise ValueError("テスト用に指定した保護者のログインIDは変更できません。")
     normalized_reason = reason.strip()
     if not normalized_reason:
         raise ValueError("変更理由を入力してください")

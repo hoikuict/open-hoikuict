@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import sqlite3
 import warnings
@@ -14,7 +15,10 @@ from typing import Any
 from PIL import Image
 
 
-CURRENT_CONTRACT = "billing-debit-retry-20261225"
+STANDARD_CONTRACT = "parent-health-20261229"
+CURRENT_CONTRACT = STANDARD_CONTRACT
+if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") == "1":
+    from private_extensions.schema import CONTRACT_ID as CURRENT_CONTRACT
 POLICY_VERSION = 2
 SCHEDULE_KEYS = {"schema_version", "enabled", "frequency", "run_time", "weekday", "timezone"}
 
@@ -59,6 +63,8 @@ def identifier(value: str, label: str) -> str:
 def load_contract(contract_id: str = CURRENT_CONTRACT) -> tuple[dict, str]:
     identifier(contract_id, "schema契約ID")
     path = Path(__file__).parent / "backup_contracts" / f"{contract_id}.json"
+    if contract_id.startswith("private-"):
+        path = Path(__file__).resolve().parents[1] / "private_extensions" / "backup_contracts" / f"{contract_id}.json"
     contract = read_json(path)
     if contract.get("contract_id") != contract_id:
         raise BackupError("schema契約IDが一致しません")
@@ -84,6 +90,10 @@ def schema_check(main_db: Path, facility_db: Path, contract_id: str) -> dict:
     for name, path in (("main", main_db), ("facility", facility_db)):
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
             tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+            if name == "main":
+                # A smaller contract cannot prove that every installed option is intact.
+                missing.extend(f"contract.{table}" for table in sorted(tables - contract[name].keys())
+                               if table.startswith("ext_"))
             for table, columns in contract[name].items():
                 if table not in tables:
                     missing.append(f"{name}.{table}")
@@ -95,6 +105,25 @@ def schema_check(main_db: Path, facility_db: Path, contract_id: str) -> dict:
                     missing.append(f"{name}.{table}.uq_billing_retries_active_source")
     return {"status": "failed" if missing else "ok", "contract_id": contract_id,
             "sha256": digest, "missing": missing}
+
+
+def private_checks(connection: sqlite3.Connection, storage: Path) -> dict:
+    """Check configured optional tables and attachments even for legacy restores."""
+    rows = connection.execute(
+        "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE tbl_name GLOB 'ext_*' "
+        "AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    if rows:
+        from restore_family_archive import private_features
+        if private_features(rows) is None:
+            raise BackupError("追加機能の設定・専用表・索引が一致しません。停止中の機能も保持対象に指定してください。")
+    if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") != "1":
+        return {}
+    from private_extensions.schema import attachment_checks
+    try:
+        return attachment_checks(connection, {row[2] for row in rows}, storage)
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        raise BackupError("追加機能の添付と台帳を確認できません。") from exc
 
 
 def portable_schedule(value: Any, *, stored: bool = False) -> dict:

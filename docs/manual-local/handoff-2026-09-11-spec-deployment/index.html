@@ -1,0 +1,150 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>2026年9月11日 仕様変更・実機反映の引き継ぎ | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="2026911">2026年9月11日 仕様変更・実機反映の引き継ぎ</h1>
+<h2 id="913">9月13日追記：実機反映完了</h2>
+<p><strong>実機への反映は2026年9月13日04:19:13 JSTに完了した。</strong> 配備コミットは <code>9940452</code>。43テーブルの既存レコードと構成の保持、アプリの正常起動、公開サイトの応答を確認済み。詳細は <a href="/manual/deployment-2026-09-13/">デプロイ完了記録</a> を参照。</p>
+<p>以下は9月11日に中断した時点の引き継ぎ記録であり、現在の未完了事項ではない。記載されている再開コマンドを今回の配備に対して再実行する必要はない。</p>
+<h2 id="911">9月11日の中断時点の状況</h2>
+<p>当時は実装とGitへのプッシュが完了し、実機への反映は未完了だった。</p>
+<p>実機の更新プログラムはsudo認証後に起動したが、更新前の確認で停止した。アプリの停止・イメージ切替・DB変更には進んでいない。停止後に、旧版の配備メタデータが変わっていないことと、公開 <code>/healthz</code> がHTTP 200・<code>{"status":"ok"}</code> を返すことを確認済み。</p>
+<p>ユーザーの希望により、その日の再試行はせず、翌日以降へ持ち越した。このファイル作成時点では更新を再開していない。再開時には、まず実機の最新状態を確認する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>リポジトリ</td>
+<td><code>hoikuict/open-hoikuict</code></td>
+</tr>
+<tr>
+<td>作業ブランチ</td>
+<td><code>codex/truenas-beta-validation</code></td>
+</tr>
+<tr>
+<td>配備対象のアプリコミット</td>
+<td><code>99404528a1086336f59bfd7082910c8015622c1c</code></td>
+</tr>
+<tr>
+<td>実機の最終確認バージョン</td>
+<td><code>e480ef125c0cf8c35b3705b6181004a5bc5267d4</code></td>
+</tr>
+<tr>
+<td>未完了の作業</td>
+<td>更新前確認のエラー調査・解消、実機反映、更新後の確認</td>
+</tr>
+</tbody>
+</table>
+<p>この引き継ぎ文書のコミットは、アプリのコミットより後になる。<strong>転送済みパッケージの対象は上記の <code>9940452</code> であり、ブランチの最新HEADと取り違えない。</strong></p>
+<h2 id="_1">実装済みの内容</h2>
+<p>詳細と仕様の境界は <a href="/manual/spec-improvements-2026-09-11/">9月11日の変更内容</a> を参照。</p>
+<ul>
+<li>文書の添付・本文入力による管理者への確認依頼、ホームの承認待ちへの統合。</li>
+<li>タイムラインの通常リンク表示修正、投稿・返信内URLのリンク化。</li>
+<li>保護者KIOSKの接続監視、確認文字の拡大、入力欄の優先配置、16・17・18時ボタンの拡大。</li>
+<li>家族検索、一般職員の担当／全クラスのホーム切替、園児一覧の生年月日降順。</li>
+<li>誤打刻の取消と監査履歴。未確定の延長料金を無効化し、確定・調整・対象外・請求転送済みの料金がある場合は取消を拒否。</li>
+<li>今日の予定の全件表示、次の予定から終日予定を除外。</li>
+<li>共通QRの承認時に承認先を確認し、入力エラーでも理由・選択内容を保持。</li>
+<li>出欠確認のプッシュとメールの併用。メールは保護者による任意設定で、既存アカウントは初期OFF。</li>
+<li>家族に属するきょうだい候補の絞り込みと明示的な一括選択。</li>
+<li>期限切れアンケート回答時のHTML案内。</li>
+</ul>
+<p>留意する仕様：打刻取消だけでは「保護者連絡なし」等の独立したアラームは消さない。家族選択だけでは園児の閲覧権限を増やさない。メール併用は既存の出欠確認依頼が対象で、お知らせ・アンケート等の新しい自動配信は追加していない。予定は閲覧可能なカレンダーの確定予定が対象。</p>
+<p>DB変更は次の5テーブルの追加のみ。既存テーブルの列変更はない。</p>
+<div class="highlight"><pre><span></span><code>attendance_corrections
+document_review_requests
+guardian_terminal_status
+parent_email_preferences
+parent_notification_emails
+</code></pre></div>
+<p>文書添付は既存の永続化領域 <code>storage/document_reviews/</code> に保存する。</p>
+<h2 id="_2">検証済みの範囲</h2>
+<p>全体テスト653件が成功。その後の追加・更新に対して関連54件、新機能13件、KIOSK6件を再検証し、いずれも成功した。これらは重複を含み、合計件数として加算しない。Ruffと <code>git diff --check</code> も成功。</p>
+<p>ブラウザーでは架空データとCSRF検証を使い、390／768／1280pxで専用KIOSKの入力・確認画面を検証。通常スレッド、家族検索、きょうだい一括選択、確認依頼の提出、取消履歴、端末設定保存も成功し、JavaScriptエラーはなかった。</p>
+<p>主要な回帰確認ファイル：</p>
+<div class="highlight"><pre><span></span><code>test_spec_improvements_20260911.py
+test_parent_public_registration.py
+test_parent_push_api.py
+test_surveys.py
+test_guardian_terminal.py
+tools/spec_20260911_browser_fixture.py
+tools/test-spec-20260911-browser.cjs
+</code></pre></div>
+<p>メールはcapture方式で検証し、実メール・プッシュは送信していない。物理タブレットの通信断試験と、新版を配備した実機での操作確認は未実施。</p>
+<p>全体テストを元のWindows作業環境で再実行する場合、過去の一時ファイルの権限エラーを避けるため次の除外が必要だった。</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">pytest</span> <span class="n">-q</span> <span class="n">-p</span> <span class="n">no</span><span class="p">:</span><span class="n">cacheprovider</span> <span class="p">-</span><span class="n">-ignore</span><span class="p">=.</span><span class="n">local-dev</span> <span class="p">-</span><span class="n">-ignore</span><span class="p">=.</span><span class="n">pytest_cache</span> <span class="p">-</span><span class="n">-tb</span><span class="p">=</span><span class="n">short</span>
+</code></pre></div>
+<h2 id="_3">実機で止まった箇所</h2>
+<p><code>status.json</code> の失敗日時は <strong>2026-09-11 17:51:26 JST</strong>（08:51:26 UTC）。</p>
+<div class="highlight"><pre><span></span><code>state: failed
+exception: OSError
+errno: 38
+main (update-pilot.py:333)
+  -&gt; running_baseline (update-pilot.py:212)
+  -&gt; output (update-pilot.py:60)
+  -&gt; subprocess.run / Popen / _execute_child
+</code></pre></div>
+<p>最初の <code>docker compose ... ps -q app</code> を子プロセスとして起動する段階で失敗した。<strong>原因は未特定。</strong> 認証は通っており、単なるパスワード入力待ちの状態ではない。</p>
+<p>このエラーを直す前に、同じ更新コマンドを繰り返したり、稼働中のアプリを停止したりしない。まずサーバー上のPython・Dockerコマンドの実行可否を、データを変更しない方法で切り分ける。</p>
+<p>公開ヘルスチェックはPython urllibでは403となった一方、Edgeブラウザーからは200だった。urllibの403だけでアプリ停止とは判断しない。</p>
+<h2 id="_4">職場から再開する手順</h2>
+<ol>
+<li>このブランチと配備対象コミットを確認する。別の作業環境に未コミット変更がある場合は、その変更を保持する。</li>
+<li>職場の承認済み接続方法で対象TrueNASへ接続する。接続先・SSHユーザー・認証情報は既存の運用設定を使用する。この文書には記載していない。</li>
+<li>SSHユーザーのホームにある <code>spec-20260911-9940452/</code> を確認し、<code>status.json</code> と配備メタデータを読み取る。別の更新が行われていないか、公開ヘルスも再確認する。</li>
+<li><code>update-pilot.py</code> の該当箇所を読み、最小限の子プロセス実行、Docker／Composeのバージョン確認などで <code>OSError errno=38</code> の原因を切り分ける。この段階では更新ヘルパー全体を再実行しない。</li>
+<li>原因に応じて修正する。更新ファイルを変更した場合は <code>UPDATE.json</code> 内の該当ハッシュと <code>SHA256SUMS</code> を更新し、転送後にも照合する。現在の配備状態が変わっていた場合は、旧版の照合条件も再準備する。</li>
+<li>DBコピーでの起動検証、構成保持、バックアップ・スナップショット、失敗時の復帰を確認してから更新を再開する。sudo認証が必要な場合は、実際のsudoプロンプトで入力する。</li>
+<li><code>status.json</code> の <code>complete</code>、新イメージと配備対象コミット、コンテナヘルス、公開ヘルスを確認する。既存レコードの照合結果とバックアップ場所も記録する。</li>
+<li>実機画面で主要な変更を確認し、実装・プッシュ・実機反映の3点を区別して完了報告する。動作確認だけを目的とした実保護者への通知や実記録の取消は行わない。</li>
+</ol>
+<h2 id="_5">パッケージと資料の所在</h2>
+<p>職場のPCに元の <code>.local-dev</code> がなくても、<strong>更新に必要なファイルは実機へ転送済み</strong>。SSHユーザーのホームの <code>spec-20260911-9940452/</code> に次がある。</p>
+<div class="highlight"><pre><span></span><code>source.tar.gz
+update-pilot.py
+launch-update.py
+UPDATE.json
+SHA256SUMS
+status.json
+</code></pre></div>
+<p><code>source.tar.gz</code> の転送時SHA256：</p>
+<div class="highlight"><pre><span></span><code>17d888ea7cf1d8650962cce8152b8b4352d2b1e814ea81c32cdc8f250f21ade1
+</code></pre></div>
+<p>更新ヘルパーは旧コード276件・新コード288件の照合、DBコピーでのネットワークなしの起動検証、既存43テーブルの比較、バックアップとZFSスナップショット、イメージ切替、ヘルスチェック、失敗時の旧イメージ復帰を組み込んでいる。ローカルの模擬検証では、構成保持・WALを含むDBバックアップ・データ改変検出・正常更新・更新前停止・失敗時復帰を確認済み。今回の実機実行は、その最初の確認段階で止まった。</p>
+<p>元の作業PCだけにある補助資料（Git管理外）：</p>
+<div class="highlight"><pre><span></span><code>.local-dev/truenas-spec-20260911/prepare.py
+.local-dev/truenas-spec-20260911/verify-helper.py
+.local-dev/operations/truenas-deployment-20260911-spec-improvements.md
+</code></pre></div>
+<p>職場でこれらが必要になった場合は、承認済みの方法で元の作業PCから取得する。<code>.env</code>、Compose展開結果、<code>*.private.log</code> は認証情報を含む可能性があるため、引き継ぎ文書やGitには転記しない。</p>
+<p>既存の配備方針は <a href="/manual/truenas-dockge-cloudflare-pilot-runbook/">TrueNAS運用手順</a> と <a href="/manual/pilot-deployment-spec-v2/">パイロット配備仕様</a> を参照。ただし、実機固有の構成は転送済みヘルパーと現行構成を確認して保持する。</p>
+<h2 id="_6">別の作業環境で再開するときの依頼文</h2>
+<blockquote>
+<p>docs/handoff-2026-09-11-spec-deployment.md を読み、9月11日の仕様変更の実機反映を再開してください。実装は9940452でプッシュ済みですが、実機更新は更新前のsubprocess起動時にOSError errno=38で停止しました。まず最新の実機状態と原因を確認し、既存データ・構成を保持したうえで実機反映と動作確認まで進めてください。</p>
+</blockquote>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

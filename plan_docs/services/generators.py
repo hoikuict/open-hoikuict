@@ -15,7 +15,7 @@ from ..contracts import (
     annual_section_definitions,
     evidence_tags_for,
 )
-from ..models import PlanDocument, PlanSchedule, ScheduleCell, ScheduleColumn, ScheduleRow, SectionBlock
+from ..models import PlanDocument, PlanSchedule, ScheduleCell, ScheduleColumn, ScheduleRow, SectionBlock, daily_plan_title
 
 
 def _section(
@@ -666,7 +666,7 @@ def generate_daily_plan(data: dict[str, str], user: StaffUser) -> PlanDocument:
     document = PlanDocument(
         id=0,
         document_type=DocumentType.DAILY_PLAN,
-        title=f"{target_date} 日案（{class_name}）",
+        title=daily_plan_title(target_date, classroom_ref),
         status=DocumentStatus.DRAFT,
         nursery_ref=user.nursery_ref,
         classroom_ref=classroom_ref,
@@ -691,7 +691,6 @@ def generate_simple_daily_plan(data: dict[str, object], user: StaffUser) -> Plan
     except ValueError as exc:
         raise ValueError("target_date must be formatted as YYYY-MM-DD") from exc
     classroom_ref = clean_text(data.get("classroom_ref")) or user.classroom_refs[0]
-    class_name = clean_text(data.get("class_name")) or classroom_ref or "クラス未設定"
     age_class = clean_text(data.get("age_class"))
     owner_name = clean_text(data.get("owner_name")) or user.name
     # The two textarea values include the line break between the draft and an appended example.
@@ -724,7 +723,7 @@ def generate_simple_daily_plan(data: dict[str, object], user: StaffUser) -> Plan
     document = PlanDocument(
         id=0,
         document_type=DocumentType.DAILY_PLAN,
-        title=f"{target_date} 日案（{class_name}）",
+        title=daily_plan_title(target_date, classroom_ref),
         status=DocumentStatus.DRAFT,
         nursery_ref=user.nursery_ref,
         classroom_ref=classroom_ref,

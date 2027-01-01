@@ -341,7 +341,14 @@ def _build_page_context(
         target_day=target_day,
         selected_classroom_id=selected_classroom_id,
     )
-    display_rows = [row for row in scope_rows if _matches_filter(row, selected_filter)]
+    # A status change can remove the very row whose contact form is being
+    # edited. Keep opened rows within the original class and enrolment scope.
+    opened = set(request.headers.get("X-Checks-Open", "").split(",")) if _is_hx_request(request) else set()
+    pinned = {
+        row.child.id for row in scope_rows
+        if str(row.child.id) in opened and not _matches_filter(row, selected_filter)
+    }
+    display_rows = [row for row in scope_rows if row.child.id in pinned or _matches_filter(row, selected_filter)]
     return {
         "request": request,
         "current_user": current_user,
@@ -358,6 +365,7 @@ def _build_page_context(
         "return_query": urlencode({"date": target_day.isoformat(), "layout": selected_layout,
                                    "filter": selected_filter, "classroom_id": selected_classroom_id or ""}),
         "rows": display_rows,
+        "pinned": pinned,
         "grouped_rows": _group_rows(display_rows) if selected_layout == "classroom" else [],
         "action_message": {
             "contact_received": "電話・口頭連絡を記録し、アラームを再確認しました。",
@@ -447,6 +455,8 @@ def record_contact_confirmation(
     else:
         error = "操作を確認してください。"
     if error:
+        if _is_hx_request(request):
+            raise HTTPException(400, error)
         context = _build_page_context(
             request=request, session=session, current_user=current_user, target_day=day,
             selected_layout=_parse_layout(layout), selected_filter=_parse_filter(status_filter),
@@ -462,10 +472,18 @@ def record_contact_confirmation(
     session.flush()
     sync_attendance_alarm(session, child_id=child_id, target_date=day)
     session.commit()
+    notice = "contact_received" if action == "received" else "contact_revoked"
+    if _is_hx_request(request):
+        context = _build_page_context(
+            request=request, session=session, current_user=current_user, target_day=day,
+            selected_layout=_parse_layout(layout), selected_filter=_parse_filter(status_filter),
+            selected_classroom_id=_parse_optional_int(classroom_id), notice=notice,
+        )
+        return templates.TemplateResponse(request, "attendance_checks/_board.html", context)
     return RedirectResponse(_build_redirect_url(
         target_day=day, selected_layout=_parse_layout(layout),
         selected_filter=_parse_filter(status_filter), selected_classroom_id=_parse_optional_int(classroom_id),
-        notice="contact_received" if action == "received" else "contact_revoked",
+        notice=notice,
     ), status_code=303)
 
 

@@ -54,6 +54,7 @@ class ChargeComputation:
 @dataclass(slots=True)
 class ExtendedCareChargeDetail:
     charge_id: int
+    revision: str
     attendance_record_id: int
     target_date: date
     check_in_at: Optional[datetime]
@@ -568,6 +569,16 @@ def _charge_recalculation_snapshot(charge: Optional[ExtendedCareCharge]) -> tupl
     )
 
 
+def charge_revision(charge: ExtendedCareCharge) -> str:
+    """Identify the displayed fee, including a recalculation or a change of reviewer."""
+    return "|".join((
+        str(charge.id), str(charge.attendance_record_id), str(charge.child_id),
+        charge.target_date.isoformat(), charge.updated_at.replace(tzinfo=None).isoformat(),
+        charge.status.value, str(charge.auto_amount), str(charge.final_amount),
+        str(charge.adjustment_amount), str(charge.billing_charge_line_id),
+    ))
+
+
 def confirm_charge(charge: ExtendedCareCharge, staff_name: str) -> None:
     _ensure_not_transferred(charge)
     charge.status = ExtendedCareChargeStatus.confirmed
@@ -805,6 +816,7 @@ def _make_detail(charge: ExtendedCareCharge, record: Optional[AttendanceRecord])
             warning = "翌日03:00を超える降園打刻です"
     return ExtendedCareChargeDetail(
         charge_id=charge.id or 0,
+        revision=charge_revision(charge),
         attendance_record_id=charge.attendance_record_id,
         target_date=charge.target_date,
         check_in_at=record.check_in_at if record else None,

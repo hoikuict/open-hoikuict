@@ -1,0 +1,151 @@
+{% set endpoint = '/parent-accounts/enrollment/named-qr' %}
+{% set current_page = '/parent-accounts/enrollment/new?child_id=' ~ child_id ~ '&guardian_order=' ~ guardian_order %}
+{% set ended = named.state in ['expired', 'cancelled', 'rejected'] %}
+{% macro fields(action) %}
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="child_id" value="{{ child_id }}">
+  <input type="hidden" name="guardian_order" value="{{ guardian_order }}">
+  <input type="hidden" name="registration_id" value="{{ named.registration_id }}">
+  <input type="hidden" name="target" value="{{ named.target }}">
+  <input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{% macro issue(renew=false) %}
+  <form action="{{ endpoint }}" method="post" autocomplete="off" class="nqr-issue">
+    {{ fields('renew' if renew else 'issue') }}
+    {% if renew %}<p>現在の初回登録用QRと6桁の確認コードは無効になります。新しい用紙をお渡しください。</p>{% endif %}
+    <label>初回登録用QRの期限
+      <select name="days" required>
+        <option value="4">4日間（96時間）</option>
+        <option value="3" {% if paper and paper.days == 3 %}selected{% endif %}>3日間（72時間）</option>
+      </select>
+    </label>
+    <label class="nqr-check"><input type="checkbox" name="confirmed" value="yes" required>
+      宛名とメールアドレスが、用紙をお渡しする保護者ご本人のものだと確認しました。</label>
+    <button class="nqr-btn nqr-primary">{{ '用紙を再発行してコードをメール送信' if renew or ended else '用紙を発行してコードをメール送信' }}</button>
+  </form>
+{% endmacro %}
+<div class="nqr">
+  {% if named.test_mode and named.reset_done and named.state == 'ready' %}
+  <section class="rt-block rt-tagged rt-done no-print">
+    <h2 role="status">テスト登録をリセットしました</h2>
+    <p>{{ named.name }} さんの登録メールは {{ email }} のままです。まだメールは送っていません。</p>
+    {% if test_panel %}{% include 'parent_auth/_test_registration_records.html' %}{% endif %}
+  </section>
+  {% endif %}
+  <div class="nqr-layout">
+    <section class="nqr-controls no-print">
+      <nav class="nqr-links" aria-label="保護者の登録">
+        {% if named.test_mode %}<a href="/parent-accounts/{{ named.test_account_id }}/authentication#test-registration">認証管理に戻る</a>{% endif %}
+        <a href="/children/{{ child_id }}">園児詳細</a>
+        {% if current_user.can_manage_child_records %}<a href="/children/{{ child_id }}/edit#family_name">家族プロフィールを編集</a>{% endif %}
+      </nav>
+      <h1>在園児の保護者を追加・招待</h1>
+      {% if named.test_mode %}<p class="rt-mark">テスト用　／　園児台帳の登録内容は変わりません。連絡先の変更申請も作成しません。</p>{% endif %}
+      {% if form_error %}<p class="nqr-error" role="alert">{{ form_error }}</p>{% endif %}
+      {% if notice %}<p class="nqr-ok" role="status">{{ notice }}</p>{% endif %}
+      <nav aria-label="保護者を選択" class="nqr-choices">
+        {% for profile in named.profiles %}
+          <a {% if profile.linked or named.test_mode %}aria-disabled="true"{% else %}href="/parent-accounts/enrollment/new?child_id={{ child_id }}&amp;guardian_order={{ profile.order }}"{% endif %}
+             {% if profile.order == guardian_order %}aria-current="page"{% endif %}>
+            <span>保護者{{ loop.index }}　{{ profile.relationship }}　<small>{{ profile.status_label }}</small></span>
+            <strong>{{ profile.name }}</strong>
+          </a>
+        {% endfor %}
+      </nav>
+      <label class="nqr-field">子どもの名前<input value="{{ child_name }}" readonly></label>
+      <p class="nqr-note">保護者はご本人の登録情報だけを確認します。園児情報の再入力は不要です。</p>
+      <label class="nqr-field">保護者のメールアドレス<input value="{{ email }}" readonly placeholder="台帳にメールアドレスがありません"></label>
+      {% if named.test_mode and named.state == 'finished' %}
+        <p class="nqr-ok">承認済みのテスト登録です。もう一度試す場合は、認証管理でテスト登録をリセットしてください。</p>
+      {% elif named.state == 'pending_review' %}
+        <p class="nqr-ok">提出済みです。初回登録用QRはもう使えません。</p>
+        <a class="nqr-btn nqr-primary" href="{{ named.review_url }}">提出内容を確認する</a>
+      {% elif named.state in ['issued', 'stale'] %}
+        {% if named.state == 'issued' %}
+          <p class="nqr-ok">{{ named.delivery_label }} {% if named.delivery_pending %}<a href="{{ current_page }}">送信状況を更新</a>{% endif %}
+            {% if paper %}<br>初回登録の有効期限　<strong>{{ paper.deadline }}</strong>{% endif %}</p>
+        {% else %}
+          <p class="nqr-error">発行後に台帳の内容が変わりました。宛名と宛先を確認して、用紙を再発行してください。</p>
+        {% endif %}
+        <div class="nqr-actions">
+          {% if paper %}<button type="button" class="nqr-btn nqr-primary" data-nqr-print>用紙を印刷</button>{% endif %}
+          <form action="{{ endpoint }}" method="post" data-confirm="発行を取り消しますか？ お渡しした初回登録用QRと6桁の確認コードが使えなくなります。">
+            {{ fields('cancel') }}
+            <button class="nqr-btn nqr-danger">発行を取り消す</button>
+          </form>
+        </div>
+        {% if paper %}<p class="nqr-note">同じ用紙を印刷しても、メールは再送されません。用紙の再発行で初回登録用QRと6桁が変わります。普段のログイン先は変わりません。</p>{% endif %}
+        {% if email %}<details><summary>用紙を再発行</summary>{{ issue(true) }}</details>{% endif %}
+        {% if named.state == 'issued' %}
+          <h2>園で一緒に登録するとき</h2>
+          <div class="nqr-actions">
+            {% if named.can_view %}
+              <button type="button" class="nqr-btn" data-nqr-open aria-controls="nqr-support" aria-expanded="false" hidden>送信済みコードを確認</button>
+            {% endif %}
+            <form action="{{ endpoint }}" method="post" data-confirm="新しいコードを送りますか？ 前のコードは無効になります。用紙とその有効期限は変わりません。">
+              {{ fields('resend') }}
+              <button class="nqr-btn">コードだけ再送</button>
+            </form>
+          </div>
+          {% if named.can_view %}
+            <div id="nqr-support" hidden>
+              <strong>{{ named.name }} 様</strong><br>{{ email }}
+              <form method="post" action="{{ endpoint }}" autocomplete="off">
+                {{ fields('reveal') }}
+                <label class="nqr-check"><input type="checkbox" name="confirmed" value="yes" required>
+                  ご本人が目の前におり、お名前とメールの宛先を一緒に確認しました。</label>
+                <p class="nqr-error" role="alert" hidden></p>
+                <button class="nqr-btn nqr-primary" disabled>コードを表示</button>
+              </form>
+              <div data-nqr-result hidden>
+                <code dir="ltr"></code>
+                <p class="nqr-note">最長30秒で自動的に隠れます。メールは再送されません。</p>
+              </div>
+              <button type="button" class="nqr-btn" data-nqr-close>閉じる</button>
+            </div>
+          {% else %}
+            <p class="nqr-note">送信済みで未使用の有効なコードだけを確認できます。</p>
+          {% endif %}
+          <p class="nqr-note">コードの再送は前回の送信から60秒以上あけてください。</p>
+        {% endif %}
+      {% elif named.state == 'missing' %}
+        <p class="nqr-info">この方のメールアドレスが未登録です。他の保護者の方には個別に発行できます。</p>
+      {% elif named.state == 'ready' or ended %}
+        {% if ended %}
+          <p class="nqr-error">{{ {'expired': '期限切れ', 'cancelled': '取消済み', 'rejected': '却下済み'}[named.state] }}です。前の初回登録用QRと6桁の確認コードは使えません。</p>
+        {% endif %}
+        <p class="nqr-note">宛先に誤りがあれば、先に家族プロフィールを修正してください。</p>
+        {{ issue() }}
+        {% if named.state == 'ready' and not named.test_mode %}
+          <details><summary>メールだけで初回入力を依頼する</summary>{{ invite_by_email() }}</details>
+        {% endif %}
+      {% endif %}
+      <a href="/parent-accounts/" class="nqr-return">保護者アカウント一覧へ戻る</a>
+    </section>
+    {% if paper %}
+      <aside class="nqr-preview">
+        <strong class="no-print">印刷する用紙　A4縦</strong>
+        <div class="named-qr-paperframe">{% include 'parent_auth/_named_qr_paper.html' %}</div>
+      </aside>
+    {% elif named.state == 'missing' %}
+      <aside class="nqr-guide no-print">
+        <h2>メールが未登録の方へのご案内</h2>
+        <ol>
+          <li>ご本人のメールアドレスを園へお知らせいただきます。</li>
+          <li>園で確認し、家族プロフィールのご本人の欄に登録します。</li>
+          <li>この画面で宛先を再確認してから、用紙とコードを発行します。</li>
+        </ol>
+      </aside>
+    {% elif named.state == 'ready' or ended %}
+      <aside class="nqr-guide no-print">
+        <h2>{{ named.name }} 様の登録手順</h2>
+        <ol>
+          <li>園が個別用紙を発行すると、確認コードがご本人のメールに届きます。</li>
+          <li>用紙を印刷し、宛名を確かめてご本人にお渡しください。</li>
+          <li>ご本人は6桁をメモしてから大きな初回登録用QRを読み取り、コードを入力して登録内容を確認・提出します。</li>
+        </ol>
+        <p class="nqr-note">氏名・カナ・続柄に変更がなければ、園の承認を待たずにパスワード設定メールが届きます。変更した場合は園の承認後に届きます。{% if not named.test_mode %}連絡先の変更は利用開始後に「プロフィール変更申請」で確認します。{% endif %}設定後は用紙右下のQRからログインできます。</p>
+      </aside>
+    {% endif %}
+  </div>
+</div>

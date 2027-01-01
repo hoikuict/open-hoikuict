@@ -138,6 +138,7 @@ class RetryTests(TestCase):
         url = f"/billing/cycles/{self.target_id}/child-charges/table"
         for amount in ("450", "0", "500"):
             result = self.client.post(url, data={
+                "charge_baseline": self.client.get(url.removesuffix("/table")).context["charge_baseline"],
                 f"amount_monthly_meal_{child.id}": amount, f"amount_debit_retry_{child.id}": "0",
             }, follow_redirects=False)
             self.assertEqual(result.status_code, 303)

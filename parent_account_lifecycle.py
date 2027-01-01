@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from models import (
     CredentialActionToken, ParentAccount, ParentAccountStatus, ParentChildLink,
     ParentCredentialProvisioningAudit, ParentRegistrationRequest,
-    ParentRegistrationSession, PasswordCredential, User,
+    ParentRegistrationSession, ParentTestRegistration, PasswordCredential, User,
 )
 from time_utils import ensure_utc, utc_now
 
@@ -63,11 +63,15 @@ def parent_lifecycle_states(session: Session, accounts) -> dict:
     for link in session.exec(select(ParentChildLink).where(ParentChildLink.parent_account_id.in_(ids))).all():
         links.setdefault(link.parent_account_id, []).append((link.child_id, link.relationship_label, link.is_primary_contact))
     result = {}
+    rehearsals = set(session.exec(select(ParentTestRegistration.parent_account_id).where(
+        ParentTestRegistration.parent_account_id.in_(ids), ParentTestRegistration.reset_count > 0,
+    )))
     for account in accounts:
         c = credentials.get(account.id)
         reg = registrations.get(account.id)
         artifacts = sorted(pending.get(c.id, [])) if c else []
         has_password = bool(c and c.password_hash)
+        test_initial = bool(account.id in rehearsals and c and not has_password)
         stopped = account.email_removed or account.status != ParentAccountStatus.active or bool(c and c.disabled_at)
         resume_pending = has_password and any(kind in {"parent_resume", "parent_activate"} for kind, _ in artifacts)
         if account.email_removed:
@@ -92,8 +96,9 @@ def parent_lifecycle_states(session: Session, accounts) -> dict:
         result[account.id] = {
             "code": code, "label": LABELS[code], "revision": revision,
             "child_count": len(links.get(account.id, [])),
-            "can_resume": code == "stopped" and has_password and not account.email_removed and not c.must_change_password,
-            "can_reset_resume": code in {"stopped", "resume_pending"} and has_password and not account.email_removed,
+            "test_initial": test_initial,
+            "can_resume": code == "stopped" and (has_password or test_initial) and not account.email_removed and not c.must_change_password,
+            "can_reset_resume": code in {"stopped", "resume_pending"} and has_password and not account.email_removed and account.id not in rehearsals,
             "requires_reset": bool(c and c.must_change_password),
         }
     return result

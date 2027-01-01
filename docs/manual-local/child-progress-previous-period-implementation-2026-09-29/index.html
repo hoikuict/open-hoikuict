@@ -1,0 +1,72 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>児童票の翌月作成対応 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">児童票の翌月作成対応</h1>
+<p>2026年9月29日の実装記録。当時は開発側へ反映済み・本番未配備。2026年11月1日に<a href="/manual/spec-decisions/#sd-007">SD-007</a>に基づき<a href="/manual/deployment-child-progress-periods-2026-11-01/">実機へ反映</a>した。以下の88件の検証は9月29日当時の結果であり、11月1日の再検証は配備記録を参照。</p>
+<h2 id="_2">実装した動作</h2>
+<ul>
+<li>月次は前月分を初期表示する。10月は9月分、1月は前年12月分、4月は前年度3月分。</li>
+<li>複数月の周期は直近で終了した期間を初期表示する。3か月周期なら10月・11月とも7〜9月分。</li>
+<li>一覧・個人履歴・入力画面で対象月を選択できる。年齢別に周期が混在する一覧では、指定月までに終了する各児童の期間を表示する。個人画面の前後ボタンはその児童の周期単位で移動する。</li>
+<li>一覧の作成状況、新規入力リンク、参考の観察記録は選択期間に連動する。クラス・年齢・状態で絞り込んでも対象月を保持する。</li>
+<li>既存の5項目を維持し、保存済みの下書き・差戻し票は同じ入力画面で再編集する。帳票詳細の編集リンクからもこの画面へ移動する。レビュー中・承認済みの本文は編集できない。</li>
+<li>対象期間と実際の作成日時を別に保持する。再編集で対象期間、作成日時、設定版、児童ID、年度を変えない。作成日時は日本時間で表示する。</li>
+<li>未保存の変更がある状態で期間を切り替える際は、保存して移動／保存せず移動／入力を続ける、を選べる。入力エラーや競合時は本文と根拠の選択を保持する。</li>
+<li>対象期間に在籍していた退園・卒園児を一覧に含める。入園前・退園後の期間では新規作成を受け付けない。</li>
+</ul>
+<h2 id="_3">既存データと同時編集</h2>
+<p>既存票は周期キーだけでなく、児童ID・帳票種別・開始日・終了日で照合する。旧 <code>manual:</code> キーで保存された同一期間の児童票も作成済みとして扱う。新規保存時の周期キーはサーバーで日付から決め、クライアントが送ったキーを信用しない。</p>
+<p>同じ期間の新規保存が重なった場合は既存の一意制約でも保護する。既存票の編集は現在のロック版と編集履歴の仕組みを使用し、先に保存された内容を上書きしない。</p>
+<p>すでに通常キーと手動キーの重複票がある場合は両方を残す。同期間の件数を入力画面で案内し、履歴から各票を確認できる。自動削除・自動統合は行わない。既存票を更新するときに古いキーを書き換える処理もない。</p>
+<p>選択した観察記録の変更も編集履歴に残す。保存済みの根拠が後から非表示・取消等になった場合、画面に出ないことだけを理由に既存の根拠を削除しない。</p>
+<p>DBのテーブル・列・制約の変更、既存データの一括書換えは不要。</p>
+<h2 id="_4">維持した運用条件</h2>
+<ul>
+<li>クラス表示と編集権限は現在のクラス登録・職員担当設定に基づく。過去のクラス所属や担当権限を自動復元する機能は今回追加していない。</li>
+<li>退園・卒園児の在籍期間判定には、園児情報の退園日を使用する。退園日が未登録の場合は、日付を推測して過去期間の新規作成を許可しない。</li>
+<li>周期の計算には現在有効な施設設定を使う。過去票自体の期間・設定版は保持し、履歴から直接開ける。</li>
+</ul>
+<h2 id="_5">検証</h2>
+<p>開発側 <code>C:/python/open-hoikuict</code> で以下を実行し、88件すべて成功。</p>
+<div class="highlight"><pre><span></span><code><span class="n">venv</span><span class="p">/</span><span class="n">Scripts</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-X</span> <span class="n">utf8</span> <span class="n">-m</span> <span class="n">unittest</span> <span class="n">test_child_records</span> <span class="n">test_child_progress_periods</span> <span class="n">test_plan_docs</span> <span class="n">test_monthly_library</span> <span class="n">test_monthly_collaboration</span> <span class="n">test_annual_library</span> <span class="n">test_annual_all_classes</span> <span class="n">test_annual_restore</span> <span class="n">-q</span>
+</code></pre></div>
+<ul>
+<li>新規の回帰テスト19件。月・年・年度の境界、年齢別周期、年度末の短い周期、旧キー、重複防止、競合、権限、承認状態、根拠の保持、退園・卒園、対象外期間、保存後の移動を確認。</li>
+<li>Ruff、JavaScript構文確認、Git差分の空白チェックが成功。</li>
+<li>架空の児童・記録だけを持つ独立したSQLiteで実画面を操作。9月分の入力、未保存時の移動取消、保存して10月へ移動、9月分の再編集、根拠の選択保持を確認。通常幅と390px幅の表示を確認。</li>
+<li>本番DB・本番アプリは変更していない。確認用ブラウザーとローカルサーバーは終了済み。</li>
+<li>既存テスト由来のSQLite接続に関する <code>ResourceWarning</code> は出力されたが、失敗・エラーは0件。</li>
+</ul>
+<h2 id="_6">実装と配備の引き継ぎ</h2>
+<ul>
+<li>本番確認済みベース：<code>12bdc7b2fadeb2874deca779e226ef6c5401b663</code>。</li>
+<li>実装用チェックアウト：<code>C:/python/hoiku-plan-docs/tmp/annual-production/source</code>。</li>
+<li>実装ブランチ：<code>codex/child-progress-previous-period-20260929</code>。</li>
+<li>開発側反映：<code>C:/python/open-hoikuict</code>。変更対象の既存7ファイルが上記本番ベースと一致していることを確認してから、新規5ファイルと合わせて反映した。他の作業中のファイルは変更していない。</li>
+<li>反映前の退避：<code>C:/python/hoiku-plan-docs/tmp/child-progress-implementation/main-before/</code>。</li>
+<li>ファイルごとの反映前後SHA-256：同ディレクトリの <code>main-sync-manifest.json</code> と <code>main-applied.json</code>。</li>
+<li>テストログ：<code>C:/python/hoiku-plan-docs/tmp/child-progress-main-regression-result.txt</code>。</li>
+<li>実画面確認用：<code>tools/child_progress_preview.py</code>。本番データを読み込まず、架空データを使い <code>127.0.0.1:8802</code> で起動する。</li>
+</ul>
+<p>本番配備時は、その時点の配備版と今回のベースを再照合し、本番専用の機能と定期バックアップ設定を保持する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -109,9 +109,9 @@ class StaffRoomRouterTests(unittest.TestCase):
         self.assertIn("返信 1件", response.text)
         self.assertIn('data-reply-level="low"', response.text)
         self.assertIn("from-indigo-50", response.text)
-        self.assertIn("data-focus-reply-input", response.text)
-        self.assertIn("thread-reply-body", response.text)
-        self.assertIn("scrollIntoView", response.text)
+        self.assertNotIn("data-focus-reply-input", response.text)
+        # Focus/scroll now live in the external controller, verified in the browser.
+        self.assertIn('/static/js/staff-timeline-search.js?v=', response.text)
         self.assertNotIn("返信は一覧に出さない", response.text)
         self.assertNotIn("ひよこ組", response.text)
         self.assertNotIn("りす組", response.text)
@@ -121,10 +121,11 @@ class StaffRoomRouterTests(unittest.TestCase):
         self.assertIn('/children', response.text)
         self.assertIn('/staff-rooms/', response.text)
         self.assertIn('/staff/login', response.text)
-        self.assertIn("職員を選択する", response.text)
+        self.assertIn("ログインしてください", response.text)
         self.assertNotIn('/staff/logout', response.text)
-        self.assertIn('hx-get="/staff-rooms/partials/timeline"', response.text)
-        self.assertIn('hx-trigger="every 5s"', response.text)
+        self.assertIn('id="timeline-arrival"', response.text)
+        self.assertIn('id="timeline-more"', response.text)
+        self.assertNotIn('hx-trigger="every 5s, timelineChanged from:body"', response.text)
 
     def test_timeline_partial_reflects_new_parent_messages(self):
         first_response = self.client.get("/staff-rooms/partials/timeline")
@@ -136,6 +137,24 @@ class StaffRoomRouterTests(unittest.TestCase):
         second_response = self.client.get("/staff-rooms/partials/timeline")
         self.assertEqual(second_response.status_code, 200)
         self.assertIn("あとから追加された親メッセージ", second_response.text)
+
+    def test_reply_promotes_parent_in_home_and_full_partial_and_poll_preserves_form(self):
+        old = self._create_message(room_id=self.room_a_id, body='古い連絡', created_at=utc_now()-timedelta(days=1))
+        recent = self._create_message(room_id=self.room_b_id, body='新しい連絡')
+        response = self.client.post(f'/staff-rooms/threads/{old}/replies', data={'body': '新しい返信'}, headers={'HX-Request': 'true'})
+        self.assertEqual(response.headers['HX-Trigger'], 'timelineChanged')
+        for url in ['/staff-rooms/partials/home-timeline', '/staff-rooms/partials/timeline']:
+            page = self.client.get(url)
+            self.assertEqual(page.status_code, 200)
+            self.assertLess(page.text.index(f'data-message="{old}"'), page.text.index(f'data-message="{recent}"'))
+        home = self.client.get('/staff-rooms/partials/home-timeline').text
+        self.assertIn('class="home-body"', home)
+        self.assertIn('aria-label="返信1件を開く"', home)
+        poll = self.client.get(f'/staff-rooms/threads/{old}?messages_only=1', headers={'HX-Request': 'true'}).text
+        self.assertIn('新しい返信', poll)
+        self.assertIn('最新返信', poll)
+        self.assertNotIn('name="body"', poll)
+        self.assertNotIn('name="attachments"', poll)
 
     def test_thread_reply_post_binds_to_parent_and_saves_attachments(self):
         parent_message_id = self._create_message(room_id=self.room_a_id, body="親メッセージ")
@@ -162,9 +181,13 @@ class StaffRoomRouterTests(unittest.TestCase):
         self.assertIn('data-reply-level="medium"', response.text)
         self.assertIn("from-indigo-100", response.text)
         self.assertIn('hx-swap-oob="outerHTML"', response.text)
-        self.assertIn('hx-trigger="every 5s[!(document.activeElement && document.activeElement.closest(\'#thread-panel form\'))]"', response.text)
-        self.assertIn("object-contain", response.text)
-        self.assertIn("max-h-full max-w-full", response.text)
+        self.assertIn('id="thread-content"', response.text)
+        self.assertNotIn('hx-trigger="every 5s, timelineChanged from:body"', response.text)
+        self.assertIn('data-thread-arrival', response.text)
+        self.assertIn('id="thread-scroll"', response.text)
+        self.assertIn("data-timeline-photo", response.text)
+        self.assertIn("/static/css/timeline-photos.css?v=", response.text)
+        self.assertIn('class="timeline-photo"', response.text)
 
         with Session(self.engine) as session:
             replies = session.exec(
@@ -241,6 +264,35 @@ class StaffRoomRouterTests(unittest.TestCase):
         self.assertEqual(create_response.status_code, 403)
         self.assertEqual(reply_response.status_code, 403)
         self.assertIn("閲覧専用", room_response.text)
+
+
+    def test_search_pages_and_partial_include_reply_matches_for_read_only_staff(self):
+        parent = self._create_message(room_id=self.room_a_id, body='元の連絡')
+        reply = self._create_message(room_id=self.room_a_id, body='遠足のＡＢＣ', parent_message_id=parent)
+        other = self._create_message(room_id=self.room_b_id, body='別の連絡')
+        self.current_user = StaffUser(role=Role.VIEW_ONLY, name='検索閲覧者')
+        for path in ['/staff-rooms/', '/staff-rooms/partials/timeline']:
+            response = self.client.get(path, params={'q': '遠足 abc'})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertIn(f'data-message="{parent}"', response.text)
+            self.assertNotIn(f'data-message="{other}"', response.text)
+            self.assertIn(f'data-search-hit="{reply}"', response.text)
+            self.assertNotIn('data-message-form', response.text)
+        self.assertEqual(self.client.get('/staff-rooms/', params={'q': 'x'*201}).status_code, 422)
+        self.assertEqual(self.client.post('/staff-rooms/messages?q=abc', data={'body': '禁止'}).status_code, 403)
+
+    def test_search_ajax_post_and_failure_preserve_filtered_list_and_input_contract(self):
+        headers = {'HX-Request': 'true'}
+        response = self.client.post('/staff-rooms/messages?q=遠足', data={'body': '遠足の持ち物'}, headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['HX-Trigger'], 'messagePosted')
+        self.assertIn('data-query="遠足"', response.text)
+        self.assertIn('data-count="1"', response.text)
+        failed = self.client.post('/staff-rooms/messages?q=遠足', data={'body': ' '}, headers=headers)
+        self.assertEqual(failed.status_code, 422)
+        self.assertIn('detail', failed.json())
+        with Session(self.engine) as session:
+            self.assertEqual(len(session.exec(select(Message)).all()), 1)
 
 
 if __name__ == "__main__":

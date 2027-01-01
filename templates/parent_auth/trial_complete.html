@@ -1,0 +1,23 @@
+{% extends "parent_auth/base.html" %}
+{% set trial_mode = true %}
+{% block title %}【テスト用】パスワード設定{% endblock %}
+{% block content %}
+<h1>パスワード設定</h1>
+<p class="practice-status">テスト専用です。ここで入力したパスワードは保存されず、普段のログインは変わりません。</p>
+<p class="muted">普段とは違うテスト用のパスワードを、8文字以上128文字以内で入力してください。</p>
+{% if form_error %}<p class="error" role="alert">{{ form_error }}</p>{% endif %}
+{% if notice %}<p class="success" role="status">{{ notice }}</p>{% endif %}
+<form method="post" action="/parent-portal/register/trial/complete" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="trial_id" value="{{ trial_id }}">
+  <label>新しいパスワード<input type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password" data-password-field></label>
+  <label>確認用パスワード<input type="password" name="password_confirmation" minlength="8" maxlength="128" required autocomplete="new-password" data-password-field></label>
+  <label class="password-visibility"><input type="checkbox" data-password-toggle><span>入力したパスワードを表示</span></label>
+  <button type="submit">パスワードを設定する</button>
+</form>
+<form method="post" action="/parent-portal/register/trial/exchange" data-trial-exchange hidden>
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="token">
+</form>
+<script src="{{ static_asset_url('js/parent-trial-token.js') }}"></script>
+{% endblock %}

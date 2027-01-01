@@ -15,6 +15,7 @@ from ..services.weekly_library import (VERSION, CONTEXT_LABELS, SaveInput, blank
     month_weeks, parse_month, sheet_key, to_document, week_date)
 from ..store import ConcurrentUpdateError, DocumentRepositoryDep
 from ..services.weekly_review import owner_error
+from ..services import reflection_reviews
 from ..templating import render_template
 
 router = APIRouter(tags=['weekly-library'])
@@ -58,7 +59,11 @@ def _record(user, repository, classroom_id, start, age):
             'sheet': sheet, 'owner_name': document.owner_name if document else user.name,
             'status': document.status.value if document else 'empty',
             'status_label': document.status_label if document else '未作成',
-            'editable': user.can_edit and (document is None or document.can_edit_body)}
+            'editable': user.can_edit and (document is None or document.can_edit_body),
+            'reflection': (reflection_reviews.state(repository.session, document, reflection_reviews.WEEKLY_PERIOD)
+                           if document else {'values': [''], 'version': 0, 'status': 'draft', 'label': '下書き',
+                                             'locked': False, 'review_id': None, 'comment': ''}),
+            'reflection_editable': user.can_edit and (document is None or document.status != DocumentStatus.ARCHIVED)}
 
 
 def _context(user, repository, classroom_id, month, age):
@@ -130,6 +135,8 @@ def save(payload: SaveInput, request: Request, user: CurrentUser, repository: Do
             classroom, document = _scope(user, repository, payload.classroom_id, item.week_start, payload.age, item.document_id)
             if (document is not None and item.document_id is None) or (document and not document.can_edit_body):
                 raise HTTPException(409, 'この週案は作成済み、または閲覧のみです。入力を保持したまま再確認してください')
+            if document and item.sheet.reflection != document.weekly_sheet.get('reflection', ''):
+                raise HTTPException(409, '反省は各週の「反省を保存」から保存してください。入力を保持したまま最新版を確認してください')
             if message := owner_error(item.owner_name):
                 raise HTTPException(422, f'{item.week_start}からの週：{message}')
             if set(item.sheet.context) - set(CONTEXT_LABELS) or any(len(v) > 20000 for v in item.sheet.context.values()):

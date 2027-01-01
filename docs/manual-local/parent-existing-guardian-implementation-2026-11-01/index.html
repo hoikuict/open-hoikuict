@@ -1,0 +1,55 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>在園児の保護者追加・招待の入力範囲の修正 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">在園児の保護者追加・招待の入力範囲の修正</h1>
+<p>2026-11-01 JST。<a href="/manual/spec-decisions/#sd-005">SD-005</a>で、ユーザーが<a href="/manual/parent-existing-guardian-proposal-2026-11-01/">モック</a>を確認し「両方に適用して実装」を選択したことに基づく実装。同日、ユーザーの依頼により実機へ反映済み。<a href="/manual/deployment-parent-guardian-2026-11-01/">実機配備記録</a>を参照。以下の検証欄は実装時点の結果。</p>
+<h2 id="_2">変更した動作</h2>
+<p>「この保護者を招待」「新しい保護者を追加」の両方で、在園児への招待先を「保護者アカウントの登録」に変更した。対象園児は氏名の確認だけとし、保護者本人の姓・名・カナ2欄・続柄・電話を必須、勤務先・勤務先住所・勤務先電話を任意とする。19項目・必須13項目から9項目・必須6項目になった。</p>
+<p>園児の氏名・カナ・生年月日・入園予定日、自宅住所・電話、健康情報、2人目の保護者は入力・更新対象にしない。新入園と共通QRからの申請は従来の入力を維持する。</p>
+<p>画面を隠すだけでなく、提出時の検証と承認時の更新も本人情報だけに限定した。保護者のPOSTで園児ID・保護者枠・入力範囲を指定しても採用せず、招待に保存された対象を使用する。余分な園児項目・家族項目・別保護者の項目は申請に保存しない。</p>
+<p>本人情報は園の承認後に反映し、選んだ園児だけの閲覧権限を付ける。園児プロフィールを再検証・書換えする処理を通さず、氏名・日付・健康情報・照合用氏名を保持する。本人以外のプロフィール、既存の任意の勤務先情報、家族共通の住所・電話、きょうだいの閲覧権限も保持する。</p>
+<p>招待メールと管理者の招待説明を本人情報の入力に合わせ、承認画面では今回提出された9項目を表示する。確認理由・確認済みチェック・承認・却下の操作は維持する。</p>
+<h2 id="_3">互換性と操作</h2>
+<ul>
+<li><strong>発行済み・未提出の招待</strong>：対象園児が決まっている個別招待は、更新後の画面から本人9項目で提出できる。再招待は不要。古い画面から余分な項目が送られても本人情報だけを保存する。</li>
+<li><strong>提出済みの旧形式申請</strong>：既存の提出内容を変更しない。承認画面に旧形式と明示し、提出時の入力範囲と既存の承認処理を維持する。新しい申請を旧形式に読み替えないため、サーバーが保存時に <code>submitted_data._input_scope = guardian_only_v1</code> を記録する。クライアントからこの値を受け付けない。</li>
+<li><strong>新入園・共通QR</strong>：既存の画面・必須項目・確認方法を維持。新入園の個別招待は28項目、必須13項目。保護者POSTによる本人限定形式への切替はできない。</li>
+<li><strong>園児詳細からの初回入力依頼</strong>：同じ在園児向け個別招待なので、本人情報の登録に限定する。園児・自宅・健康情報の補完や訂正は、従来の園児編集・承認付きプロフィール変更申請を使う。既に提出済みの補完申請は上記の旧形式として残る。</li>
+<li><strong>エラーと取消</strong>：入力エラーは本人の入力を保持する。「入力をやめる」で確認を表示し、取消なら入力を保持、終了なら入力欄を画面から除去する。終了はHTTP通信・DB更新・招待取消をしない。JavaScript無効時には取消ボタンを表示せず、通常のフォーム送信は利用できる。</li>
+<li><strong>期限・再送</strong>：招待24時間、入力画面2時間、提出1回、再送による旧招待・入力セッションの失効を維持する。</li>
+<li>DBスキーマ変更、既存申請の一括更新、依存パッケージ追加はない。</li>
+</ul>
+<h2 id="_4">検証・再現資料</h2>
+<p>追加13テストでは両方の招待からの実際のHTTP操作を使い、本人9項目だけで提出・承認できること、余分なPOST項目の破棄、承認前の台帳保持、他の保護者・きょうだい・健康情報・照合用氏名の保持、必須6項目、旧申請の承認、新規入園の必須条件、再送・二重提出・二重承認、HTMLエスケープを検証した。</p>
+<p>関連する初回登録・家族同期・権限・CSRF・共通QR・メール・利用状態の<strong>152テスト成功</strong>、失敗・スキップ0。既存のTestClient関連の非推奨警告2件あり。集計は <code>verification-parent-existing-guardian-2026-11-01.json</code> に保存。全体テストを再実行したものではない。変更したPythonのRuffと差分の空白検査にも成功。</p>
+<p>実際のルーターから、架空データと一時的なインメモリDBで入力・エラー・提出確認画面を生成した。ブラウザーで合意済みモックと本人9項目の名前・順序・型・必須条件・ラベルを照合し、入力エラー保持、取消確認の取消・終了、フォーム送信項目、390px幅を確認した。外部通信と書込みHTTPリクエストは0件。画像を目視確認済み。</p>
+<ul>
+<li>作業場所：<code>C:\python\open-hoikuict</code>、<code>main</code> / <code>ab947ba718a8d2c64da66e2cafb255f01cda14ad</code>、未コミット差分。既存の他機能の変更を保持。</li>
+<li>本体：<code>parent_enrollment.py</code>、<code>parent_auth.py</code>、<code>routers/parent_auth.py</code>、<code>templates/parent_auth/enrollment.html</code>・<code>enrollment_invite.html</code>・<code>admin.html</code>、<code>static/js/parent-guardian-registration.js</code>。</li>
+<li>新規テスト：<code>test_parent_guardian_registration.py</code>。旧仕様の住所・生年月日更新を期待していた関連テストは、今回合意した保持動作へ変更。</li>
+<li>画面生成・検証：<code>tools/verify_parent_guardian_render.py</code>、<code>tools/verify_parent_guardian_browser.cjs</code>。</li>
+<li>一時的な画像・応答：<code>.local-dev/parent-guardian-registration-verification/</code>。テストログ：<code>.local-dev/parent-guardian-registration-tests.log</code>。</li>
+<li>本体・文書のハッシュと確認結果：<code>verification-parent-existing-guardian-2026-11-01.json</code>。合意済みモックのファイルは上書きしていない。</li>
+</ul>
+<p>実装作業では実機のデータ・招待・メール送信を操作していない。配備時は、その時点の更新記録と稼働版を確認し、本番専用の既存機能を保持する版へ取り込む。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

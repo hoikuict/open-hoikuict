@@ -19,6 +19,9 @@ backups
 .agents
 .codex
 .local-dev
+private_extensions
+tools/staff-lunch-preview
+tools/garden-manual-preview
 .ruff_cache
 data
 storage

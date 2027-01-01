@@ -1,0 +1,19 @@
+{% extends "parent_auth/base.html" %}
+{% set trial_mode = true %}
+{% block title %}【テスト用】パスワード設定の案内{% endblock %}
+{% block content %}
+<h1>テスト用のパスワード設定</h1>
+<p class="practice-status">普段のパスワード、ログイン状態、閲覧権限、園児台帳は変わりません。</p>
+{% if form_error %}<p class="error" role="alert">{{ form_error }}</p>{% endif %}
+{% if notice %}<p class="success" role="status">{{ notice }}</p>{% endif %}
+<p id="message" role="status">リンクを開けない場合は、同じメールのテスト用登録コードを貼り付けてください。</p>
+<form method="post" action="/parent-portal/register/trial/exchange" autocomplete="off" data-trial-exchange>
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <label for="registration-token">登録コードまたはメールのリンク</label>
+  <input id="registration-token" name="token" type="text" required maxlength="2048" autocomplete="off"
+         autocapitalize="none" spellcheck="false" aria-describedby="registration-help">
+  <p id="registration-help" class="muted">最新のテスト用メールからコピーしてください。リンクと登録コードは24時間有効です。</p>
+  <button type="submit">登録コードを確認</button>
+</form>
+<script src="{{ static_asset_url('js/parent-trial-token.js') }}"></script>
+{% endblock %}

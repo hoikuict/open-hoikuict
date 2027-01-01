@@ -10,7 +10,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
-from family_emergency import load_orders
+from family_emergency import staff_order_context
 
 from auth import get_current_staff_user
 from daily_contact_reply_fields import (
@@ -227,9 +227,7 @@ def _detail_response(request, session, current_user, child_id, day, classroom_id
     draft = reply.pending_draft if reply and reply.pending_draft is not None else None
     message = draft.get("message", "") if draft is not None else (reply.message or "" if reply else "")
     return templates.TemplateResponse(request, "daily_contacts/detail.html", {
-        "emergency": load_orders(session, child, day, legacy=not entry or
-                                 (entry.extra_data or {}).get("submitted_family_id", child.family_id) == child.family_id),
-        "emergency_day": day,
+        **staff_order_context(session, child, day=day, entry=entry),
         "current_user": current_user, "target_date": day, "target_date_value": day.isoformat(),
         "selected_classroom_id": classroom_id, "selected_sort": sort, "selected_view": _normalize_view(view),
         "list_url": f"/daily-contacts/?{_daily_contact_query(day, classroom_id, sort, view=view)}",
@@ -302,10 +300,12 @@ def save_daily_contact_reply(request: Request, child_id: int,
     attempted = {"nap_time": reply_nap_time, "temperature": reply_temperature,
                  "bowel_movement": reply_bowel_movement, "appetite": reply_appetite, "message": reply_message}
     error = ""
+    error_field = None
     if action not in {"draft", "publish"}:
         error = "保存方法が不正です。"
     elif reply_temperature.strip().startswith(".") or reply_temperature.strip().endswith("."):
         error = "体温の整数と小数を両方選ぶか、体温をクリアしてください。"
+        error_field = "reply_temperature"
     elif action == "publish" and not any(value.strip() for value in attempted.values()):
         error = "公開する内容を1つ以上入力してください。"
     elif any(len(value) > 10000 for value in attempted.values()):
@@ -316,10 +316,14 @@ def save_daily_contact_reply(request: Request, child_id: int,
     expected = reply.updated_at.isoformat() if reply else "new"
     if revision is not None and revision != expected:
         error = "別の職員が更新しています。入力内容は残しています。最新の内容を別画面で確認してから保存してください。"
+        error_field = None
     if error:
         if request.headers.get("X-Reply-Request") == "1":
             from fastapi.responses import JSONResponse
-            return JSONResponse({"detail": error}, status_code=409 if revision is not None and revision != expected else 400)
+            payload = {"detail": error}
+            if error_field:
+                payload["field"] = error_field
+            return JSONResponse(payload, status_code=409 if revision is not None and revision != expected else 400)
         return _detail_response(request, session, current_user, child_id, day, scope, ordering,
                                 attempted=attempted, error=error, status_code=400, view=view)
     values = reply_values_from_mapping({"reply_" + key: value for key, value in attempted.items()})

@@ -1,0 +1,79 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GitHubの検証済み最新版を取得するインストーラー | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="github">GitHubの検証済み最新版を取得するインストーラー</h1>
+<p>2026-09-23。ユーザーの「その方式に合わせたインストーラーを作って」に基づく変更。操作モックを試した後、「この流れで実装を進める」と回答済み。</p>
+<h2 id="_1">要望と対象</h2>
+<ul>
+<li>要望：新しいPCへ導入する際、GitHubから検証済みの最新版を取得する。</li>
+<li>対象：既存のWindows 11 x64向けローカル試用を引き継ぐ。Git・Pythonの個別導入は不要。管理者の名前・メール・パスワード・確認、および保存場所・ポート・ログインID・作成理由・実行者・承認者を保持。</li>
+<li>通常の本体更新は配布版の更新で対応する。導入済み環境は保存した版を起動する。既存環境の上書き更新、園内公開設定、Linux実行ファイルは今回の対象に含めない。</li>
+<li>基準となる業務アプリ：本番配備済み <code>06951a6eed379536e1791d4abdcf775ecd799a99</code>。保護者の停止・再開、初期台帳、家庭アーカイブ、復元等を含む。開発中main全体で置き換えない。</li>
+</ul>
+<h2 id="_2">合意した操作</h2>
+<ol>
+<li>新規導入画面を開くと最新版を確認する。公開版・OS・導入アプリとの互換性を確認できるまで進めない。</li>
+<li>版番号、取得元、ダウンロードサイズと変更内容を表示する。管理者情報を入力し、確認画面へ進む。</li>
+<li>「ダウンロードして準備」で表示中の版を取得し、検証、展開、設定・管理者作成、起動確認を行う。初回情報を入力しただけでは保存しない。</li>
+<li>確認後に配布版が変わった場合は新しい版を表示して再確認する。版の一致にはrelease IDとasset ID・サイズ・SHA-256を含める。</li>
+<li>通信失敗は入力を保持して再試行できる。未公開・非対応OS・古い導入アプリ・配布ファイルの不一致を分けて案内する。</li>
+<li>中断時はこの試行が作った準備フォルダーだけを片付ける。既存環境やデータは変更しない。完了後は保存先の実行ファイルから起動する。</li>
+</ol>
+<p>モック：<code>tools/github-installer-preview/</code>、<code>http://127.0.0.1:18847/</code>。版番号・通信・導入処理は架空で、DB・外部通信・保存処理に接続しない。</p>
+<h2 id="_3">配布の仕様</h2>
+<p>配布元は既存の公開リポジトリ <code>hoikuict/open-hoikuict</code> に固定する。2026-09-23に最初の配布版 v2026.9.23.1 を公開した。</p>
+<ul>
+<li>最新版の取得：GitHub REST APIの <code>/repos/hoikuict/open-hoikuict/releases/latest</code>。公開済みでdraft・prereleaseでない版を使う。</li>
+<li>添付：<code>OpenHoikuICT.exe</code>、<code>OpenHoikuICT-windows-x64.json</code>、<code>OpenHoikuICT-windows-x64.zip</code>。</li>
+<li>JSON：本体のcommit、OS・アーキテクチャ、導入／起動プロトコル、ZIPのサイズ・SHA-256、全ファイルのSHA-256。</li>
+<li>HTTPSのGitHubと配布CDNだけへ接続する。利用者にGitHub認証やトークンの入力を求めない。</li>
+<li>GitHub APIのasset digestでJSONを検証し、JSONとAPIが示すZIPのサイズ・ハッシュが一致する場合だけ取得する。取得したZIPと展開ファイルも照合する。</li>
+<li>配布用ビルドは変更がコミット済みの専用ソースから作る。未追跡の新機能が欠落するビルドや、未コミットの差分を含む配布を拒否する。</li>
+</ul>
+<p>GitHubの公式仕様：Releases API、Release assets API。</p>
+<h2 id="_4">検証と結果</h2>
+<p>境界テスト17件、Ruff、JavaScript構文の確認が成功。Windowsの長い保存先で展開が止まるケースを修正し、配布ファイル一覧から準備中のパス長を事前検査する。標準の保存先を使えばWindows全体の長いパス設定を変更する必要はない。</p>
+<p>最終ビルド（ソース <code>28d551436d57af8bd80fd9d1188461e9b9a1864f</code>）はWindows 11 x64上で実機検証を完了した。</p>
+<ul>
+<li>弱いパスワードの拒否と準備用フォルダーの巻戻し、既存環境の上書き拒否。</li>
+<li>架空の管理者での実HTTPログイン、healthz、クラス登録、停止、導入先の実行ファイルからの再起動・再ログイン・登録内容の保持。</li>
+<li>設定鍵の保持、Argon2ハッシュ、管理者作成監査1件、園児・家庭のデモデータ混入なし。</li>
+<li>初期台帳と保護者アカウント一覧の表示。業務アプリの全機能を新規PCで再受入したものではない。</li>
+<li>最終実行ファイルの画面で管理者・導入記録の全入力欄、中断・再開時の入力保持、終了処理を確認。</li>
+<li>最終実行ファイルから公開GitHub APIへの接続と、Release未公開時の案内を確認。ネット接続不可の場合も「次へ」を無効にし、再試行を案内する。</li>
+<li>ZIPのファイル一覧から、本番DB・運用環境の.envが含まれないことを確認。従来の配布用文例SQLite 2点だけを含む。</li>
+</ul>
+<p>配布物は <code>dist/OpenHoikuICT-Online-Setup-v2026.9.23.1/</code>。実行ファイルは9,416,289 bytes、本体ZIPは73,542,796 bytes。ZIPのSHA-256は <code>3d7046b85c9c8943fcb19110ed52b3e620b3457f4d9ec80a9e53063b4b2229d8</code>。</p>
+<p>ユーザーの公開承認後、専用ブランチ <code>codex/github-installer-20260923</code> へ最終修正を送信し、3点の添付ファイルをGitHub側のdigestと照合して公開した。Release IDは <code>394172493</code>、タグのソースは <code>28d551436d57af8bd80fd9d1188461e9b9a1864f</code>。本番環境の変更やmainへのマージは行っていない。</p>
+<p>認証なしで公開された実行ファイルを取得し、ローカル検証済みファイルとのSHA-256一致を確認した。実画面の版番号・サイズ・変更内容の表示も確認済み。</p>
+<p>公開先から取得した実行ファイルで、最新Releaseの選択、配布情報・本体の取得とハッシュ照合、新規導入、実HTTPログイン、クラス保存、停止・再起動、保存データの保持まで成功。導入された版が <code>v2026.9.23.1</code>、ソースが <code>28d5514</code> であることも導入記録と照合した。検証スクリプトは終了コード0。オンライン試験では同一最終ビルドで確認済みの弱いパスワード巻戻しを省略し、重複したダウンロードを避けた。</p>
+<p>配布フォルダーの <code>verification.json</code> と <code>SHA256SUMS.txt</code> に検証結果と各ファイルのハッシュを保存した。</p>
+<h2 id="_5">配布版を作る手順</h2>
+<p>本番機能を含む専用チェックアウトで、変更をコミットしてから次を実行する。各パスは絶対パスで指定する。検証先には階層の浅い専用フォルダーを選ぶ。</p>
+<div class="highlight"><pre><span></span><code><span class="p">./</span><span class="n">scripts</span><span class="p">/</span><span class="n">build_windows_installer</span><span class="p">.</span><span class="n">ps1</span> <span class="n">-Runtime</span> <span class="p">&lt;</span><span class="n">Python3</span><span class="p">.</span><span class="n">12-x64</span><span class="p">&gt;</span> <span class="n">-BuildPython</span> <span class="p">&lt;</span><span class="n">build-venv</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span><span class="p">&gt;</span> <span class="n">-SitePackages</span> <span class="p">&lt;</span><span class="n">build-venv</span><span class="p">/</span><span class="n">Lib</span><span class="p">/</span><span class="n">site-packages</span><span class="p">&gt;</span> <span class="n">-Output</span> <span class="p">&lt;</span><span class="nb">new-output</span><span class="p">&gt;</span> <span class="n">-VerificationWorkspace</span> <span class="p">&lt;</span><span class="n">short-test-folder</span><span class="p">&gt;</span> <span class="n">-ReleaseTag</span> <span class="n">v2026</span><span class="p">.</span><span class="n">9</span><span class="p">.</span><span class="n">23</span><span class="p">.</span><span class="n">1</span>
+</code></pre></div>
+<p>このコマンドは境界テスト、実行ファイル・配布データの生成、架空の管理者での実導入・ログイン・再起動を順に行い、失敗した場合は止まる。全て成功した後に3点の添付ファイルをReleaseへ登録し、アップロード後のdigestを照合してから公開する。</p>
+<p>公開後には、生成した実行ファイルを使って実際の取得元から導入する。</p>
+<div class="highlight"><pre><span></span><code>python scripts/verify_beta_bundle.py --bundle &lt;output/bundle&gt; --workspace &lt;short-test-folder&gt; --online --skip-weak-password
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -1,0 +1,26 @@
+.notice-target-panel{border:2px solid #c7d2fe!important;border-radius:10px;padding:20px!important;background:#fafbff}
+.notice-target-panel h2{font-size:18px}
+.notice-target-summary{border:1px solid #a5b4fc;border-left:5px solid #6366f1;padding:14px 16px;border-radius:7px;background:#eef2ff;margin:16px 0;color:#312e81;overflow-wrap:anywhere}
+.notice-target-summary strong{display:block;font-size:18px;line-height:1.6}
+.notice-target-summary p{font-size:13px;margin-top:5px}
+.notice-target-summary.is-all{border-color:#c98520;background:#fff8e9;color:#744510}
+.notice-target-summary.is-invalid{border-color:#e11d48;background:#fff1f2;color:#9f1239}
+.notice-target-hint{font-size:12px;margin-top:6px;color:#475569}
+.notice-field-error{color:#be123c;font-size:13px;line-height:1.6;margin-top:7px;font-weight:600}
+.notice-field-invalid{border:2px solid #e11d48!important;background:#fff8fa!important}
+.notice-validation-summary{border:1px solid #fda4af;border-left:5px solid #e11d48;border-radius:7px;background:#fff1f2;padding:15px;margin:18px 0;color:#9f1239;width:100%;overflow-wrap:anywhere}
+.notice-validation-summary strong{display:block;margin-bottom:8px}
+.notice-validation-summary button,.notice-validation-summary a{display:block;text-align:left;text-decoration:underline;padding:4px 0}
+.notice-dialog{max-width:min(92vw,540px);border:1px solid #cbd5e1;border-radius:12px;padding:24px;box-shadow:0 12px 50px #17203340}
+.notice-dialog::backdrop{background:#17203380}
+.notice-dialog h2{font-size:20px;font-weight:700;margin-bottom:14px}
+.notice-dialog p{margin:12px 0}
+.notice-dialog-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.notice-dialog button{border:1px solid #94a3b8;border-radius:5px;padding:9px 12px;background:#fff}
+#notice-stay{background:#4f46e5;color:#fff;border-color:#4f46e5}
+#notice-form [hidden]{display:none!important}
+#notice-form input,#notice-form select,#notice-form textarea,#notice-preview input,#notice-preview textarea{max-width:100%;min-width:0}
+#notice-editor{overflow-wrap:anywhere}
+#notice-form button:focus-visible,#notice-form select:focus-visible,.notice-validation-summary:focus-visible,.notice-dialog button:focus-visible{outline:3px solid #c88721;outline-offset:3px}
+#notice-form[aria-busy=true] button[type=submit],#notice-preview[aria-busy=true] button[type=submit]{opacity:.5}
+@media(max-width:480px){#notice-form{padding:16px}.notice-target-panel{padding:14px!important}.notice-target-summary strong{font-size:17px}.notice-target-panel h2{font-size:17px}}

@@ -1,0 +1,65 @@
+{% macro registration_step(number, action, detail) -%}
+  <div class="sheet-step">
+    <div class="sheet-index">{{ number }}</div>
+    <div>
+      <div class="sheet-action">{{ action }}</div>
+      <div class="sheet-detail">{{ detail }}</div>
+    </div>
+  </div>
+{%- endmacro %}
+<div class="named-qr-paper" lang="ja" role="document" aria-label="印刷用の保護者登録のご案内">
+  <div class="sheet-head">
+    <div class="sheet-brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 29Q19 12 4 10Q2 22 16 22M16 21Q14 4 30 4Q31 19 16 21" fill="#19786c"/>
+        <path d="M16 29Q14 18 23 12" fill="none" stroke="#19786c" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="10" cy="5" r="3.5" fill="#efbb42"/>
+      </svg>
+      オープン保育ICT
+    </div>
+    <div class="sheet-title">{% if trial %}【テスト用】{% endif %}保護者登録のご案内</div>
+    <div class="sheet-name{% if paper.name|length > 40 %} sheet-name-long{% elif paper.name|length > 15 %} sheet-name-medium{% endif %}">{{ paper.name }}<span>様</span></div>
+    <svg class="sheet-flower" viewBox="0 0 138 132" aria-hidden="true">
+      <path d="M80 121Q62 90 86 44M69 90Q47 87 36 64M77 112Q84 93 111 79" stroke="#237667" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+      <path d="M72 95Q39 94 39 110Q53 125 72 95M77 107Q85 65 129 71Q120 104 77 107" fill="#358977"/>
+      <path d="M71 78Q43 66 53 37Q82 47 71 78M42 75Q25 51 8 64Q11 85 42 75" fill="#95c8a6"/>
+      <g transform="translate(87 33) rotate(15)" fill="#f6c854">
+        {% for angle in range(0, 360, 60) %}
+          <ellipse cy="-17" rx="11" ry="14" transform="rotate({{ angle }})"/>
+        {% endfor %}
+        <circle r="11" fill="#fff4d4"/>
+      </g>
+      <circle cx="31" cy="46" r="11" fill="#e99570"/>
+      <circle cx="19" cy="24" r="4" fill="#f6c854"/>
+      <circle cx="124" cy="52" r="4" fill="#95c8a6"/>
+    </svg>
+  </div>
+  <div class="sheet-subtitle">園でもご自宅でも、スマホで登録できます</div>
+  {{ registration_step(1, '6桁の確認コードをメモする', '園から届いたメールを開き、6桁の数字を別の紙などにメモします。') }}
+  {{ registration_step(2, '初回登録用のQRコードを読み取る', 'スマホのカメラで、すぐ下の大きなQRコードを読み取ります。') }}
+  <div class="sheet-panel">
+    <img class="sheet-code" src="{{ paper.qr_src }}" alt="ご本人専用の保護者登録用QRコード">
+    <div>
+      <div class="sheet-label">初回登録の有効期限<span>発行から{{ paper.days }}日間</span></div>
+      <div class="sheet-date">{{ paper.deadline }}</div>
+      <div class="sheet-private">このQRコードは、宛名のご本人専用です。<br>ほかの方には見せないでください。</div>
+    </div>
+  </div>
+  {{ registration_step(3, 'メモした6桁を入力する', '「確認する」を押すと、ご本人の登録情報が表示されます。') }}
+  {{ registration_step(4, '変更点や不足分だけ直して提出する', '案内メールが届いたら、' ~ (24 if trial else paper.mail_hours) ~ '時間以内にパスワードを設定します。氏名・カナ・続柄を変更した場合は、園の承認後に届きます。') }}
+  <div class="sheet-help">
+    <strong>操作にお困りのときは、保育園で一緒に進められます</strong>
+    この用紙とスマートフォンをお持ちください。<br>
+    用紙をなくしたときや期限が切れたときは、園にご連絡ください。
+  </div>
+  {% if not trial %}
+  <div class="sheet-login">
+    <div>
+      <div class="sheet-login-when">登録後</div>
+      <div class="sheet-login-title">普段のログインはこちらから</div>
+      <div class="sheet-login-detail">パスワードを設定したら、右のQRコードを読み取り、<br>ログインIDとパスワードでログインしてください。</div>
+    </div>
+    <img class="sheet-login-code" src="{{ paper.login_qr_src }}" alt="保護者ログイン画面を開く共通QRコード">
+  </div>
+  {% endif %}
+</div>

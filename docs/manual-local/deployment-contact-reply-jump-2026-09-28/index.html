@@ -1,0 +1,91 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>内容一覧の未送信から返信記入欄へ移動する本番更新 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">内容一覧の未送信から返信記入欄へ移動する本番更新</h1>
+<p>状態：本番反映完了。2026-09-28 08:37:38 JSTに公開再開。08:37:49に稼働版を照合し、08:38:02に公開HTTPSと配信ファイルの一致を確認した。</p>
+<h2 id="_2">承認と変更</h2>
+<ul>
+<li>ユーザーはモックを「これでいい。」と承認し、実装確認後に「本番に反映しよう」と依頼した。</li>
+<li>対象：<code>https://hikarinomori.hoikuict.net/daily-contacts/</code> の内容一覧。</li>
+<li>未送信3状態から該当する園児・日付の返信フォームへ直接移動する。日付・クラス・表示順を引き継ぎ、一覧のスクロール位置も保持。</li>
+<li>閲覧のみの職員と返信済みは従来の状態表示。入力・保存・公開処理とDBスキーマは変更しない。</li>
+</ul>
+<h2 id="_3">基準と更新版</h2>
+<ul>
+<li>SSHで確認した稼働版：<code>f79846c31e361da6fed3f02f13798c4e4720a534</code>。</li>
+<li>基準イメージ：<code>sha256:fd03c70bc0dfda27d4cb6292a2499e04e711b4de057ba03c955e54c0e467de61</code>。</li>
+<li>基準deployment.json SHA256：<code>1feadaccbd59f1800ceda4ebffe121105cd793dc2cec4ae3e83842a2a999ac1a</code>。</li>
+<li>Compose SHA256：<code>f3cddda31ac5c20b7b7633fa6427e3cce28e21de02d0cb87c7d3d6812a611817</code>。</li>
+<li>更新版：<code>4581393839d40d0e4eddbf71b9b4b28a7ba461ea</code>。</li>
+<li>ブランチ：<code>codex/contact-reply-jump-20260928-production</code>。</li>
+<li>本番用作業コピー：<code>.local-dev/truenas-monthly-export-20260927/source</code> を継続使用。</li>
+<li>425ファイルの基準一致を確認し、今回の4ファイルだけを変更した。開発側の他の変更は含めない。</li>
+</ul>
+<p>変更ファイル：</p>
+<ul>
+<li><code>templates/daily_contacts/_content_table.html</code></li>
+<li><code>templates/daily_contacts/detail.html</code></li>
+<li><code>static/css/daily-contact-list.css</code></li>
+<li><code>static/css/daily-contact-reply.css</code></li>
+</ul>
+<h2 id="_4">実施済みの準備</h2>
+<ul>
+<li>開発用ソースの53テストとブラウザ操作を確認済み。</li>
+<li>本番用コードの既存209テストが成功。失敗・スキップなし。</li>
+<li>配備手順の10テストがローカルと実機で成功。</li>
+<li>表示検査を架空DBで実行し、48一覧画面・20詳細画面で成功。編集権限によるリンク表示、リンク56件の園児・日付・条件・遷移先、返信フォームの全5項目を確認。書込み0。</li>
+<li>26資材ファイル、約8.5MBを転送し、すべてのハッシュとPython構文を照合済み。Compose保持、文例コーパスや実データの転送なし。</li>
+<li>実機の <code>sudo -n true</code> は <code>a password is required</code>。起動にはユーザーによるsudo認証が必要。</li>
+</ul>
+<h2 id="_5">実行済みの管理者起動（再実行不要）</h2>
+<p>ユーザーがsudo認証を実行済み。<code>status.json</code> は <code>complete</code>。同じコマンドを再実行しない。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>python3<span class="w"> </span>/home/truenas_admin/contact-reply-jump-20260928-4581393/start-systemd.py
+</code></pre></div>
+<p>systemd：<code>hoikuict-contact-reply-jump-20260928-4581393</code>。
+同フォルダーの <code>status.json</code> と稼働中の <code>deployment.json</code> の一致を確認済み。</p>
+<p>起動後、ネットワークを切った候補イメージで209テスト・復元試験、本番DBコピーの表示検査、既存バックアップとの互換性を確認する。すべて成功したら公開を一時停止してDB退避とZFSスナップショットを作成し、更新版へ切替。業務データ・添付・設定・バックアップ予定を検査して公開を再開する。</p>
+<p>切替後は稼働版の記録、公開HTTPSの応答、実際のHTMLが参照する一覧JS/CSS・返信CSSのバイト一致を確認する。</p>
+<h2 id="_6">証跡</h2>
+<p><code>.local-dev/contact-reply-jump-20260928/</code> に保存。</p>
+<ul>
+<li><code>live-before.json</code>、<code>prepared.json</code>、<code>production-tests.xml</code></li>
+<li><code>prepare_source.py</code>、<code>prepare_bundle.py</code>、<code>verify-parent-contact-live.py</code></li>
+<li><code>bundle/UPDATE.json</code>、<code>bundle/SHA256SUMS</code>、<code>transfer-verification.txt</code></li>
+<li><code>deploy_capture_completion.py</code>、<code>deploy_capture_public.py</code></li>
+</ul>
+<h2 id="_7">本番の確認結果</h2>
+<ul>
+<li>稼働版：<code>4581393839d40d0e4eddbf71b9b4b28a7ba461ea</code>。</li>
+<li>イメージ：<code>sha256:388d12fc7b97827352bc45349e71ee4a9fe3c1b62d836982384fa665a903d808</code>。</li>
+<li>更新後deployment.json SHA256：<code>22a4a4a562ab844b2da20f69de67d5d8b53891de3a99d911246b4951b9049b0a</code>。</li>
+<li>実機209テスト成功。失敗・スキップ・収集エラー0。復元試験と既存バックアップ10件の互換性も確認。</li>
+<li>稼働版の実データで在園98名、84一覧画面・196詳細画面を読み取り専用で描画。条件の組合せを含む返信リンク784件、編集・閲覧権限、日付・クラス・表示順と返信フォームの全5入力項目を確認。検査による書込み0。</li>
+<li>公開HTTPSのhealthz正常。未認証の一覧は職員ログインへ303遷移。</li>
+<li>一覧JS <code>/static/js/daily-contact-list.js?v=475cfe4f772c203b</code>、一覧CSS <code>/static/css/daily-contact-list.css?v=1ed3d256ac2f299b</code>、返信CSS <code>/static/css/daily-contact-reply.css?v=67fa94d9f2dda576</code> を実際のHTMLから取得し、公開配信内容が配備資材とバイト一致。</li>
+<li>月案のJS/CSSも一致。月案・既存帳票・文例検索・AIの架空条件による動作確認も成功。月案検査の <code>contexts</code> は旧検査の変数再利用により担当人数を示すため、表示条件数の根拠には使用しない。</li>
+<li>アプリ・公開トンネル・backup-worker・restore-worker正常。既存データ・添付13ファイル・Compose・毎日02:00のバックアップ予定を保持。</li>
+<li>退避：<code>/mnt/main/open-hoikuict-pilot/backups/before-contact-reply-jump28-20260927T233206Z</code>。</li>
+<li>ZFS：<code>main/open-hoikuict-pilot/runtime@before-contact-reply-jump28-20260927T233206Z</code>。</li>
+<li>完了証跡：<code>bundle/completed-status.json</code>、<code>live-after.json</code>、<code>verified-completion.json</code>、<code>public-health-after.json</code>。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

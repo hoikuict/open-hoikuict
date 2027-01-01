@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse, Response
 from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
@@ -13,7 +14,10 @@ from sqlmodel import Session, select
 from auth import get_current_staff_user, require_can_edit
 from database import get_session
 from models import Classroom, Message, MessageAttachment
-from time_utils import utc_now
+from message_timeline import timeline_entries, timeline_count, timeline_batch, timeline_revision, clean_period
+from message_search import clean_query
+from message_attachments import inline_image_type, is_staff_image
+from time_utils import utc_now, local_today
 
 router = APIRouter(prefix="/staff-rooms", tags=["staff_rooms"])
 from template_utils import create_templates
@@ -32,6 +36,7 @@ def can_delete_message(message: Message, current_user) -> bool:
 
 
 templates.env.globals["can_delete_message"] = can_delete_message
+templates.env.globals["is_staff_image"] = is_staff_image
 
 
 @dataclass(slots=True)
@@ -58,13 +63,23 @@ def _load_room(session: Session, room_id: int) -> Classroom:
     return room
 
 
-def _timeline_parent_messages(session: Session) -> list[Message]:
-    return session.exec(
-        select(Message)
-        .options(selectinload(Message.attachments), selectinload(Message.room))
-        .where(Message.parent_message_id.is_(None))
-        .order_by(Message.created_at.desc(), Message.id.desc())
-    ).all()
+def _requested_search(request: Request) -> str:
+    try:
+        return clean_query(request.query_params.get('q', ''))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _timeline_context(request: Request, session: Session):
+    search = _requested_search(request)
+    try:
+        period = clean_period(request.query_params.get('period', 'all'))
+        page = timeline_batch(session, request.query_params.get('cursor') or None, search=search, period=period)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {'messages': page.entries, 'search_query': search, 'timeline_period': period,
+            'next_cursor': page.next_cursor, 'timeline_revision': page.revision,
+            'matched_messages': page.total, 'total_messages': timeline_count(session)}
 
 
 def _load_parent_message(session: Session, parent_message_id: int) -> Message:
@@ -246,7 +261,7 @@ def _render_timeline_page(
         "staff_rooms/list.html",
         {
             "request": request,
-            "messages": _timeline_parent_messages(session),
+            **_timeline_context(request, session),
             "reply_counts": _reply_counts(session),
             "current_user": current_user,
             "form_error": form_error,
@@ -269,17 +284,22 @@ def _render_thread_panel(
     replies = _thread_replies(session, parent_message.id)
     return templates.TemplateResponse(
         request,
-        "staff_rooms/_thread_panel.html" if request.headers.get("HX-Request") == "true" else "staff_rooms/thread.html",
+        "staff_rooms/_thread_messages.html" if request.query_params.get("messages_only") == "1" else (
+            "staff_rooms/_thread_panel.html" if request.headers.get("HX-Request") == "true" else "staff_rooms/thread.html"),
         {
             "request": request,
             "parent_message": parent_message,
             "replies": replies,
+            "latest_reply_at": max((r.created_at for r in replies if not r.is_deleted), default=None),
             "reply_count": len(replies),
             "reply_to_message": reply_to_message,
             "current_user": current_user,
             "form_error": form_error,
             "form_body": form_body,
-            "oob_reply_count": True,
+            "oob_reply_count": request.headers.get('X-Timeline-Client') != '1',
+            "search_query": _requested_search(request),
+            "thread_revision": timeline_revision(session, parent_message.id),
+            "timeline_period": request.query_params.get('period', 'all'),
         },
     )
 
@@ -290,7 +310,7 @@ def _render_message_list(request: Request, *, session: Session, current_user):
         "staff_rooms/_message_list.html",
         {
             "request": request,
-            "messages": _timeline_parent_messages(session),
+            **_timeline_context(request, session),
             "current_user": current_user,
             "reply_counts": _reply_counts(session),
         },
@@ -319,6 +339,38 @@ def timeline_partial(
     return _render_message_list(request, session=session, current_user=current_user)
 
 
+@router.get("/partials/home-timeline", response_class=HTMLResponse)
+def home_timeline_partial(request: Request, session: Session = Depends(get_session),
+                          current_user=Depends(get_current_staff_user)):
+    return templates.TemplateResponse(request, "staff_rooms/_home_timeline.html", {
+        "request": request, "current_user": current_user,
+        "timeline_messages": timeline_entries(session, limit=5),
+    })
+
+
+@router.get("/status")
+def timeline_status(parent_id: int | None = None, session: Session = Depends(get_session),
+                    current_user=Depends(get_current_staff_user)):
+    if parent_id is not None:
+        parent = _load_parent_message(session, parent_id)
+    return JSONResponse({
+        'revision': timeline_revision(session), 'day': str(local_today()),
+        'thread_revision': timeline_revision(session, parent_id) if parent_id is not None else None,
+        'thread_deleted': parent.is_deleted if parent_id is not None else False,
+    }, headers={'Cache-Control': 'no-store'})
+
+
+@router.get("/partials/message/{parent_id}", response_class=HTMLResponse)
+def message_partial(request: Request, parent_id: int, session: Session = Depends(get_session),
+                    current_user=Depends(get_current_staff_user)):
+    _load_parent_message(session, parent_id)
+    message = timeline_entries(session, parent_id=parent_id)[0]
+    return templates.TemplateResponse(request, 'staff_rooms/_message_card.html', {
+        'message': message, 'reply_counts': {message.id: message.reply_count},
+        'current_user': current_user, 'search_query': _requested_search(request),
+    })
+
+
 @router.post("/messages")
 def create_parent_message(
     request: Request,
@@ -327,13 +379,14 @@ def create_parent_message(
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    search = _requested_search(request)
     require_can_edit(current_user)
     default_room = _default_room(session)
     if not default_room:
         raise HTTPException(status_code=404, detail="投稿先ルームが見つかりません。")
 
     try:
-        _create_message(
+        message = _create_message(
             session,
             room_id=default_room.id,
             author_name=_author_name(current_user),
@@ -343,6 +396,8 @@ def create_parent_message(
             uploaded_files=attachments,
         )
     except ValueError as exc:
+        if request.headers.get('HX-Request') == 'true':
+            return JSONResponse({'detail': str(exc)}, status_code=422)
         return _render_timeline_page(
             request,
             session=session,
@@ -351,7 +406,13 @@ def create_parent_message(
             form_body=body,
         )
 
-    return RedirectResponse(url="/staff-rooms/", status_code=303)
+    if request.headers.get('X-Timeline-Client') == '1':
+        return JSONResponse({'message_id': message.id}, headers={'Cache-Control': 'no-store'})
+    if request.headers.get('HX-Request') == 'true':
+        response = _render_message_list(request, session=session, current_user=current_user)
+        response.headers['HX-Trigger'] = 'messagePosted'
+        return response
+    return RedirectResponse(url='/staff-rooms/' + ('?' + urlencode({'q': search}) if search else ''), status_code=303)
 
 
 @router.get("/threads/{parent_message_id}", response_class=HTMLResponse)
@@ -387,6 +448,7 @@ def create_thread_reply(
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    _requested_search(request)
     require_can_edit(current_user)
     parent_message = _load_parent_message(session, parent_message_id)
     reply_to_message = _load_reply_target(
@@ -396,7 +458,7 @@ def create_thread_reply(
     )
 
     try:
-        _create_message(
+        message = _create_message(
             session,
             room_id=parent_message.room_id,
             author_name=_author_name(current_user),
@@ -406,6 +468,8 @@ def create_thread_reply(
             uploaded_files=attachments,
         )
     except ValueError as exc:
+        if request.headers.get('HX-Request') == 'true':
+            return JSONResponse({'detail': str(exc)}, status_code=422)
         return _render_thread_panel(
             request,
             session=session,
@@ -416,21 +480,27 @@ def create_thread_reply(
             form_body=body,
         )
 
+    if request.headers.get('X-Timeline-Client') == '1':
+        return JSONResponse({'message_id': message.id}, headers={'Cache-Control': 'no-store'})
     refreshed_parent_message = _load_parent_message(session, parent_message.id)
-    return _render_thread_panel(
+    response = _render_thread_panel(
         request,
         session=session,
         parent_message=refreshed_parent_message,
         current_user=current_user,
     )
+    response.headers["HX-Trigger"] = "timelineChanged"
+    return response
 
 
 @router.post("/messages/{message_id}/delete")
 def delete_message(
+    request: Request,
     message_id: int,
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    search = _requested_search(request)
     require_can_edit(current_user)
     message = session.get(Message, message_id)
     if message is None:
@@ -442,7 +512,11 @@ def delete_message(
     message.deleted_by = str(getattr(current_user, "user_id", None) or current_user.name)
     session.add(message)
     session.commit()
-    return RedirectResponse(url="/staff-rooms/", status_code=303)
+    if request.headers.get('X-Timeline-Client') == '1':
+        return JSONResponse({'message_id': message.id, 'parent_id': message.parent_message_id or message.id})
+    if request.headers.get('HX-Request') == 'true':
+        return Response(status_code=204, headers={'HX-Trigger': 'timelineChanged'})
+    return RedirectResponse(url='/staff-rooms/' + ('?' + urlencode({'q': search}) if search else ''), status_code=303)
 
 
 @router.get("/attachments/{attachment_id}")
@@ -462,9 +536,9 @@ def download_attachment(
 
     return FileResponse(
         absolute_path,
-        media_type=attachment.content_type or "application/octet-stream",
+        media_type=inline_image_type(attachment.content_type) or attachment.content_type or "application/octet-stream",
         filename=attachment.original_filename,
-        content_disposition_type="inline" if attachment.is_image else "attachment",
+        content_disposition_type="inline" if is_staff_image(attachment) else "attachment",
     )
 
 

@@ -14,7 +14,7 @@
       <div class="space-y-2">
         {% for item in day_map[anchor] if item.is_all_day %}
         <button
-          hx-get="/events/{{ item.source_event_id }}?original_start_at={{ item.original_start_at | urlencode }}&mode={{ mode }}&date={{ anchor.isoformat() }}"
+          data-birthday="{{ 'true' if item.is_birthday else 'false' }}" hx-get="{% if item.is_birthday %}/calendar/birthdays/{{ item.child_id }}?year={{ item.birthday.year }}{% else %}/events/{{ item.source_event_id }}?original_start_at={{ item.original_start_at | urlencode }}&mode={{ mode }}&date={{ anchor.isoformat() }}{% endif %}"
           hx-target="#event-modal"
           hx-swap="innerHTML"
           class="w-full rounded-2xl px-3 py-2 text-left text-sm font-medium text-white"
@@ -30,7 +30,7 @@
       <p class="mb-2 text-xs font-semibold text-slate-500">時間指定の予定</p>
       <div class="space-y-2">
         {% for item in day_map[anchor] if not item.is_all_day %}
-        <button hx-get="/events/{{ item.source_event_id }}?original_start_at={{ item.original_start_at | urlencode }}&mode={{ mode }}&date={{ anchor.isoformat() }}"
+        <button data-birthday="{{ 'true' if item.is_birthday else 'false' }}" hx-get="{% if item.is_birthday %}/calendar/birthdays/{{ item.child_id }}?year={{ item.birthday.year }}{% else %}/events/{{ item.source_event_id }}?original_start_at={{ item.original_start_at | urlencode }}&mode={{ mode }}&date={{ anchor.isoformat() }}{% endif %}"
                 hx-target="#event-modal" hx-swap="innerHTML"
                 class="w-full rounded-xl px-4 py-4 text-left text-sm font-medium text-white"
                 style="background-color: {{ item.color }};">

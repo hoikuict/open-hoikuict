@@ -1,18 +1,23 @@
 from dataclasses import replace
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.engine import make_url
 
 from backup_jobs import enqueue_backup, list_backup_jobs
+from scripts import backup_runtime, backup_runtime_v1
 from scripts.backup_format import configured_format, create_operational_backup
 from scripts.backup_runtime import BackupConfig, BackupError, verify_backup_set
 from scripts.backup_worker import BackupWorkerSettings, process_next_backup
 from test_backup_support import full_databases
+from test_backup_support import backup_directory  # noqa: F401
 
 
 @pytest.fixture
-def runtime(tmp_path):
+def runtime(backup_tmp_path):
+    tmp_path = backup_tmp_path
     main, facility = tmp_path / "source/data/hoikuict.db", tmp_path / "source/data/facility.sqlite"
     storage = tmp_path / "source/storage"
     storage.mkdir(parents=True)
@@ -40,6 +45,32 @@ def test_existing_worker_continues_format_one_without_recovery_kit(runtime, monk
     assert job["result"]["stages"]["verified"] == "unconfirmed"
     backup = config.output_root / job["result"]["backup_id"]
     assert verify_backup_set(backup)["status"] == "ok"
+
+
+@pytest.mark.parametrize("module", [backup_runtime_v1, backup_runtime])
+def test_sqlite_hash_path_preserves_filename_and_layout_checks(runtime, module):
+    original = runtime.config.facility_db.parent / "hoikuict.db"
+    main = runtime.config.output_root.parent / "site#1" / "data" / "hoikuict.db"
+    main.parent.mkdir(parents=True)
+    main.write_bytes(original.read_bytes())
+    url = f"sqlite:///{main.as_posix()}?timeout=15"
+    assert module._sqlite_path_from_url(url) == Path(make_url(url).database).resolve() == main.resolve()
+    config = replace(runtime.config, database_url=url, output_root=runtime.config.output_root.parent / "sets#1")
+    backup = create_operational_backup(config, format_version=module.BACKUP_FORMAT_VERSION)
+    assert verify_backup_set(backup)["status"] == "ok"
+    with pytest.raises(module.BackupError, match="backup出力先"):
+        create_operational_backup(replace(config, output_root=main.parent / "sets"),
+                                  format_version=module.BACKUP_FORMAT_VERSION)
+
+
+@pytest.mark.parametrize("module", [backup_runtime_v1, backup_runtime])
+@pytest.mark.parametrize("url", [
+    "sqlite:///", "sqlite:///:memory:", "sqlite:///file:memory?mode=memory&uri=true",
+    "sqlite:///file:/example#1/app.db?mode=ro&uri=true", "postgresql://example.invalid/test",
+])
+def test_backup_still_rejects_non_file_database_urls(module, url):
+    with pytest.raises(module.BackupError):
+        module._sqlite_path_from_url(url)
 
 
 def test_requested_format_two_never_falls_back_when_kit_is_missing(runtime):

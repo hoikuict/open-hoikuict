@@ -1,4 +1,5 @@
 import parent_contact_fields as contact_fields
+import parent_qr_contact_changes as qr_contacts
 from datetime import date, datetime
 from decimal import Decimal
 import re
@@ -26,6 +27,8 @@ from child_profile_changes import (
     build_child_profile_change_summary,
     build_child_profile_payload,
     merge_child_profile_form_data,
+    requested_profile_data,
+    submitted_health_fields,
     validate_child_profile_payload,
 )
 from daily_contact_reply_fields import reply_items_for_display
@@ -35,7 +38,7 @@ from child_profile_changes import normalize_child_profile_payload, with_current_
 from pickup_plan_service import load_pickup_record, pickup_revision, save_pickup_plan
 from models import ChildStatus
 from home_care_details import APPETITES, CARE_KEYS, MEAL_KEYS, validate_home_care, validate_meals
-from family_emergency import base_editor_context, linked_to, load_orders, may_share, save_order
+from family_emergency import ContactInputError, base_editor_context, linked_to, load_orders, may_share, save_order
 from guardian_hours import closing_time
 from database import get_session
 from models import (
@@ -211,6 +214,16 @@ def _contact_form_data(entry: Optional[DailyContactEntry], form_data: Optional[d
     }
 
 
+def _contact_extension(request: Request):
+    return (getattr(request.app.state, "facility_ui", None) or {}).get("parent_contact")
+
+
+async def _capture_contact_extension(request: Request):
+    extension = _contact_extension(request)
+    if extension:
+        request.state.facility_contact_input = extension.submitted(await request.form())
+
+
 def _render_contact_form(
     request: Request,
     session: Session,
@@ -234,6 +247,9 @@ def _render_contact_form(
     snapshot = contact_fields.fields_snapshot(session, child, target_day, entry)
     emergency = (load_orders(session, child, target_day, legacy=may_share(current_parent_user, child))
                  if linked_to(current_parent_user, child) else None)
+    if emergency:
+        # Match the staff view without exposing any contacts outside this parent's scope.
+        emergency["use_current_usual"] = target_day >= local_today() and bool(emergency["usual"])
     pickup_values = {
         "planned_pickup_time": pickup_record.planned_pickup_time or "" if pickup_record else "",
         "pickup_person": pickup_record.pickup_person or "" if pickup_record else "",
@@ -243,10 +259,17 @@ def _render_contact_form(
     if form_data is not None:
         pickup_values.update({key: form_data[key] for key in (*pickup_values, "pickup_hour", "pickup_minute") if key in form_data})
         pickup_editable = form_data.get("_pickup_editable", pickup_editable)
+    extension = _contact_extension(request)
+    extra = {}
+    if extension:
+        extra["facility_contact_template"] = request.app.state.facility_ui["parent_contact_template"]
+        extra["facility_contact"] = extension.context(
+            session, child, target_day, getattr(request.state, "facility_contact_input", None))
     return templates.TemplateResponse(
         request,
         "parent_portal/contact_form.html",
         {
+            **extra,
             "request": request,
             "current_parent_user": current_parent_user,
             "parent_portal_mode": True,
@@ -352,7 +375,7 @@ def _load_pending_child_profile_request(
     parent_account_id: int,
     child_id: int,
 ) -> Optional[ChildProfileChangeRequest]:
-    return session.exec(
+    requests = session.exec(
         select(ChildProfileChangeRequest)
         .where(
             ChildProfileChangeRequest.parent_account_id == parent_account_id,
@@ -360,7 +383,9 @@ def _load_pending_child_profile_request(
             ChildProfileChangeRequest.status == ChildProfileChangeRequestStatus.pending,
         )
         .order_by(ChildProfileChangeRequest.submitted_at.desc())
-    ).first()
+    ).all()
+    # The profile form can replace or cancel an ordinary draft, never a separate QR review.
+    return next((row for row in requests if not qr_contacts.is_contact_request(row)), None)
 
 
 def _load_pending_child_profile_requests_by_child_id(
@@ -930,7 +955,9 @@ def parent_child_profile_form(
             "current_parent_user": current_parent_user,
             "parent_portal_mode": True,
             "child": child,
-            "form_data": merge_child_profile_form_data(child, pending_request.request_data if pending_request else None),
+            "form_data": merge_child_profile_form_data(
+                child, qr_contacts.current_contacts(child, pending_request, requested_profile_data(pending_request))
+            ),
             "pending_request": pending_request,
             "relationship_options": RELATIONSHIP_OPTIONS,
             "notice": CHILD_PROFILE_NOTICE_MESSAGES.get(notice or "", ""),
@@ -943,6 +970,7 @@ def parent_child_profile_form(
 def save_parent_child_profile_request(
     request: Request,
     child_id: int,
+    posted_health_fields: set[str] = Depends(submitted_health_fields),
     last_name: str = Form(...),
     first_name: str = Form(...),
     last_name_kana: str = Form(...),
@@ -1032,7 +1060,12 @@ def save_parent_child_profile_request(
         order = int(guardian.get("order", index + 1))
         guardian["parent_account_id"] = existing_account_ids_by_order.get(order)
 
-    baseline = merge_child_profile_form_data(child, pending_request.request_data if pending_request else None)
+    baseline = merge_child_profile_form_data(
+        child, qr_contacts.current_contacts(child, pending_request, requested_profile_data(pending_request))
+    )
+    for key in ("medical_notes", "allergy"):
+        if key not in posted_health_fields:
+            payload["child_data"][key] = baseline[key]
     payload["child_data"]["sex"] = sex.value if sex is not None else baseline["sex"]
     payload["child_data"]["photo_id"] = baseline["photo_id"]
     baseline_photos = {p["order"]: p.get("photo_id") for p in baseline["guardians_data"]}
@@ -1231,7 +1264,7 @@ def parent_contact_form(
     )
 
 
-@router.post("/children/{child_id}/contact")
+@router.post("/children/{child_id}/contact", dependencies=[Depends(_capture_contact_extension)])
 def save_parent_contact(
     request: Request,
     child_id: int,
@@ -1539,6 +1572,9 @@ def save_parent_contact(
                        source="parent", actor_id=str(current_parent_user.id), legacy=may_share(current_parent_user, child))
         except HTTPException as exc:
             session.rollback()
+            if isinstance(exc, ContactInputError):
+                form_data["emergency_error_position"] = exc.position
+                form_data["emergency_error_field"] = exc.field
             return _render_contact_form(request, session, current_parent_user=current_parent_user, child=child,
                 entry=entry, target_date_value=day.isoformat(), published_reply=published_reply,
                 form_error=str(exc.detail), form_data=form_data, status_code=exc.status_code)
@@ -1556,6 +1592,15 @@ def save_parent_contact(
         return _render_contact_form(request, session, current_parent_user=current_parent_user, child=child,
             entry=None, target_date_value=day.isoformat(), published_reply=published_reply,
             form_error="日次連絡が更新されました。最新の内容を確認してください。", form_data=form_data, status_code=409)
+    extension = _contact_extension(request)
+    if extension:
+        try:
+            extension.save(session, child, entry, request.state.facility_contact_input)
+        except HTTPException as exc:
+            session.rollback()
+            return _render_contact_form(request, session, current_parent_user=current_parent_user, child=child,
+                entry=entry, target_date_value=day.isoformat(), published_reply=published_reply,
+                form_error=str(exc.detail), form_data=form_data, status_code=exc.status_code)
     sync_attendance_alarm(session, child_id=child_id, target_date=day, entry=entry, now=now)
     session.commit()
 

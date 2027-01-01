@@ -1,0 +1,55 @@
+{% set oral = scope != 'usual' %}
+<form id="edit-order" method="post" action="/children/{{ child.id }}/emergency-contacts/editor" autocomplete="off"
+      data-day="{{ editor_day }}" novalidate>
+  <input type="hidden" name="scope" value="{{ scope }}">
+  <input type="hidden" name="family_key" value="{{ child.family_id or 0 }}">
+  <input type="hidden" name="base_revision" value="{{ emergency.base_revision }}">
+  {% if target_day %}
+  <input type="hidden" name="day" value="{{ target_day }}">
+  <input type="hidden" name="day_revision" value="{{ emergency.day_revision }}">
+  {% endif %}
+  <div class="edit-head">
+    <div>
+      <small>{{ child.full_name }} さん　／　{{ child.classroom.name if child.classroom else 'クラス未設定' }}</small>
+      <h2 id="edit-title">{{ '口頭の連絡を記録' if oral else 'いつもの連絡順を編集' if emergency.usual else 'いつもの連絡順を登録' }}</h2>
+    </div>
+    <button class="ecto" type="button" data-close>閉じる</button>
+  </div>
+  <div class="edit-body">
+    {% if oral %}
+    <div class="edit-tab">
+      <button class="ecto" type="button" data-scope="day" aria-pressed="{{ 'true' if target_day else 'false' }}">その日だけ</button>
+      <button class="ecto" type="button" data-scope="base" aria-pressed="{{ 'false' if target_day else 'true' }}">いつもの連絡順</button>
+    </div>
+    <div class="oral-meta">
+      <label>伝えてくれた方<input name="informant" required maxlength="80" placeholder="例　お母さま"></label>
+      {% if target_day %}
+      <label>対象日<input id="oral-day" type="date" required value="{{ target_day }}"></label>
+      <button type="button" class="ecto" data-load-day>表示</button>
+      {% endif %}
+    </div>
+    {% endif %}
+    <p class="expl">
+      {% if target_day %}この園児の指定日だけに反映します。いつもの連絡順は変わりません。
+      {% else %}この園児のいつもの連絡順を保存します。日付指定の変更と家族プロフィールの電話番号は変わりません。
+        {% if emergency.answer and emergency.answer.mode == 'change' %}<br>{{ editor_day.month }}月{{ editor_day.day }}日は、その日だけの変更が優先されます。{% endif %}
+      {% endif %}
+    </p>
+    <p class="muted">お子さまに紐付いた保護者も確認できます。上から電話する順に並べてください。</p>
+    {% if emergency.legacy_usual or (target_day and emergency.legacy_answer) %}
+    <p class="muted">以前の家族登録を参照しています。保存するとこの園児だけの連絡順になります。</p>
+    {% endif %}
+    <div id="problem" class="error" role="alert" hidden></div>
+    {% include 'parent_portal/_emergency_editor.html' %}
+    {% if target_day and candidates %}
+    <button type="button" class="ecto link" data-use-usual>{{ 'いつもの連絡順を使う' if emergency.usual else '台帳の順に戻す' }}</button>
+    {% elif target_day and emergency.answer and emergency.answer.mode == 'change' %}
+    <button type="button" class="ecto danger" data-withdraw>この日の変更を取り消す</button>
+    {% endif %}
+  </div>
+  <div class="edit-end">
+    <small>{{ '受付職員' if oral else '編集者' }}　{{ current_user.name }}</small>
+    <button class="ecto" type="button" data-close>キャンセル</button>
+    <button class="ecto main" type="submit">{{ 'この日だけの連絡順を保存' if target_day else 'いつもの連絡順を保存' }}</button>
+  </div>
+</form>

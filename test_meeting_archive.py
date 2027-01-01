@@ -44,7 +44,7 @@ class MeetingArchiveTests(unittest.TestCase):
         response=self.change(n,'archive');self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['allowed_actions'],['restore'])
         self.assertNotIn(f'href="/meeting-notes/{n}"',self.client.get('/meeting-notes/').text)
-        self.assertIn(f'href="/meeting-notes/{n}"',self.client.get('/meeting-notes/?state=archived&q=保管').text)
+        self.assertIn(f'href="/meeting-notes/{n}?q=%E4%BF%9D%E7%AE%A1"',self.client.get('/meeting-notes/?state=archived&q=保管').text)
         self.assertEqual(self.change(n,'restore').status_code,200)
         with Session(self.engine) as s:
             note=s.get(MeetingNote,n);self.assertEqual((note.content,note.updated_at,note.lifecycle_version),(b'table-image-body',before,2))
@@ -89,14 +89,14 @@ class MeetingArchiveTests(unittest.TestCase):
 
     def test_archived_save_is_rejected_without_losing_content(self):
         n=self.create();self.change(n,'archive')
-        r=self.client.post(f'/meeting-notes/api/{n}/save',json={'title':'上書きしない','content_base64':base64.b64encode(b'new').decode(),'editor_version':2})
+        r=self.client.post(f'/meeting-notes/api/{n}/save',json={'title':'上書きしない','content_base64':base64.b64encode(b'new').decode(),'editor_version':3})
         self.assertEqual(r.status_code,409);self.assertEqual(r.json()['status'],'state_changed')
         self.assertNotEqual(self.client.get(f'/meeting-notes/api/{n}/content').json()['title'],'上書きしない')
 
     def test_archiving_and_restoring_invalidates_old_content_revision(self):
         n=self.create();old=self.client.get(f'/meeting-notes/api/{n}/content').json()['revision']
         self.change(n,'archive');self.change(n,'restore')
-        r=self.client.post(f'/meeting-notes/api/{n}/save',json={'title':'古いタブ','content_base64':'','editor_version':2,'base_revision':old})
+        r=self.client.post(f'/meeting-notes/api/{n}/save',json={'title':'古いタブ','content_base64':'','editor_version':3,'base_revision':old})
         self.assertEqual(r.status_code,409);self.assertEqual(r.json()['status'],'conflict')
 
     def test_highlights_and_comments_block_trash(self):

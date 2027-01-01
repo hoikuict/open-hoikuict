@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ child.full_name }} アレルギー管理 | open-hoikuict{% endblock %}
 
+{% block head %}
+<script src="{{ static_asset_url('js/health-records.js') }}" defer></script>
+{% endblock %}
+
 {% block content %}
+{% set base_url = '/children/' ~ child.id ~ '/health/allergies' %}
+{% set extra_filters = '&' ~ overview_query if overview_query else '' %}
+{% set filters_query = '?' ~ overview_query if overview_query else '' %}
 <div class="mx-auto max-w-6xl space-y-6">
   <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
     <div>
@@ -10,28 +17,50 @@
       <p class="mt-1 text-sm text-slate-500">有効期限、重症度、対応方針まで含めて管理します。</p>
     </div>
     <div class="flex flex-wrap gap-3">
-      <a href="/health" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康一覧へ</a>
-      <a href="/children/{{ child.id }}/health" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康サマリーへ</a>
-      <a href="/children/{{ child.id }}/health/check-records" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健診記録へ</a>
+      <a href="/health{% if overview_query %}{{ filters_query }}#health-summary-{{ child.id }}{% endif %}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康一覧へ</a>
+      <a href="/children/{{ child.id }}/health{{ filters_query }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健康サマリーへ</a>
+      <a href="/children/{{ child.id }}/health/check-records{{ filters_query }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">健診記録へ</a>
     </div>
   </div>
 
-  {% if notice %}
-  <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ notice }}</div>
+  {% if notice and not notice_id %}
+  <div role="status" class="[overflow-wrap:anywhere] rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ notice }}</div>
   {% endif %}
   {% if form_error %}
-  <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{{ form_error }}</div>
+  <div role="alert" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{{ form_error }}
+    {% if conflict and editing_allergy %}
+    入力を控えて、最新の登録内容で開き直してください。
+    <a class="block py-2 font-semibold underline" href="{{ base_url }}?edit={{ editing_allergy.id }}{{ extra_filters }}#allergy-form">最新の登録内容で開き直す</a>
+    {% endif %}
+  </div>
   {% endif %}
 
   <section class="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-    <form method="post" action="/children/{{ child.id }}/health/allergies" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <form id="allergy-form" method="post" action="{{ base_url }}{{ filters_query }}" class="min-w-0 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      {% if editing_allergy and not conflict %}
+      <input type="hidden" name="allergy_version" value="{{ editing_allergy.updated_at.isoformat() }}">
+      {% endif %}
       <input type="hidden" name="allergy_id" value="{{ form_data.allergy_id }}">
       <div class="flex items-center justify-between gap-4">
         <h2 class="text-lg font-semibold text-slate-900">{% if editing_allergy %}アレルギーを編集{% else %}新しいアレルギーを追加{% endif %}</h2>
         {% if editing_allergy %}
-        <a href="/children/{{ child.id }}/health/allergies" class="text-sm font-medium text-slate-600 hover:underline">新規追加に戻る</a>
+        <a href="/children/{{ child.id }}/health/allergies{{ filters_query }}" class="text-sm font-medium text-slate-600 hover:underline">新規追加に戻る</a>
         {% endif %}
       </div>
+      <p class="mt-2 text-sm text-slate-600">
+        {% if not current_user or not current_user.can_edit %}
+        登録済み {{ allergies|length }}件。
+        {% elif conflict and editing_allergy %}
+        最新の登録は{% if editing_allergy.is_active %}有効・除去対応「{{ '必要' if editing_allergy.removal_required else '不要' }}」{% else %}解除済み{% endif %}です。下の入力欄には未保存の内容が残っています。
+        {% elif editing_allergy and not editing_allergy.is_active %}
+        <strong class="text-amber-800">解除済みの品目です。更新しても解除済みのままです。</strong>
+        再度有効にするには「再有効化する」を押してください。
+        {% elif editing_allergy %}
+        「更新する」を押すと、この品目に変更が反映されます。
+        {% else %}
+        登録済み {{ allergies|length }}件。「追加する」を押すまで、この欄の内容は登録されません。
+        {% endif %}
+      </p>
       <div class="mt-5 grid gap-4 md:grid-cols-2">
         <label class="space-y-2 text-sm text-slate-700">
           <span class="font-medium">カテゴリー</span>
@@ -61,10 +90,18 @@
           <input type="checkbox" name="diagnosis_confirmed" {% if form_data.diagnosis_confirmed %}checked{% endif %}>
           <span>医師診断済み</span>
         </label>
-        <label class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-          <input type="checkbox" name="removal_required" {% if form_data.removal_required %}checked{% endif %}>
-          <span>除去対応が必要</span>
-        </label>
+        <fieldset class="min-w-0 text-sm text-slate-700">
+          <legend class="mb-2 font-medium">除去対応　<span class="text-xs text-rose-800">必須</span></legend>
+          <div class="grid grid-cols-2 gap-2">
+            {% for value, label, required in [('yes', '必要', true), ('no', '不要', false)] %}
+            <label class="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 py-2.5 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 has-[:checked]:font-semibold has-[:checked]:text-blue-800">
+              <input type="radio" name="removal_required" value="{{ value }}" required
+                     {% if form_data.removal_required is sameas required %}checked{% endif %}>
+              {{ label }}
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
         <label class="space-y-2 text-sm text-slate-700">
           <span class="font-medium">診断日</span>
           <input type="date" name="diagnosis_date" value="{{ form_data.diagnosis_date }}" class="w-full rounded-lg border border-slate-300 px-3 py-2">
@@ -101,20 +138,23 @@
       {% if current_user and current_user.can_edit %}
       <div class="mt-5 flex justify-end gap-3">
         {% if editing_allergy %}
-        <a href="/children/{{ child.id }}/health/allergies" class="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">キャンセル</a>
+        <a href="{{ base_url }}{{ filters_query }}#allergy-{{ editing_allergy.id }}" class="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">キャンセル</a>
         {% endif %}
-        <button type="submit" class="rounded-lg bg-amber-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-amber-600">{% if editing_allergy %}更新する{% else %}追加する{% endif %}</button>
+        <button type="submit"{% if conflict and editing_allergy %} disabled{% endif %} class="disabled:opacity-50 rounded-lg bg-amber-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-amber-600">{% if editing_allergy %}更新する{% else %}追加する{% endif %}</button>
       </div>
       {% endif %}
     </form>
 
-    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 class="text-lg font-semibold text-slate-900">登録済みアレルギー</h2>
       <div class="mt-5 space-y-4">
         {% for allergy in allergies %}
         <div class="rounded-xl border {% if allergy.is_active %}border-amber-200 bg-amber-50/40{% else %}border-slate-200 bg-slate-50{% endif %} p-4">
+          {% if notice and notice_id == allergy.id %}
+          <div role="status" class="mb-2 [overflow-wrap:anywhere] font-medium text-emerald-800">{{ notice }}</div>
+          {% endif %}
           <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-            <div class="space-y-2">
+            <div class="min-w-0 flex-1 space-y-2 [overflow-wrap:anywhere]">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-base font-semibold text-slate-900">{{ allergy.allergen_name }}</span>
                 <span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{{ allergy.allergen_category.label }}</span>
@@ -133,14 +173,16 @@
               </dl>
             </div>
             {% if current_user and current_user.can_edit %}
-            <div class="flex flex-col gap-2 md:items-end">
-              <a href="/children/{{ child.id }}/health/allergies?edit={{ allergy.id }}" class="rounded-lg border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-white">編集する</a>
+            <div class="flex shrink-0 flex-col gap-2 md:items-end">
+              <a id="allergy-{{ allergy.id }}" data-health-return="allergy" href="{{ base_url }}?edit={{ allergy.id }}{{ extra_filters }}#allergy-form" class="scroll-mt-40 rounded-lg border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-white">編集する</a>
               {% if allergy.is_active %}
-              <form method="post" action="/children/{{ child.id }}/health/allergies/{{ allergy.id }}/deactivate">
+              <form method="post" action="{{ base_url }}/{{ allergy.id }}/deactivate{{ filters_query }}">
+                <input type="hidden" name="allergy_version" value="{{ allergy.updated_at.isoformat() }}">
                 <button type="submit" class="rounded-lg border border-rose-300 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50">解除する</button>
               </form>
               {% else %}
-              <form method="post" action="/children/{{ child.id }}/health/allergies/{{ allergy.id }}/reactivate">
+              <form method="post" action="{{ base_url }}/{{ allergy.id }}/reactivate{{ filters_query }}">
+                <input type="hidden" name="allergy_version" value="{{ allergy.updated_at.isoformat() }}">
                 <button type="submit" class="rounded-lg border border-emerald-300 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50">再有効化する</button>
               </form>
               {% endif %}

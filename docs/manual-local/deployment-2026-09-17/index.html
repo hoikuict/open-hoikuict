@@ -1,0 +1,56 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>2026年9月17日の本番更新記録 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="2026917">2026年9月17日の本番更新記録</h1>
+<p>状態: <strong>2026年9月17日17:52:11 JSTに本番反映完了。</strong> 更新処理の完了証跡と、現在の配備コミット・イメージの一致を確認した。更新コマンドの再実行は不要。</p>
+<h2 id="_1">対象版</h2>
+<ul>
+<li>更新前: <code>53967256246ffa238dc7aa6d45914393a31a0f4c</code>（9月16日版）。</li>
+<li>配備版: <code>bba95bbd1226fdae1b2362d4ca28a8bc91292e0a</code>。</li>
+<li>配備用ブランチ: <code>codex/spec-20260917-production</code>。</li>
+<li>開発側の実装コミット: <code>37f2a29</code>（<code>codex/spec-20260917</code>）。</li>
+</ul>
+<p>本番版を土台に<a href="/manual/spec-improvements-2026-09-17/">9月17日の17項目</a>を統合した。開発側の作業ツリーには本番の既存機能を戻してしまう差分があったため、そのまま配備せず、カレンダー取込・議事録のWord/Markdown出力・端末全画面維持等を保持した。</p>
+<p>今回の本番配備には開発側のバックアップv2を含めない。現行本番のSQLite全体バックアップとCompose・認証・通知設定を保持する。DB変更は3テーブルと、お迎え変更履歴の4列追加である。既存アンケートの結果閲覧は管理者のみから始まり、必要な職員を管理者が指定する。</p>
+<h2 id="_2">配備前の検証</h2>
+<ul>
+<li>本番統合版の全体テスト: <strong>722件成功、372.62秒</strong>。</li>
+<li>開発版の全体テスト: <strong>746件成功、578.96秒</strong>。配備版とは対象が異なる。</li>
+<li>Ruff、MkDocs strict、差分の空白検査: 成功。</li>
+<li>Edgeで今日の機能と既存のICS取込・議事録出力・端末の全画面維持と通信復帰を合成データで確認。</li>
+<li>更新ヘルパーの構成保持、WALバックアップ、データ改変検出、正常更新、中断、復帰の模擬検証: 成功。</li>
+<li>配備先で実行するスキーマ・機能確認コードをローカル合成DBで検証: 成功。</li>
+<li>転送後のSHA256、Python構文、本番の版と設定の不変: 確認済み。</li>
+<li>配備対象のランタイムファイル310件のハッシュを固定。</li>
+</ul>
+<p>更新前の公開HTTPS自動アクセスは <code>/healthz</code>、職員・保護者ログインとも403だった。前回と同様、公開応答だけでアプリ停止とは判断しない。</p>
+<h2 id="_3">本番反映の確認</h2>
+<p>更新プログラムが新イメージを構築し、ネットワークを遮断した実DBコピーで移行を反復検証した。切替前にSQLiteバックアップ・設定退避・ZFSスナップショットを取得。更新後は既存65テーブルの内容、追加スキーマ、ランタイムファイル310件、Compose設定を照合し、アプリの正常起動とコネクターの稼働を確認して完了した。</p>
+<ul>
+<li>配備イメージ: <code>sha256:ba17e2e18e0524bb3868e3cfa235dd3bed7496e5cb6f543f46cf04654a30b193</code>。</li>
+<li>更新前バックアップ・スナップショット識別子: <code>before-spec-20260917-20260917T084920Z</code>。</li>
+<li>完了証跡: SSHユーザーのホームの <code>spec-20260917-bba95bb/status.json</code>。</li>
+<li>現在の配備メタデータが完了証跡のコミット・イメージと一致し、Composeのハッシュも更新前と一致することを再確認した。</li>
+</ul>
+<p>更新後の公開HTTPS自動アクセスも3URLとも403だった。公開画面を確認済みとは扱わず、更新処理内のヘルスチェックと配備検証を完了根拠としている。実利用者のアカウントによる打刻・連絡・編集試験は行っていない。利用中の共用端末は画面を再読み込みしてから使用する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -1,0 +1,867 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>連携契約 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">連携契約</h1>
+<ul>
+<li>ステータス: 現行契約</li>
+<li>2026-09-27追加: 月案の原本帳票は任意の <code>monthly_sheet</code> を使用する。既存の月案10項目は変更しない。<a href="/manual/implementation-monthly-library-2026-09-27/">帳票の保存契約・動作</a>。</li>
+<li>現況再確認: 2026-09-13（<code>plan_docs/contracts.py</code>、認証アダプター、ルーター、保存層を照合）</li>
+</ul>
+<p>この文書は <code>hoiku-plan-docs</code>、<code>open-hoikuict</code>、<code>hoiku-plan-writer</code> の間で共有する文書作成機能の初期契約です。
+キー名、状態名、識別形式は後方互換を維持します。</p>
+<h2 id="_2">対象範囲</h2>
+<p>契約の文書種別は年案・月案・週案・日案・個別指導計画・児童票です。個別指導計画は型・モデル・根拠参照を保持していますが、専用の一覧・作成画面は未実装です。
+年案・月案・週案・日案は本体側の値を安定した識別情報として受け取ります。個別指導計画は園児、日次連絡、出欠、健康記録を参照できます。</p>
+<h2 id="_3">職員認証</h2>
+<p>文書作成機能は職員セッションから次の値を受け取ります。</p>
+<table>
+<thead>
+<tr>
+<th>field</th>
+<th>type</th>
+<th>required</th>
+<th>example</th>
+<th>note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>role</code></td>
+<td>string</td>
+<td>yes</td>
+<td><code>can_edit</code></td>
+<td><code>view_only</code> / <code>can_edit</code> / <code>admin</code></td>
+</tr>
+<tr>
+<td><code>actor_ref</code></td>
+<td>string</td>
+<td>create/update/status で yes</td>
+<td><code>staff:00000000-0000-0000-0000-000000000000</code></td>
+<td>操作主体の安定ID</td>
+</tr>
+<tr>
+<td><code>nursery_ref</code></td>
+<td>string</td>
+<td>yes</td>
+<td><code>ひかり保育園</code></td>
+<td>現行は <code>HOIKU_NURSERY_REF</code> または既定値</td>
+</tr>
+<tr>
+<td><code>classroom_refs</code></td>
+<td>string[]</td>
+<td>yes</td>
+<td><code>["5歳児 ひまわり組"]</code></td>
+<td>アダプターが渡すクラス名。現在は全クラスを取得</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>no</td>
+<td><code>担任</code></td>
+<td>表示用</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_4">権限</h3>
+<table>
+<thead>
+<tr>
+<th>role</th>
+<th>can view</th>
+<th>can create</th>
+<th>can submit</th>
+<th>can approve/reject</th>
+<th>can archive</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>view_only</code></td>
+<td>yes</td>
+<td>no</td>
+<td>no</td>
+<td>no</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>can_edit</code></td>
+<td>yes</td>
+<td>yes</td>
+<td>yes</td>
+<td>no</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td>yes</td>
+<td>yes</td>
+<td>yes</td>
+<td>yes</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p><code>classroom_ref</code> は文書単位で保存します。<code>admin</code> は全クラスを許可し、一般職員は <code>classroom_refs</code> が空でなければその値と照合します。空の場合はクラス制限を行いません。</p>
+<p>現在の本体アダプター <code>resolve_plan_docs_staff_user()</code> は <code>StaffClassroomAssignment</code> を参照せず、全 <code>Classroom.name</code> を渡します。このため、一般の計画文書について「担任のクラスだけに制限される」とは扱いません。クラス名の変更も識別文字列の変更になるため、既存文書との対応を確認します。担当クラスIDに基づく制限は後続の設計課題です。児童票には別途<a href="/manual/child-records-spec/">児童記録の認可</a>が適用されます。</p>
+<h2 id="_5">文書</h2>
+<h3 id="_6">文書種別</h3>
+<p>外部契約で許可する値は次の通りです。</p>
+<table>
+<thead>
+<tr>
+<th>document_type</th>
+<th>label</th>
+<th>note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>annual_plan</code></td>
+<td>年案</td>
+<td>年間指導計画</td>
+</tr>
+<tr>
+<td><code>monthly_plan</code></td>
+<td>月案</td>
+<td>月間指導計画</td>
+</tr>
+<tr>
+<td><code>weekly_plan</code></td>
+<td>週案</td>
+<td>週間指導計画</td>
+</tr>
+<tr>
+<td><code>daily_plan</code></td>
+<td>日案</td>
+<td>日間指導計画</td>
+</tr>
+<tr>
+<td><code>individual_plan</code></td>
+<td>個別指導計画</td>
+<td>0・1・2歳児向けの月単位個別計画</td>
+</tr>
+<tr>
+<td><code>child_progress_record</code></td>
+<td>児童票・発達経過記録</td>
+<td>設定版と対象期間を持つ児童票</td>
+</tr>
+</tbody>
+</table>
+<p>互換 alias:</p>
+<table>
+<thead>
+<tr>
+<th>legacy</th>
+<th>normalized</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>annual</code></td>
+<td><code>annual_plan</code></td>
+</tr>
+<tr>
+<td><code>monthly</code></td>
+<td><code>monthly_plan</code></td>
+</tr>
+<tr>
+<td><code>weekly</code></td>
+<td><code>weekly_plan</code></td>
+</tr>
+<tr>
+<td><code>daily</code></td>
+<td><code>daily_plan</code></td>
+</tr>
+<tr>
+<td><code>individual</code></td>
+<td><code>individual_plan</code></td>
+</tr>
+<tr>
+<td><code>child_progress</code></td>
+<td><code>child_progress_record</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_7">状態</h3>
+<table>
+<thead>
+<tr>
+<th>status</th>
+<th>label</th>
+<th>editable</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>draft</code></td>
+<td>下書き</td>
+<td>yes</td>
+<td>作成、編集、再生成できる</td>
+</tr>
+<tr>
+<td><code>in_review</code></td>
+<td>レビュー待ち</td>
+<td>no</td>
+<td>承認者確認中。本文編集は409で拒否</td>
+</tr>
+<tr>
+<td><code>approved</code></td>
+<td>承認済み</td>
+<td>no</td>
+<td>正式版</td>
+</tr>
+<tr>
+<td><code>rejected</code></td>
+<td>差戻し</td>
+<td>yes</td>
+<td>修正が必要</td>
+</tr>
+<tr>
+<td><code>archived</code></td>
+<td>アーカイブ</td>
+<td>no</td>
+<td>旧版参照専用</td>
+</tr>
+</tbody>
+</table>
+<p>互換 alias:</p>
+<table>
+<thead>
+<tr>
+<th>legacy</th>
+<th>normalized</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>returned</code></td>
+<td><code>rejected</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_8">最小データ形</h3>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"document_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"annual_plan"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"draft"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026年度 年案（5歳児 ひまわり組）"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"nursery_ref"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ひかり保育園"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"classroom_ref"</span><span class="p">:</span><span class="w"> </span><span class="s2">"5歳児 ひまわり組"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"actor_ref"</span><span class="p">:</span><span class="w"> </span><span class="s2">"staff:00000000-0000-0000-0000-000000000000"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"school_year"</span><span class="p">:</span><span class="w"> </span><span class="mi">2026</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"target_month"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"target_week"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"week_start_date"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"target_date"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"age_class"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"child_ref"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"child_name"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"parent_document_id"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"related_document_ids"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w">  </span><span class="nt">"sections"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"section_key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"annual_goal"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"年間の大きなねらい"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"source_refs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"profile.childcare_goal"</span><span class="p">,</span><span class="w"> </span><span class="s2">"form.focus_growth"</span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"evidence_tags"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"園方針"</span><span class="p">,</span><span class="w"> </span><span class="s2">"入力"</span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"needs_confirmation"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"editor_note"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"schedule"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"layout"</span><span class="p">:</span><span class="w"> </span><span class="s2">"daily_timeline"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"columns"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"env"</span><span class="p">,</span><span class="w"> </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"環境構成"</span><span class="p">}],</span>
+<span class="w">    </span><span class="nt">"rows"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">"row_key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t_main"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"label"</span><span class="p">:</span><span class="w"> </span><span class="s2">"主な活動"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"order"</span><span class="p">:</span><span class="w"> </span><span class="mi">40</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"start_time"</span><span class="p">:</span><span class="w"> </span><span class="s2">"10:15"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"cells"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span>
+<span class="w">            </span><span class="nt">"source_refs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"form.schedule"</span><span class="p">],</span>
+<span class="w">            </span><span class="nt">"evidence_tags"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"入力"</span><span class="p">],</span>
+<span class="w">            </span><span class="nt">"needs_confirmation"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+<span class="w">          </span><span class="p">}</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">]</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"confirmation_items"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="p">}</span>
+</code></pre></div>
+<p><code>target_week</code> / <code>week_start_date</code> / <code>target_date</code> / <code>age_class</code> / <code>child_ref</code> / <code>child_name</code> / <code>parent_document_id</code> / <code>related_document_ids</code> / <code>schedule</code> は追加フィールドです。年案・月案では省略されることがあります。週案・日案では <code>schedule</code> を持ち、<code>layout</code>、<code>columns[].key</code>、<code>rows[].row_key</code> は永続契約です。<code>individual_plan</code> では <code>child_ref</code> が必須です。</p>
+<p><code>child_ref</code> は <code>child:{children.id}</code> 形式です。アルファ段階の単一園・単一 SQLite では <code>children.id</code> を安定識別子として扱います。園児マスタに外部 ID が導入された場合は互換 alias または migration を用意します。</p>
+<p>上の例は互換性を説明する最小形です。現在のシリアライザーは <code>period_start</code>、<code>period_end</code>、<code>record_cycle_key</code>、<code>setting_version_id</code> も出力します。文書参照APIはヘッドが存在するときに <code>public_id</code>、<code>lock_version</code>、<code>current_revision_id</code>、<code>review_revision_id</code>、<code>approved_revision_id</code> を追加します。省略可能な値の出力条件は <code>plan_docs/serializers.py</code> に従います。</p>
+<h2 id="_9">セクションキー</h2>
+<p><code>section_key</code> は永続識別子です。表示ラベルや帳票レイアウトが変わっても変更しません。</p>
+<h3 id="_10">年案</h3>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>annual_goal</code></td>
+<td>年間の大きなねらい</td>
+</tr>
+<tr>
+<td><code>term_1_outlook</code></td>
+<td>4〜6月の見通し</td>
+</tr>
+<tr>
+<td><code>term_1_environment</code></td>
+<td>4〜6月の環境構成</td>
+</tr>
+<tr>
+<td><code>term_1_support</code></td>
+<td>4〜6月の援助</td>
+</tr>
+<tr>
+<td><code>term_1_family_collaboration</code></td>
+<td>4〜6月の家庭連携</td>
+</tr>
+<tr>
+<td><code>term_1_reflection_viewpoint</code></td>
+<td>4〜6月の振り返り観点</td>
+</tr>
+<tr>
+<td><code>term_2_outlook</code></td>
+<td>7〜9月の見通し</td>
+</tr>
+<tr>
+<td><code>term_2_environment</code></td>
+<td>7〜9月の環境構成</td>
+</tr>
+<tr>
+<td><code>term_2_support</code></td>
+<td>7〜9月の援助</td>
+</tr>
+<tr>
+<td><code>term_2_family_collaboration</code></td>
+<td>7〜9月の家庭連携</td>
+</tr>
+<tr>
+<td><code>term_2_reflection_viewpoint</code></td>
+<td>7〜9月の振り返り観点</td>
+</tr>
+<tr>
+<td><code>term_3_outlook</code></td>
+<td>10〜12月の見通し</td>
+</tr>
+<tr>
+<td><code>term_3_environment</code></td>
+<td>10〜12月の環境構成</td>
+</tr>
+<tr>
+<td><code>term_3_support</code></td>
+<td>10〜12月の援助</td>
+</tr>
+<tr>
+<td><code>term_3_family_collaboration</code></td>
+<td>10〜12月の家庭連携</td>
+</tr>
+<tr>
+<td><code>term_3_reflection_viewpoint</code></td>
+<td>10〜12月の振り返り観点</td>
+</tr>
+<tr>
+<td><code>term_4_outlook</code></td>
+<td>1〜3月の見通し</td>
+</tr>
+<tr>
+<td><code>term_4_environment</code></td>
+<td>1〜3月の環境構成</td>
+</tr>
+<tr>
+<td><code>term_4_support</code></td>
+<td>1〜3月の援助</td>
+</tr>
+<tr>
+<td><code>term_4_family_collaboration</code></td>
+<td>1〜3月の家庭連携</td>
+</tr>
+<tr>
+<td><code>term_4_reflection_viewpoint</code></td>
+<td>1〜3月の振り返り観点</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_11">月案</h3>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>monthly_goal</code></td>
+<td>今月のねらい</td>
+</tr>
+<tr>
+<td><code>children_snapshot</code></td>
+<td>子どもの姿の捉え</td>
+</tr>
+<tr>
+<td><code>monthly_environment</code></td>
+<td>環境構成</td>
+</tr>
+<tr>
+<td><code>monthly_support</code></td>
+<td>援助</td>
+</tr>
+<tr>
+<td><code>monthly_health_safety</code></td>
+<td>健康・安全への配慮</td>
+</tr>
+<tr>
+<td><code>monthly_food_education</code></td>
+<td>食育</td>
+</tr>
+<tr>
+<td><code>monthly_events</code></td>
+<td>行事</td>
+</tr>
+<tr>
+<td><code>monthly_10_perspectives</code></td>
+<td>10の姿</td>
+</tr>
+<tr>
+<td><code>monthly_family_collaboration</code></td>
+<td>家庭連携</td>
+</tr>
+<tr>
+<td><code>monthly_reflection_viewpoint</code></td>
+<td>月末の振り返り観点</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_12">週案</h3>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>weekly_goal</code></td>
+<td>今週のねらい</td>
+</tr>
+<tr>
+<td><code>weekly_children_snapshot</code></td>
+<td>前週の子どもの姿</td>
+</tr>
+<tr>
+<td><code>weekly_activities</code></td>
+<td>主な活動・経験</td>
+</tr>
+<tr>
+<td><code>weekly_environment</code></td>
+<td>環境構成</td>
+</tr>
+<tr>
+<td><code>weekly_support</code></td>
+<td>保育者の援助・配慮</td>
+</tr>
+<tr>
+<td><code>weekly_health_safety</code></td>
+<td>健康・安全への配慮</td>
+</tr>
+<tr>
+<td><code>weekly_family_collaboration</code></td>
+<td>家庭連携</td>
+</tr>
+<tr>
+<td><code>weekly_reflection_viewpoint</code></td>
+<td>週の評価・反省</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_13">日案</h3>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>daily_goal</code></td>
+<td>本日のねらい</td>
+</tr>
+<tr>
+<td><code>daily_children_snapshot</code></td>
+<td>前日までの子どもの姿</td>
+</tr>
+<tr>
+<td><code>daily_main_activity</code></td>
+<td>主な活動</td>
+</tr>
+<tr>
+<td><code>daily_health_safety</code></td>
+<td>健康・安全への配慮</td>
+</tr>
+<tr>
+<td><code>daily_food_education</code></td>
+<td>食育</td>
+</tr>
+<tr>
+<td><code>daily_family_collaboration</code></td>
+<td>家庭連携</td>
+</tr>
+<tr>
+<td><code>daily_reflection_viewpoint</code></td>
+<td>本日の評価・反省</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_14">個別指導計画</h3>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>individual_children_snapshot</code></td>
+<td>前月までの子どもの姿</td>
+</tr>
+<tr>
+<td><code>individual_goal_care</code></td>
+<td>養護のねらい</td>
+</tr>
+<tr>
+<td><code>individual_goal_education</code></td>
+<td>教育のねらい</td>
+</tr>
+<tr>
+<td><code>individual_life_rhythm</code></td>
+<td>生活リズム（食事・睡眠・排泄・遊び）</td>
+</tr>
+<tr>
+<td><code>individual_environment_support</code></td>
+<td>環境構成・援助</td>
+</tr>
+<tr>
+<td><code>individual_family_collaboration</code></td>
+<td>家庭との連携</td>
+</tr>
+<tr>
+<td><code>individual_reflection_viewpoint</code></td>
+<td>評価・反省</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_15">児童票・発達経過記録</h3>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>progress_children_overview</code></td>
+<td>対象期間の子どもの姿</td>
+</tr>
+<tr>
+<td><code>progress_growth_changes</code></td>
+<td>育ちと変化</td>
+</tr>
+<tr>
+<td><code>progress_support_reflection</code></td>
+<td>保育者の援助と振り返り</td>
+</tr>
+<tr>
+<td><code>progress_family_collaboration</code></td>
+<td>家庭との連携</td>
+</tr>
+<tr>
+<td><code>progress_next_focus</code></td>
+<td>次の期間に大切にしたいこと</td>
+</tr>
+</tbody>
+</table>
+<h2 id="schedule">schedule 契約</h2>
+<p>週案・日案は表形式の <code>schedule</code> を持ちます。本文セクションと同様に、<code>layout</code>、<code>column.key</code>、<code>row_key</code> は表示ラベルが変わっても変更しない永続識別子です。</p>
+<table>
+<thead>
+<tr>
+<th>layout</th>
+<th>document_type</th>
+<th>column.key</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>weekly_grid</code></td>
+<td><code>weekly_plan</code></td>
+<td><code>activity</code> / <code>support</code></td>
+</tr>
+<tr>
+<td><code>daily_timeline</code>（現在の新規作成）</td>
+<td><code>daily_plan</code></td>
+<td><code>children</code> / <code>support</code> / <code>considerations</code></td>
+</tr>
+<tr>
+<td><code>daily_timeline</code>（既存データの互換形）</td>
+<td><code>daily_plan</code></td>
+<td><code>env</code> / <code>children</code> / <code>support</code></td>
+</tr>
+</tbody>
+</table>
+<p>現在の日案画面は、行の時刻・活動と上記3列を合わせた横4列です。保存した <code>columns</code> を使って表示・編集するため、既存データの <code>env</code> を自動で <code>considerations</code> へ読み替えません。上の最小JSON例は既存データの互換形です。</p>
+<p>週案の <code>row_key</code> は <code>mon</code> / <code>tue</code> / <code>wed</code> / <code>thu</code> / <code>fri</code> / <code>sat</code>、日案の <code>row_key</code> は <code>t_arrival</code> / <code>t_free_am</code> / <code>t_meeting</code> / <code>t_main</code> / <code>t_lunch</code> / <code>t_nap</code> / <code>t_free_pm</code> / <code>t_departure</code> などを使います。0〜2歳児では <code>t_care_am</code> / <code>t_care_pm</code> など個別の生活リズムに関する行を含みます。</p>
+<h2 id="_16">根拠情報と表示タグ</h2>
+<p><code>source_refs</code> は文字列配列です。prefix から表示タグを再計算します。</p>
+<table>
+<thead>
+<tr>
+<th>prefix</th>
+<th>evidence tag</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile.*</code></td>
+<td><code>園方針</code></td>
+</tr>
+<tr>
+<td><code>knowledge.*</code></td>
+<td><code>公的根拠</code></td>
+</tr>
+<tr>
+<td><code>form.*</code></td>
+<td><code>入力</code></td>
+</tr>
+<tr>
+<td><code>annual.*</code></td>
+<td><code>入力</code></td>
+</tr>
+<tr>
+<td><code>monthly.*</code></td>
+<td><code>入力</code></td>
+</tr>
+<tr>
+<td><code>weekly.*</code></td>
+<td><code>入力</code></td>
+</tr>
+<tr>
+<td><code>daily.*</code></td>
+<td><code>入力</code></td>
+</tr>
+<tr>
+<td><code>individual.*</code></td>
+<td><code>入力</code></td>
+</tr>
+<tr>
+<td><code>bunrei.*</code></td>
+<td><code>文例</code></td>
+</tr>
+<tr>
+<td><code>facility.*</code></td>
+<td><code>園文例</code></td>
+</tr>
+<tr>
+<td><code>record.daily_contact:*</code></td>
+<td><code>記録</code></td>
+</tr>
+<tr>
+<td><code>record.attendance:*</code></td>
+<td><code>記録</code></td>
+</tr>
+<tr>
+<td><code>record.health_check:*</code></td>
+<td><code>記録</code></td>
+</tr>
+<tr>
+<td><code>record.child_observation_log:*</code></td>
+<td><code>子どもの記録</code></td>
+</tr>
+<tr>
+<td><code>outline.*</code></td>
+<td><code>AI構成</code></td>
+</tr>
+<tr>
+<td><code>linking.*</code></td>
+<td><code>AI構成</code></td>
+</tr>
+</tbody>
+</table>
+<p>各 section は最低 1 つ以上の <code>source_refs</code> と <code>evidence_tags</code> を持ちます。</p>
+<h3 id="_17">記録連動</h3>
+<p>個別指導計画では、記録本文を自動転記せず、根拠ポインタとして <code>source_refs</code> に保存します。</p>
+<table>
+<thead>
+<tr>
+<th>prefix</th>
+<th>形式</th>
+<th>参照先</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>record.daily_contact</code></td>
+<td><code>record.daily_contact:{id}</code></td>
+<td><code>daily_contact_entries</code></td>
+</tr>
+<tr>
+<td><code>record.attendance</code></td>
+<td><code>record.attendance:{child_id}:{YYYY-MM}</code></td>
+<td>月次出欠集計</td>
+</tr>
+<tr>
+<td><code>record.health_check</code></td>
+<td><code>record.health_check:{id}</code></td>
+<td><code>health_check_records</code></td>
+</tr>
+<tr>
+<td><code>record.child_observation_log</code></td>
+<td><code>record.child_observation_log:{id}</code></td>
+<td>児童観察ログ。児童票の根拠に使用</td>
+</tr>
+</tbody>
+</table>
+<p>参照先が削除済みの場合、表示時に「参照先なし」として扱い、文書 JSON は壊しません。</p>
+<h3 id="db">文例DB</h3>
+<p>共通文例は <code>bunrei.*</code>、園文例は <code>facility.*</code> として根拠に残します。園文例は <code>nursery_ref</code> で必ず絞り込み、他園の候補として返しません。園文例の <code>masked</code> は自動マスクの有無であり、人による確認を省略する根拠にはしません。</p>
+<p>園文例は画面から 1 件ずつ追加するほか、CSV・Excel（.xlsx）でまとめて取り込みます。取り込み列は <code>計画種別</code>、<code>年齢</code>、<code>月</code>、<code>項目</code>、<code>領域・観点</code>、<code>出所メモ</code>、<code>本文</code> を基本形とし、英語列名 <code>plan_type</code>、<code>age_class</code>、<code>month</code>、<code>item</code>、<code>ryoiki</code>、<code>source_note</code>、<code>text</code> も受け付けます。取り込み画面はこの基本形の空CSV・空Excelを配布します。取り込み時も <code>nursery_ref</code> は現在の職員セッションから固定し、利用者入力では上書きしません。</p>
+<h2 id="_18">承認ログ</h2>
+<p><code>PlanDocumentAction</code>（<code>plan_document_actions</code>）へ状態変更時に次を保存します。承認対象の不変版は <code>PlanRevisionRow</code> と文書ヘッドの <code>review_revision_id</code> / <code>approved_revision_id</code> で保持します。</p>
+<table>
+<thead>
+<tr>
+<th>field</th>
+<th>type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>document_id</code></td>
+<td>int</td>
+</tr>
+<tr>
+<td><code>document_type</code></td>
+<td>string</td>
+</tr>
+<tr>
+<td><code>action</code></td>
+<td>string</td>
+</tr>
+<tr>
+<td><code>comment</code></td>
+<td>string</td>
+</tr>
+<tr>
+<td><code>actor_ref</code></td>
+<td>string</td>
+</tr>
+<tr>
+<td><code>actor_name</code></td>
+<td>string or null</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+</tr>
+</tbody>
+</table>
+<p>現行の <code>action</code> は操作動詞ではなく、遷移先の状態値（<code>in_review</code>、<code>approved</code>、<code>rejected</code>、<code>archived</code> など）を保存します。<code>submit</code> / <code>approve</code> / <code>reject</code> / <code>archive</code> を保存値として解釈しません。許可する遷移とロールは <code>plan_docs/store.py</code> で検証します。</p>
+<h2 id="api">API 境界</h2>
+<p>文書の作成・本文編集・状態更新はHTMLフォームを使います。JSON APIは文書参照に加え、日案の実施変更の作成・事後確認・訂正にも対応しています。</p>
+<table>
+<thead>
+<tr>
+<th>method</th>
+<th>path</th>
+<th>auth</th>
+<th>purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/healthz</code></td>
+<td>none</td>
+<td>稼働確認</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/plans/api/documents/{document_id}</code></td>
+<td>staff</td>
+<td>文書 JSON 参照</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/plans/api/daily/{document_ref}/execution-changes</code></td>
+<td>staff</td>
+<td>実施変更一覧</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/plans/api/daily/{document_ref}/execution-changes</code></td>
+<td>編集権限</td>
+<td>実施変更の作成</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/plans/api/daily/{document_ref}/execution-changes/{change_id}/confirm</code></td>
+<td>admin</td>
+<td>事後確認</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/plans/api/daily/{document_ref}/execution-changes/{change_id}/corrections</code></td>
+<td>編集権限</td>
+<td>理由付きの追記訂正</td>
+</tr>
+</tbody>
+</table>
+<p><code>document_ref</code> は内部IDまたは公開IDです。いずれも文書の可視性を検証し、更新には操作主体を要求します。本文編集・状態変更フォームの <code>lock_version</code> と実施変更の契約は<a href="/manual/spec-daily-plan-v1/">日案仕様</a>を参照してください。</p>
+<p>後続で <code>POST /api/annual-plans</code>、<code>POST /api/monthly-plans</code>、<code>PATCH /api/documents/{id}/status</code> を追加する場合も、この contract の値だけを受け付けます。</p>
+<h2 id="_19">破壊的変更の扱い</h2>
+<p>以下は破壊的変更です。</p>
+<ul>
+<li>既存 <code>document_type</code> の削除または意味変更</li>
+<li>既存 <code>status</code> の削除または意味変更</li>
+<li>既存 <code>section_key</code> の削除または意味変更</li>
+<li>既存 <code>schedule.layout</code>、<code>schedule.columns[].key</code>、<code>schedule.rows[].row_key</code> の削除または意味変更</li>
+<li><code>source_refs</code> prefix ルールの変更</li>
+<li><code>actor_ref</code>、<code>nursery_ref</code>、<code>classroom_ref</code> の意味変更</li>
+</ul>
+<p>破壊的変更が必要な場合は、ADR、migration 方針、互換レイヤを同時に用意します。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

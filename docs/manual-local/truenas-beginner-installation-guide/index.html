@@ -1,0 +1,878 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>オープン保育ICTをTrueNASへ導入する手順書 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="icttruenas">オープン保育ICTをTrueNASへ導入する手順書</h1>
+<p>初心者向け　初回導入から保護者の利用開始まで</p>
+<p>作成日：2026年9月6日　手順書 第2版</p>
+<p>初版の検証対象コード：JSON入力に対応した修正版 <code>e614d9a8872907681b27c1677274cc09255a137b</code>。新規導入時はこのSHAを無条件に採用せず、<a href="/manual/history/">変更履歴</a>で必要な機能を含む版を確認して固定してください。</p>
+<p>この手順書は、TrueNASに園児や職員のデモデータが入っていないオープン保育ICTを用意し、施設のURLから使い始めるためのものです。実機導入で行った作業と、そこでつまずいた点をまとめ、施設固有の接続先や連絡先を除いて汎用化しました。</p>
+<p>最初の到達点は、管理者がログインし、架空の園児1名について保護者への招待、初回入力、園の承認、保護者のログインまでを確認することです。その後、端末通知とバックアップを確認します。</p>
+<p><strong>すでに稼働している環境では、初回導入の章をやり直さないでください。更新は第18章へ進みます。</strong> 保存先を作り直したり、デモデータを投入したりする操作は必要ありません。</p>
+<p>本書はベータ版の実機検証用です。最初は架空の園児名と、作業担当者が受信できるメールアドレスを使います。実際の業務で使い始める時点では、バックアップからの復元と、施設の運用体制まで確認してください。</p>
+<h2 id="_1">この本の進め方</h2>
+<table>
+<thead>
+<tr>
+<th>章</th>
+<th>作業</th>
+<th>操作する場所</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1〜3</td>
+<td>仕組みを知り、接続先と設定値を準備する</td>
+<td>手元のPCとTrueNAS</td>
+</tr>
+<tr>
+<td>4〜8</td>
+<td>保存先、アプリ、メール、秘密情報を用意する</td>
+<td>SSH端末</td>
+</tr>
+<tr>
+<td>9〜11</td>
+<td>Cloudflareを設定し、アプリと管理者を有効化する</td>
+<td>ブラウザーとSSH端末</td>
+</tr>
+<tr>
+<td>12〜15</td>
+<td>クラス、保護者の初回登録、家族との紐付けを確認する</td>
+<td>アプリの画面</td>
+</tr>
+<tr>
+<td>16〜17</td>
+<td>端末通知を設定して受信を試す</td>
+<td>SSH端末と保護者端末</td>
+</tr>
+<tr>
+<td>18〜20</td>
+<td>バックアップ、更新、困ったときの確認</td>
+<td>担当者全員</td>
+</tr>
+</tbody>
+</table>
+<p>各章の「完了の目安」を確認してから、次へ進みます。コマンドはMarkdown版からコピーしてください。PDFでは長い行が折り返される場合があります。</p>
+<!-- pagebreak -->
+
+<h2 id="1">1 全体の仕組みを知る</h2>
+<p>保護者や職員は、TrueNASの管理画面ではなく、施設用のURLを開きます。</p>
+<div class="highlight"><pre><span></span><code>職員や保護者のブラウザー
+    ↓ 施設用のHTTPS URL
+Cloudflare Access  利用を許可した人か確認
+    ↓ Cloudflare Tunnel
+TrueNAS上のアプリ  アプリのIDとパスワードで確認
+    ├─ 園児や職員のデータと添付を保存
+    ├─ Gmail経由で招待メールを送信
+    └─ 通知サービス経由で端末へプッシュ通知
+</code></pre></div>
+<h3 id="_2">最初に覚える言葉</h3>
+<table>
+<thead>
+<tr>
+<th>言葉</th>
+<th>本書での意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH</td>
+<td>手元のPCからTrueNASへ命令を送る接続方法</td>
+</tr>
+<tr>
+<td>Docker</td>
+<td>アプリをコンテナという独立した単位で動かす仕組み</td>
+</tr>
+<tr>
+<td>イメージ</td>
+<td>コンテナを作るためのアプリ一式</td>
+</tr>
+<tr>
+<td>Compose</td>
+<td>複数のコンテナと設定をまとめて起動する仕組み</td>
+</tr>
+<tr>
+<td>Dockge</td>
+<td>Composeの設定や稼働状況を見る管理画面</td>
+</tr>
+<tr>
+<td>スタック</td>
+<td>今回のアプリと関連コンテナをまとめた構成</td>
+</tr>
+<tr>
+<td>プールとデータセット</td>
+<td>TrueNASの大きな保存領域と、その中の管理単位</td>
+</tr>
+<tr>
+<td>runtime</td>
+<td>日々変化するDBと添付ファイルの保存場所</td>
+</tr>
+<tr>
+<td>SMTP</td>
+<td>アプリがメールを送るための接続方法</td>
+</tr>
+<tr>
+<td>VAPID</td>
+<td>プッシュ通知の送信元を識別する鍵の仕組み</td>
+</tr>
+<tr>
+<td>コミット番号</td>
+<td>導入するコードの版を示す、40文字の識別番号</td>
+</tr>
+</tbody>
+</table>
+<p>Cloudflareの認証と、アプリのログインは別です。Cloudflareを通過しても、アプリの職員・保護者アカウントは自動では作られません。</p>
+<p>施設のアプリURLと、TrueNAS・Dockgeの管理URLも別です。TrueNASとDockgeは管理用のLANやVPNから操作します。</p>
+<!-- pagebreak -->
+
+<h2 id="2">2 導入前の準備と記入表</h2>
+<p>この手順は、Dockerを利用できるTrueNASと、設定済みのDockgeがある状態から始めます。今回の確認環境はTrueNAS 25.10.1、Dockge 1.5.0です。TrueNAS COREや古いKubernetes方式のAppsへ、このまま適用することはできません。</p>
+<p>Dockgeが未導入の場合は、TrueNASのAppsから導入し、スタックの保存先を確認してから進みます。標準AppsのYAML入力欄と、DockgeのCompose設定は同じ操作ではありません。TrueNAS公式のCustom Apps案内</p>
+<table>
+<thead>
+<tr>
+<th>用意するもの</th>
+<th>自分の環境の記入欄</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TrueNASの管理画面URL</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>SSHの接続先とユーザー</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>Dockgeの管理画面URL</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>Dockgeのホスト側スタック保存先</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>使用するプール名</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>新しいデータセット名</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>施設用のホスト名</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>送信に使うGmailアドレス</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>管理者の連絡先メール</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>外部にも保管するバックアップ先</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+<tr>
+<td>作業担当者と、困ったときの連絡先</td>
+<td><strong><em>_</em></strong><strong><em>_</em></strong>______</td>
+</tr>
+</tbody>
+</table>
+<p>Cloudflareのアカウントと、そこでDNSを管理しているドメインを用意します。例えば <code>pilot.example.com</code> を施設用ホスト名にします。<code>example.com</code> は説明用なので、自分のドメインへ置き換えます。</p>
+<p><strong>パスワード、Gmailのアプリパスワード、Tunnelのトークン、通知の秘密鍵は、この記入表には書きません。</strong> パスワード管理ツールなど、施設で決めた保管場所を使います。</p>
+<p>完了の目安：管理画面を開けること、SSH接続に必要な情報があること、メールを実際に受信できることを確認しました。</p>
+<!-- pagebreak -->
+
+<h2 id="3-ssh">3 SSHで接続して現在の状態を確認する</h2>
+<p>操作する場所：最初は手元のWindows PC、その後はTrueNASのSSH端末。</p>
+<p>Windowsで「ターミナル」またはPowerShellを開きます。次のnas-userとIPアドレスは例なので、自分のSSHユーザー名と接続先へ置き換えます。VPN経由の場合は、先にVPNへ接続します。</p>
+<div class="highlight"><pre><span></span><code><span class="n">ssh</span> <span class="n">nas-user</span><span class="nv">@192</span><span class="p">.</span><span class="n">168</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">10</span>
+</code></pre></div>
+<p>初回に接続先の確認が出たら、TrueNASの管理担当者とホスト鍵の指紋を照合してから接続を承認します。パスワード入力中に文字や「＊」が表示されないのは正常です。入力後にEnterを押します。</p>
+<p><code>nas-user@truenas</code> のような表示に変わったら接続できています。本書のコマンドを同じ書き方で使うため、続けてBashへ切り替えます。</p>
+<div class="highlight"><pre><span></span><code>bash
+sudo<span class="w"> </span>docker<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Names}}\t{{.Image}}\t{{.Ports}}'</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>version
+sudo<span class="w"> </span>zpool<span class="w"> </span>list
+</code></pre></div>
+<p><code>sudo</code> は管理者権限で実行する指定です。求められたパスワードは、このSSHユーザーのものです。GmailやCloudflareのパスワードではありません。</p>
+<h3 id="_3">結果の見方</h3>
+<ul>
+<li><code>docker ps</code>：現在動いているコンテナが並びます。既存アプリの名前とポートを控えます。</li>
+<li><code>docker compose version</code>：Composeのバージョンが表示されます。</li>
+<li><code>zpool list</code>：使うプールのHEALTHが <code>ONLINE</code> で、必要な空き容量があることを確認します。</li>
+</ul>
+<p>コマンドには、画面に出ている <code>nas-user@...$</code> まで含めて貼り付けません。本文中の <code>app_mounts</code> や <code>@</code> に、装飾用の余計なバックスラッシュを付けないでください。</p>
+<p>完了の目安：SSHで操作でき、既存コンテナと保存領域を確認できました。</p>
+<!-- pagebreak -->
+
+<h2 id="4">4 新しい保存先を用意する</h2>
+<p>操作する場所：TrueNASの管理画面とSSH端末。初回導入だけの作業です。</p>
+<p>TrueNASの「Datasets」で、使用するプールの下に <code>open-hoikuict-pilot</code> を新規作成します。その下に <code>runtime</code>、<code>secrets</code>、<code>backups</code> を作成します。既存の同名データセットがあれば、新規作成を進めず用途を確認します。</p>
+<div class="highlight"><pre><span></span><code>main/open-hoikuict-pilot
+  runtime    DBと添付をまとめて保存
+  secrets    秘密情報と禁止パスワード一覧
+  backups    初期検証用のバックアップ
+</code></pre></div>
+<p>この例の <code>main</code> はプール名です。Gitのmainブランチとは関係ありません。<code>backups</code> は同じプールにあるため、後で別の機器や保存先にも複製します。</p>
+<p>SSHで次の変数を設定します。これらは入力を短くするための略称です。<strong>同じSSH接続内で使用し、接続し直したら再設定します。</strong> <code>STACKS</code> は自分のDockgeの保存先へ変更してください。</p>
+<div class="highlight"><pre><span></span><code><span class="nv">BASE</span><span class="o">=</span>/mnt/main/open-hoikuict-pilot
+<span class="nv">STACKS</span><span class="o">=</span>/mnt/.ix-apps/app_mounts/dockge/stacks
+<span class="nv">STACK</span><span class="o">=</span><span class="s2">"</span><span class="nv">$STACKS</span><span class="s2">/open-hoikuict-pilot"</span>
+<span class="nv">SHA</span><span class="o">=</span>e614d9a8872907681b27c1677274cc09255a137b
+<span class="nv">IMAGE</span><span class="o">=</span><span class="s2">"open-hoikuict:</span><span class="nv">$SHA</span><span class="s2">"</span>
+</code></pre></div>
+<p>Dockgeの設定では、スタックのパスをホスト側とコンテナ側で一致させます。上の <code>.ix-apps</code> を含むパスは今回の実機の例で、全環境共通ではありません。Dockge公式の保存先の説明</p>
+<p>新規・空のデータセットであることを確認してから実行します。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>install<span class="w"> </span>-d<span class="w"> </span>-m<span class="w"> </span><span class="m">755</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>install<span class="w"> </span>-d<span class="w"> </span>-m<span class="w"> </span><span class="m">750</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/runtime/data"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/runtime/storage"</span>
+sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">700</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/secrets"</span>
+</code></pre></div>
+<p>DBと添付はローカルのZFS上に置きます。これらのフォルダーをSMB/NFS上のDB保存先として使わず、開発PCのDBや <code>.env</code> をコピーしません。権限エラーが出たら、対象データセットのACLを確認します。プール全体への権限変更は行いません。</p>
+<!-- pagebreak -->
+
+<h2 id="5">5 導入する版を固定してイメージを作る</h2>
+<p>操作する場所：TrueNASのSSH端末。</p>
+<p>第4章の変数を設定した同じ端末で進めます。以下の <code>open-hoikuict-release</code> フォルダーがすでにあれば、再利用せず中身を確認してください。</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/hoikuict/open-hoikuict.git<span class="w"> </span>~/open-hoikuict-release
+git<span class="w"> </span>-C<span class="w"> </span>~/open-hoikuict-release<span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span><span class="s2">"</span><span class="nv">$SHA</span><span class="s2">"</span>
+git<span class="w"> </span>-C<span class="w"> </span>~/open-hoikuict-release<span class="w"> </span>rev-parse<span class="w"> </span>HEAD
+git<span class="w"> </span>-C<span class="w"> </span>~/open-hoikuict-release<span class="w"> </span>status<span class="w"> </span>--short
+</code></pre></div>
+<p>表示された40文字の番号が第4章のSHAと一致し、最後のコマンドが何も表示しないことを確認します。Gitが利用できない場合は、TrueNASへ勝手に追加パッケージを入れず、管理担当者に同じ版のソースアーカイブを用意してもらいます。</p>
+<p>空の <code>source</code> へ、配布対象のファイルだけを展開します。</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>-C<span class="w"> </span>~/open-hoikuict-release<span class="w"> </span>archive<span class="w"> </span>--format<span class="o">=</span>tar<span class="w"> </span><span class="s2">"</span><span class="nv">$SHA</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>~/open-hoikuict-source.tar
+sudo<span class="w"> </span>tar<span class="w"> </span>-xf<span class="w"> </span>~/open-hoikuict-source.tar<span class="w"> </span>-C<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source"</span>
+sudo<span class="w"> </span>cp<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source/deploy/truenas/compose.yaml"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">/compose.yaml"</span>
+sudo<span class="w"> </span>cp<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source/deploy/truenas/.env.example"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">/.env"</span>
+sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">/.env"</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>build<span class="w"> </span>--label<span class="w"> </span><span class="s2">"org.opencontainers.image.revision=</span><span class="nv">$SHA</span><span class="s2">"</span><span class="w"> </span>-t<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source"</span>
+</code></pre></div>
+<p>ビルドは、アプリを動かすための一式を作る作業です。処理中は画面が流れます。エラーで停止した場合は、その先の起動へ進みません。</p>
+<p>続けて、作成結果とアプリの実行ユーザー番号を調べます。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>image<span class="w"> </span>inspect<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Id}}'</span>
+<span class="nv">APP_UID</span><span class="o">=</span><span class="k">$(</span>sudo<span class="w"> </span>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--entrypoint<span class="w"> </span>id<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span>-u<span class="k">)</span>
+<span class="nv">APP_GID</span><span class="o">=</span><span class="k">$(</span>sudo<span class="w"> </span>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--entrypoint<span class="w"> </span>id<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span>-g<span class="k">)</span>
+sudo<span class="w"> </span>chown<span class="w"> </span><span class="s2">"</span><span class="nv">$APP_UID</span><span class="s2">:</span><span class="nv">$APP_GID</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/runtime/data"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/runtime/storage"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/backups"</span>
+sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">750</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/runtime/data"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/runtime/storage"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/backups"</span>
+sha256sum<span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">/compose.yaml"</span>
+</code></pre></div>
+<p><code>sha256:...</code> のイメージIDとComposeのハッシュを控えます。完了の目安：イメージが作成され、DBと添付の保存先へアプリが書き込める権限を用意できました。</p>
+<!-- pagebreak -->
+
+<h2 id="6">6 設定ファイルへ施設の値を入れる</h2>
+<p>操作する場所：SSH端末。設定ファイルはスタック直下の <code>.env</code> です。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>vi<span class="w"> </span>.env
+</code></pre></div>
+<p>viは文字を編集する道具です。<code>i</code> で入力を開始し、編集後にEsc、<code>:wq</code>、Enterで保存して終了します。保存せず戻る場合はEsc、<code>:q!</code>、Enterです。操作に不安がある場合は、管理担当者と一緒に編集します。</p>
+<p><code>&lt;...&gt;</code> が付いた仮の値を、すべて自分の値へ置き換えます。値は <code>項目名='値'</code> の形にします。<strong><code>.env</code> の全文を相談用チャットや画像に載せません。</strong></p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>入れる値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COMPOSE_PROJECT_NAME</td>
+<td><code>open-hoikuict-pilot</code></td>
+</tr>
+<tr>
+<td>APP_IMAGE</td>
+<td><code>open-hoikuict:</code> に第4章の40文字のSHAを続けた値</td>
+</tr>
+<tr>
+<td>APP_RUNTIME_PATH</td>
+<td>第4章のBASEに <code>/runtime</code> を続けたパス</td>
+</tr>
+<tr>
+<td>APP_SECRETS_PATH</td>
+<td>BASEに <code>/secrets</code> を続けたパス</td>
+</tr>
+<tr>
+<td>BACKUP_SET_PATH</td>
+<td>BASEに <code>/backups</code> を続けたパス</td>
+</tr>
+<tr>
+<td>BACKUP_GIT_SHA</td>
+<td>第4章のSHA</td>
+</tr>
+<tr>
+<td>BACKUP_APP_IMAGE</td>
+<td>第5章で確認した <code>sha256:...</code></td>
+</tr>
+<tr>
+<td>BACKUP_COMPOSE_SHA256</td>
+<td>第5章のComposeハッシュ</td>
+</tr>
+<tr>
+<td>PILOT_HOSTNAME</td>
+<td>自分の施設用ホスト名。<code>https://</code> や <code>/</code> は付けない</td>
+</tr>
+<tr>
+<td>PILOT_NETWORK_CIDR</td>
+<td>他と重複しない専用範囲。今回の例は <code>172.30.50.0/24</code></td>
+</tr>
+<tr>
+<td>HOIKU_NURSERY_REF</td>
+<td>施設を識別する名前</td>
+</tr>
+<tr>
+<td>CLOUDFLARED_IMAGE</td>
+<td>第8章で取得する固定イメージの識別値</td>
+</tr>
+</tbody>
+</table>
+<p>ネットワーク範囲は、LAN・VPN・既存のDockerネットワークと重ならないようにします。<code>sudo docker network ls</code>、各ネットワークの <code>sudo docker network inspect 名前</code>、<code>ip route</code> で管理担当者と確認します。</p>
+<p>第7章でSMTPと2つのランダム値を設定します。Composeの本番用認証、HTTPS、CSRFの設定は雛形に入っています。設定エラーを避けるために認証を無効化する必要はありません。</p>
+<!-- pagebreak -->
+
+<h2 id="7-gmail">7 Gmailとアプリの秘密情報を設定する</h2>
+<p>操作する場所：Googleアカウントの画面とSSH端末。</p>
+<h3 id="gmail">Gmailを準備する</h3>
+<p>送信用のGoogleアカウントへログインし、2段階認証を有効にします。そのアカウントの「アプリ パスワード」を開き、オープン保育ICT用のものを作成します。作成できない場合は、アカウントの管理設定や保護設定を確認します。Googleのアプリパスワード案内</p>
+<p><code>.env</code> に次を設定します。送信元・ユーザー名は同じGmailアドレスにそろえます。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>設定値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HOIKUICT_SMTP_HOST</td>
+<td><code>smtp.gmail.com</code></td>
+</tr>
+<tr>
+<td>HOIKUICT_SMTP_PORT</td>
+<td><code>587</code></td>
+</tr>
+<tr>
+<td>HOIKUICT_SMTP_USERNAME</td>
+<td>送信に使うGmailアドレス</td>
+</tr>
+<tr>
+<td>HOIKUICT_SMTP_PASSWORD</td>
+<td>作成したアプリパスワード。表示上の区切り空白を除く</td>
+</tr>
+<tr>
+<td>HOIKUICT_PARENT_MAIL_FROM</td>
+<td>送信に使うGmailアドレス</td>
+</tr>
+</tbody>
+</table>
+<p>STARTTLSは接続後に通信を暗号化する方式で、Compose側で有効になっています。Googleの通常のログインパスワードは使いません。GoogleのSMTP接続設定</p>
+<h3 id="_4">アプリ用のランダム値を作る</h3>
+<p>次を1回実行すると、異なる2つの値が端末に表示されます。画面共有や端末のログ保存をしていない状態で実行し、施設の秘密情報保管先へ保存します。</p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import secrets; print(secrets.token_urlsafe(48)); print(secrets.token_urlsafe(48))'</span>
+</code></pre></div>
+<p>1行目を <code>.env</code> の <code>HOIKUICT_SECRET_KEY</code>、2行目を <code>HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</code> に入れます。アプリを再起動するたびに作り直す値ではありません。</p>
+<p>保存後は <code>sudo chmod 600 .env</code> を実行します。Mailpitはテスト用の受信箱で、外部の保護者には届きません。今回のように実際にメールを送る構成では、アプリの接続先をGmailにします。</p>
+<!-- pagebreak -->
+
+<h2 id="8-tunnel">8 禁止パスワード一覧とTunnelの接続準備</h2>
+<p>操作する場所：SSH端末とCloudflareの画面。</p>
+<h3 id="_5">禁止パスワード一覧を置く</h3>
+<p>推測されやすいパスワードを拒否するため、空でない一覧ファイルが必要です。導入担当者が確認したUTF-8のテキストを <code>~/password-blocklist.txt</code> として用意します。1行に1つの禁止パスワードを記載します。</p>
+<p>今回使用した配布元は SecListsの一般的なパスワード一覧 です。GitHubのRaw表示からファイルを保存し、手元のPCから <code>scp ファイル名 SSH接続先:~/password-blocklist.txt</code> で転送できます。公開された一覧なので秘密情報ではありません。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>install<span class="w"> </span>-o<span class="w"> </span><span class="s2">"</span><span class="nv">$APP_UID</span><span class="s2">"</span><span class="w"> </span>-g<span class="w"> </span><span class="s2">"</span><span class="nv">$APP_GID</span><span class="s2">"</span><span class="w"> </span>-m<span class="w"> </span><span class="m">400</span><span class="w"> </span>~/password-blocklist.txt<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/secrets/password-blocklist.txt"</span>
+</code></pre></div>
+<h3 id="cloudflare">Cloudflare用のイメージを固定する</h3>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>pull<span class="w"> </span>cloudflare/cloudflared:latest
+sudo<span class="w"> </span>docker<span class="w"> </span>image<span class="w"> </span>inspect<span class="w"> </span>cloudflare/cloudflared:latest<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{index .RepoDigests 0}}'</span>
+</code></pre></div>
+<p>表示された <code>cloudflare/cloudflared@sha256:...</code> 全体を <code>.env</code> の <code>CLOUDFLARED_IMAGE</code> に入れます。最初の取得後はこの固定値を使います。</p>
+<h3 id="tunnel">Tunnelを作成してトークンを保存する</h3>
+<p>CloudflareのZero Trustで「Networks」「Connectors」「Cloudflare Tunnels」などの名前の画面を開き、新しいcloudflaredのTunnelを作ります。名前は <code>open-hoikuict-pilot</code> など、用途が分かるものにします。Dockerの接続案内に表示されるトークンを使います。</p>
+<p>次はトークンだけを入力するコマンドです。Dockerコマンド全体は貼り付けません。入力内容は画面に表示されず、新規ファイルとして保存されます。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>python3<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import getpass,os,sys; from pathlib import Path; p=Path(sys.argv[1]); v=getpass.getpass("Tunnel token: ").strip(); assert len(v)&gt;50 and not any(c.isspace() for c in v), "Token only"; f=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o400); os.fchown(f,65532,65532); os.write(f,v.encode("ascii")); os.close(f); print("Saved")'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/secrets/tunnel-token"</span>
+</code></pre></div>
+<p><code>File exists</code> は上書きを止めた表示です。トークンを削除してやり直す前に、既存設定を確認します。Tunnelは次章のAccessを設定した後で起動します。</p>
+<!-- pagebreak -->
+
+<h2 id="9-cloudflareurl">9 Cloudflareで施設URLと利用者を設定する</h2>
+<p>操作する場所：Cloudflareの管理画面。</p>
+<h3 id="access">先にAccessで利用者を許可する</h3>
+<p>Accessの「Applications」から、公開ホスト名を保護するSelf-hostedアプリケーションを追加します。施設用のホスト名を指定し、サイト全体を対象にするためパスは空欄にします。</p>
+<p>Allowポリシーで、最初に管理者と検証用保護者のメールアドレスを個別に許可します。メールのワンタイムPINを使う場合は、それをログイン方法として有効にします。後から保護者を招待するときも、Access側の許可が必要です。アプリの招待だけではAccessの許可リストへ追加されません。SMTPの送信元とAccessの許可先は別に管理します。Cloudflareの公開アプリ保護手順</p>
+<p>作成したAccessアプリケーションの詳細から、Application AudienceのAUDタグをコピーします。Team nameは <code>チーム名.cloudflareaccess.com</code> の「チーム名」の部分です。</p>
+<h3 id="tunnel_1">Tunnelのルートを追加する</h3>
+<p>第8章で作成したTunnelの公開アプリケーション／Routesを開き、次を設定します。</p>
+<table>
+<thead>
+<tr>
+<th>入力欄</th>
+<th>入れる値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>完全なホスト名</td>
+<td>施設用のホスト名。<code>.env</code> と同じ値</td>
+</tr>
+<tr>
+<td>パス</td>
+<td>空欄</td>
+</tr>
+<tr>
+<td>サービスURL</td>
+<td><code>http://app:8000</code></td>
+</tr>
+<tr>
+<td>Protect with Access</td>
+<td>オン</td>
+</tr>
+<tr>
+<td>Team name</td>
+<td>自分のZero Trustチーム名</td>
+</tr>
+<tr>
+<td>Application Audienceタグ</td>
+<td>今作ったAccessアプリのAUDタグ</td>
+</tr>
+</tbody>
+</table>
+<p>AUD欄は、文字を貼り付けただけでは登録扱いにならないことがあります。Enterまたは画面の追加操作でタグとして確定し、赤いエラーが消えたことを確認して保存します。今回の実機でもここでつまずきました。Protect with Accessの意味</p>
+<p><code>app</code> はCompose内のサービス名です。外部URLはHTTPS、Tunnelから同じ内部ネットワークのアプリへはHTTPで接続します。<code>localhost:8000</code> に置き換えないでください。</p>
+<p>完了の目安：ホスト名、Accessアプリ、個別許可、Team name、AUDの対応がそろいました。</p>
+<!-- pagebreak -->
+
+<h2 id="10">10 起動前に検査してアプリを起動する</h2>
+<p>操作する場所：SSH端末。初回管理者を作成する前に行います。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span><span class="s1">'*'</span><span class="w"> </span>config<span class="w"> </span>--quiet
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>--entrypoint<span class="w"> </span>python<span class="w"> </span>app<span class="w"> </span>-c<span class="w"> </span><span class="s1">'from security_config import validate_runtime_security; validate_runtime_security(); print("Production settings OK")'</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>--entrypoint<span class="w"> </span>python<span class="w"> </span>app<span class="w"> </span>-c<span class="w"> </span><span class="s1">'from pathlib import Path; import tempfile; roots=[Path("/data"),Path("/app/storage")]; assert all(p.is_dir() and not any(p.iterdir()) for p in roots), "Runtime must be empty"; [tempfile.TemporaryFile(dir=p).close() for p in roots]; assert Path("/run/secrets/password-blocklist.txt").read_text(encoding="utf-8").strip(); print("Fresh runtime OK")'</span>
+</code></pre></div>
+<p>最初のコマンドは、成功すると通常何も表示しません。次の2つでOKが出ることを確認します。空領域の検査は初回だけです。2回目以降はデータがあるため、失敗するのが正常です。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>app
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>ps
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8000/healthz",timeout=3).read().decode())'</span>
+</code></pre></div>
+<p>起動直後は <code>starting</code> となることがあります。少し待って <code>ps</code> を再実行し、<code>healthy</code> を確認します。健康状態だけでは空のDBか分からないので、主要な台帳も確認します。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-<span class="w"> </span><span class="s">&lt;&lt;'PY'</span>
+<span class="s">import sqlite3</span>
+<span class="s">with sqlite3.connect('file:/data/hoikuict.db?mode=ro', uri=True) as db:</span>
+<span class="s">    for name in ('users','children','families','classrooms','parent_accounts'):</span>
+<span class="s">        count = db.execute('SELECT COUNT(*) FROM ' + name).fetchone()[0]</span>
+<span class="s">        print(name, count)</span>
+<span class="s">        assert count == 0, 'Existing data found; do not initialize again'</span>
+<span class="s">print('Empty registers OK')</span>
+<span class="s">PY</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>cloudflared
+</code></pre></div>
+<p>施設の <code>https://施設ホスト名/staff/login</code> を開き、Access認証後に「職員ログイン」が出ることを確認します。新しいシークレットウィンドウでもAccessが要求され、許可していないアドレスが通らないことを確認します。</p>
+<!-- pagebreak -->
+
+<h2 id="11">11 最初の管理者を作成する</h2>
+<p>操作する場所：手元のPC、SSH端末、職員の有効化画面。</p>
+<p>端末での日本語入力による文字コードの違いを避けるため、<strong>UTF-8のJSONファイルを渡す方法</strong>を使います。第5章の修正版には <code>--input-json</code> が含まれます。旧版のイメージでは先に更新が必要です。</p>
+<h3 id="pc">PCで入力ファイルを用意する</h3>
+<p>Windowsのメモ帳に次を貼り、自分のメール・ログインID・作業理由・実際の担当者名へ変更します。「名前を付けて保存」でファイルの種類を「すべてのファイル」、文字コードを「UTF-8」にし、ダウンロードへ <code>bootstrap-admin.json</code> として保存します。末尾が <code>.json.txt</code> になっていないことを確認します。</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"display_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"園長"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"email"</span><span class="p">:</span><span class="w"> </span><span class="s2">"admin@example.com"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"login_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"principal"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"初期導入"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"actor"</span><span class="p">:</span><span class="w"> </span><span class="s2">"作業担当者名"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"approver"</span><span class="p">:</span><span class="w"> </span><span class="s2">"承認担当者名"</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>パスワードは書きません。<code>actor</code> は実行者、<code>approver</code> は施設の運用上の承認者です。内容を見直してから、PC側の新しいPowerShellで転送します。接続先とSSHユーザー名は自分の値へ置き換えます。</p>
+<div class="highlight"><pre><span></span><code><span class="n">scp</span> <span class="s2">"$env:USERPROFILE\Downloads\bootstrap-admin.json"</span> <span class="n">nas-user</span><span class="nv">@192</span><span class="p">.</span><span class="n">168</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">10</span><span class="p">:~/</span><span class="n">bootstrap-admin</span><span class="p">.</span><span class="n">json</span>
+</code></pre></div>
+<h3 id="ssh">SSH端末で作成する</h3>
+<div class="highlight"><pre><span></span><code>chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>~/bootstrap-admin.json
+<span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>-v
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>scripts.auth_user<span class="w"> </span>bootstrap-admin<span class="w"> </span>--input-json<span class="w"> </span>-<span class="w"> </span>--yes<span class="w"> </span>&lt;<span class="w"> </span>~/bootstrap-admin.json
+</code></pre></div>
+<p><code>-T</code> は対話用端末を使わない指定、<code>--input-json -</code> はファイルの内容を標準入力から読む指定です。<code>--yes</code> は確認済みの内容で作成する指定です。日本語は端末の入力処理を経ず、UTF-8のバイト列として届きます。</p>
+<p>コードは一度だけ表示され、<strong>職員向けの有効期限は30分</strong>です。施設の <code>https://施設ホスト名/staff/activate</code> で本人がパスワードを設定し、<code>/staff/login</code> でログインします。</p>
+<p>入力の不足・不正な文字コードはDBを変更する前にエラーにします。既存の有効な管理者がいれば重複作成しません。エラー時はファイルと版を確認し、DBを消してやり直さないでください。JSONには個人の連絡先が含まれるため、作業後は施設で決めた保管・削除の扱いに従います。</p>
+<p>完了の目安：管理者1名でログインでき、ログアウト後も再ログインできました。</p>
+<!-- pagebreak -->
+
+<h2 id="12">12 園の基本情報と確認用のアカウントを用意する</h2>
+<p>操作する場所：職員としてログインしたアプリの画面。</p>
+<h3 id="_6">クラスを作る</h3>
+<p>左のメニューから「クラス管理」を開き、園で使うクラスを登録します。最初の検証では「どんぐり」など、確認用のクラスを1つ作れば十分です。</p>
+<p>新入園児の氏名・カナ・住所を、ここでまとめて職員が入力する必要はありません。次章の「保護者に初回入力を依頼」を使うと、園では子どもの名前と保護者のメールだけを入力して開始できます。</p>
+<h3 id="_7">職員を追加する場合</h3>
+<p>「職員管理」で表示名や権限などを登録します。台帳への登録と、パスワードでログインできる状態は別です。認証を有効にする場合は、既存職員を対象に次を実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>scripts.auth_user<span class="w"> </span>activate-staff
+</code></pre></div>
+<p>対象職員の番号、ログインID、発行理由などを確認し、表示された有効化コードを本人へ施設の決めた方法で渡します。本人が <code>/staff/activate</code> でパスワードを設定します。職員コードの期限は30分です。</p>
+<h3 id="_8">検証に使うメールアドレス</h3>
+<p>保護者役として受信できるメールアドレスを1つ用意し、Cloudflare Accessでも許可します。園児名には「試験 はな」など架空の名前を使います。Gmailの送信元と、保護者の宛先は別の役割です。</p>
+<p>職員と保護者を同じPCで確認する場合は、別のブラウザープロファイルを使うと、どちらで操作しているか区別できます。</p>
+<p>完了の目安：クラスが1つあり、管理者として操作でき、招待を受け取る保護者役のメールとAccess許可を用意できました。</p>
+<!-- pagebreak -->
+
+<h2 id="13">13 子どもの名前とメールだけで初回入力を依頼する</h2>
+<p>操作する場所：最初は園の画面、その後は保護者役の端末。</p>
+<h3 id="_9">園が行うこと</h3>
+<ol>
+<li>「園児一覧」または「保護者アカウント」を開きます。</li>
+<li>「保護者に初回入力を依頼」を押します。</li>
+<li>子どもの名前と、保護者のメールアドレスを入力します。</li>
+<li>宛先を復唱するなどして確認し、「初回入力の招待を送信」を押します。</li>
+</ol>
+<p>氏名・カナ・住所・電話・勤務先などを園が先に埋める必要はありません。既存園児の情報を補う場合は、その園児の詳細画面から初回入力を依頼します。同じ子を新規で二重登録しないようにします。</p>
+<h3 id="_10">保護者が行うこと</h3>
+<ol>
+<li>招待メールを開きます。迷惑メールフォルダーも確認します。</li>
+<li>メールのリンクを押し、Cloudflareの認証が出たら許可されたメールで通過します。</li>
+<li>子どものカナ・生年月日・入園予定日、保護者の氏名・続柄・住所・電話・勤務先などを入力します。</li>
+<li>入力内容を確認して提出し、「初回入力を受け付けました」を確認します。</li>
+</ol>
+<p>この時点では園の確認待ちです。パスワード設定の案内は、園が承認した後に別のメールで届きます。</p>
+<h3 id="_11">リンクを開けない場合</h3>
+<p>今回、Cloudflareの認証を挟んだ初回の操作で「リンクを確認できません」と出ました。認証後に元のメールへ戻り、もう一度リンクを押すと進めた事例があります。</p>
+<p>新しい版では、初回登録画面の「登録コードまたはメールのリンク」へ、メールに記載された登録コードを貼り付ける方法も使えます。コードのない古いメールでは、本文の元リンクをコピーします。Cloudflareの認証コードとは別のものです。</p>
+<p>完了の目安：メールを実際に受信でき、保護者役の初回入力が提出できました。送信履歴の処理完了だけで、受信箱への到着まで確認したことにはなりません。</p>
+<!-- pagebreak -->
+
+<h2 id="14">14 園で提出内容を確認して承認する</h2>
+<p>操作する場所：管理者としてログインした職員ホーム。</p>
+<ol>
+<li>ホームを更新し、「すべての承認待ち」を確認します。</li>
+<li>「保護者の初回登録」を開きます。</li>
+<li>子ども・保護者・招待したメールアドレスの対応、提出内容を確認します。</li>
+<li>確認欄にチェックし、理由を記入して承認します。</li>
+</ol>
+<p>提出内容は「保護者アカウント」の「確認待ちの初回登録」、または対象者の「認証管理」→「登録申請の履歴」からも開けます。</p>
+<h3 id="_12">承認すると反映されるもの</h3>
+<ul>
+<li>園児の情報と、家族プロフィール。</li>
+<li>保護者アカウントと、その園児を閲覧できる紐付け。</li>
+<li>保護者へ送る、パスワード設定の案内メール。</li>
+</ul>
+<p>保護者は2通目のメールからパスワードを設定します。その後、次の保護者ログインURLでログインします。初回入力の内容をもう一度入力する必要はありません。</p>
+<div class="highlight"><pre><span></span><code>https://施設ホスト名/parent-portal/login
+</code></pre></div>
+<h3 id="_13">クラスの人数が増えない場合</h3>
+<p>承認後、園児の所属クラスと入園予定日を確認します。ホームのクラス人数は、当日の集計条件に合う園児を数えます。</p>
+<p>例えば今日が9月6日で、入園予定日が10月1日なら、どんぐりクラスへ登録しても今日の人数は増えません。今回もこのケースでした。登録が失敗したと判断して、同じ園児を追加し直さないでください。</p>
+<p>完了の目安：ホームの承認待ちが解消し、園児詳細・家族プロフィール・保護者アカウントに情報があり、保護者がログインできました。</p>
+<!-- pagebreak -->
+
+<h2 id="15">15 家族の追加とコードの使い分け</h2>
+<p>操作する場所：職員の「保護者アカウント」と保護者の画面。</p>
+<h3 id="_14">家族プロフィールと保護者アカウント</h3>
+<p>家族プロフィールは家族共通の台帳、保護者アカウントは本人がログインするための登録です。対象の保護者を明示的に紐付けると、氏名・連絡先・勤務先などの共通項目が連動します。</p>
+<p>既存アカウントでは編集画面の「家族プロフィールの保護者と紐付ける」を確認します。保護者が利用開始後に「登録情報」から変更を申請した場合は、園が「プロフィール変更申請」で承認して反映します。</p>
+<h3 id="_15">祖父や祖母もログインできるようにする</h3>
+<p>保護者アカウントの「新規登録」で、その人自身の名前・メール・本人確認に使う情報を登録します。所属家族を選び、閲覧を認める園児だけにチェックを付け、保存します。その後「認証管理」で招待または本人確認後の初回設定コードを送ります。</p>
+<p>家族プロフィールの入力枠は現時点で保護者1・2です。祖父母を追加のログイン利用者として登録することと、プロフィールに保護者3・4の枠を増やすことは別です。同じ家族を選んだだけでは、全きょうだいへの閲覧権限は付きません。お迎え連絡先だけが必要なのか、アプリの閲覧も必要なのかを確認します。</p>
+<h3 id="_16">メールとコードの期限</h3>
+<table>
+<thead>
+<tr>
+<th>案内</th>
+<th>期限と使い方</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初回入力の招待リンクと登録コード</td>
+<td>24時間。1回限り</td>
+</tr>
+<tr>
+<td>初回入力を始めた後の入力画面</td>
+<td>2時間</td>
+</tr>
+<tr>
+<td>園の承認後のパスワード設定リンク</td>
+<td>24時間。開いた後の設定画面は15分</td>
+</tr>
+<tr>
+<td>保護者の初回設定・再設定コード</td>
+<td>発行から24時間。6文字のコードでパスワードを設定</td>
+</tr>
+<tr>
+<td>職員の有効化・再設定コード</td>
+<td>30分</td>
+</tr>
+</tbody>
+</table>
+<p>保護者の「初回設定コードを発行してメール送信」「再設定コードを発行してメール送信」では、コード入力URL・コード・ログインURLが届きます。再発行は60秒以上あけ、1日10回までです。再発行前のコードは無効になります。変更前に発行したコードは、メールに書かれた元の期限が有効です。</p>
+<!-- pagebreak -->
+
+<h2 id="16">16 プッシュ通知の送信設定を用意する</h2>
+<p>操作する場所：SSH端末。アプリと保護者ログインの確認後に行います。</p>
+<p>ここは新規導入した基準版向けの手動設定です。稼働済み環境は、施設で保管する運用記録から現在の版と設定を確認します。通知画面に「園側の通知設定は準備中」やVAPID未設定と出る場合、鍵と送信設定が必要です。Gmailの設定だけでは端末通知は有効になりません。</p>
+<h3 id="truenas">通知の秘密鍵をTrueNAS内に作る</h3>
+<p>第4〜5章のBASE・IMAGE・APP_UID・APP_GIDを同じ端末で使用します。秘密鍵ファイルが既にあれば、この生成操作を繰り返しません。以下は新規ファイル作成のみを許可しています。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-i<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--user<span class="w"> </span><span class="m">0</span>:0<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/secrets:/keys"</span><span class="w"> </span>--entrypoint<span class="w"> </span>python<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span>-<span class="w"> </span><span class="s2">"</span><span class="nv">$APP_UID</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$APP_GID</span><span class="s2">"</span><span class="w"> </span><span class="s">&lt;&lt;'PY'</span>
+<span class="s">import base64, os, sys</span>
+<span class="s">from cryptography.hazmat.primitives import serialization</span>
+<span class="s">from cryptography.hazmat.primitives.asymmetric import ec</span>
+<span class="s">key = ec.generate_private_key(ec.SECP256R1())</span>
+<span class="s">pem = key.private_bytes(serialization.Encoding.PEM,</span>
+<span class="s">    serialization.PrivateFormat.PKCS8, serialization.NoEncryption())</span>
+<span class="s">fd = os.open('/keys/parent-push-vapid.pem',</span>
+<span class="s">    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)</span>
+<span class="s">with os.fdopen(fd, 'wb') as out:</span>
+<span class="s">    os.fchown(out.fileno(), int(sys.argv[1]), int(sys.argv[2]))</span>
+<span class="s">    out.write(pem)</span>
+<span class="s">public = key.public_key().public_bytes(serialization.Encoding.X962,</span>
+<span class="s">    serialization.PublicFormat.UncompressedPoint)</span>
+<span class="s">print('Public key:', base64.urlsafe_b64encode(public).decode().rstrip('='))</span>
+<span class="s">PY</span>
+</code></pre></div>
+<p>表示されるのは公開鍵だけです。<code>.env</code> に <code>HOIKUICT_PUSH_VAPID_PUBLIC_KEY='表示された公開鍵'</code> と <code>HOIKUICT_PUSH_VAPID_SUBJECT='mailto:施設の連絡先メール'</code> を追記します。</p>
+<p>次の章で設定を適用します。秘密鍵は再起動しても維持し、秘密情報のバックアップにも含めます。失うと、登録済み端末の再登録が必要になることがあります。</p>
+<!-- pagebreak -->
+
+<h2 id="17">17 通知設定を適用して自分の端末へ送る</h2>
+<p>操作する場所：最初はSSH端末、その後は保護者端末。</p>
+<h3 id="cli2compose">CLIで2つのComposeを読み込む</h3>
+<p>新規導入で、端末登録も未完了の通知もない状態で進めます。稼働済み環境では未送信キューを管理担当者が確認します。編集前の <code>.env</code> とComposeを、権限制限した場所に保存してください。</p>
+<p>通知用ファイルをコピーし、<code>.env</code> を開きます。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>cp<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source/deploy/truenas/compose.webpush.yaml"</span><span class="w"> </span>.
+sudo<span class="w"> </span>vi<span class="w"> </span>.env
+</code></pre></div>
+<p>第16章の公開鍵・連絡先に加え、次の1行を追加します。同じ項目が既にあれば置き換えます。TrueNASのLinuxでは区切りにコロンを使います。</p>
+<div class="highlight"><pre><span></span><code>COMPOSE_FILE='compose.yaml:compose.webpush.yaml'
+</code></pre></div>
+<p>Compose CLIはこの指定で通知設定を重ねて読み込みます。<strong>Dockgeの編集・起動・更新ボタンが同じ指定を使うかは未検証です。この構成の操作はSSHのCompose CLIで行います。</strong> <code>-f compose.yaml</code> を付けると上書きされ、通知設定が外れるため付けません。Docker公式のCOMPOSE_FILE説明</p>
+<h3 id="_17">実際に読み込まれる設定を確認する</h3>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span><span class="s1">'*'</span><span class="w"> </span>config<span class="w"> </span>--quiet
+<span class="nb">set</span><span class="w"> </span>-o<span class="w"> </span>pipefail
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span><span class="s1">'*'</span><span class="w"> </span>config<span class="w"> </span>--format<span class="w"> </span>json<span class="w"> </span><span class="p">|</span><span class="w"> </span>python3<span class="w"> </span><span class="s2">"</span><span class="nv">$BASE</span><span class="s2">/source/scripts/check_webpush_compose.py"</span>
+</code></pre></div>
+<p>確認ツールは通知の環境変数5項目と秘密鍵のマウントだけを表示します。<code>webpush</code>、自施設のHTTPS URL・公開鍵・連絡先、秘密鍵のパスと <code>read_only: true</code> を目視し、末尾の <code>OK</code> を確認します。DB・添付・禁止パスワード一覧のマウントも検査します。<strong>未絞り込みの <code>config</code> 全文にはSMTPなどの秘密情報が含まれるため、共有しません。</strong> Docker公式のconfig説明</p>
+<div class="highlight"><pre><span></span><code>cat<span class="w"> </span>compose.yaml<span class="w"> </span>compose.webpush.yaml<span class="w"> </span><span class="p">|</span><span class="w"> </span>sha256sum
+</code></pre></div>
+<p>この順に連結した2ファイルのハッシュを <code>.env</code> の <code>BACKUP_COMPOSE_SHA256</code> に入れ、両ファイルを一緒に保管します。次を実行し、<code>healthy</code> になってから端末へ進みます。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>--entrypoint<span class="w"> </span>python<span class="w"> </span>app<span class="w"> </span>-c<span class="w"> </span><span class="s1">'from security_config import validate_runtime_security; validate_runtime_security(); print("Push settings OK")'</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--no-deps<span class="w"> </span>app
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>ps
+</code></pre></div>
+<!-- pagebreak -->
+
+<h3 id="17_1">端末の受信確認（第17章の続き）</h3>
+<p>操作する場所：実際に通知を受け取る保護者の端末。園側の設定確認で <code>OK</code> と <code>healthy</code> が出てから進みます。</p>
+<p>iPhone・iPadはiOS/iPadOS 16.4以降でサイトをホーム画面へ追加し、そのアイコンから開きます。通常のブラウザーのタブで操作を始めないようにします。WebKit公式説明</p>
+<ol>
+<li>保護者として施設URLへログインし、「通知設定」を開きます。</li>
+<li>園側の通知設定が準備中という表示がなくなっていることを確認します。</li>
+<li>「この端末で通知を受け取る」を押し、ブラウザーやOSの通知許可を承認します。</li>
+<li>「この端末は登録済み」を確認し、「プッシュ通知を利用する」をオンにして保存します。</li>
+<li>「この端末へテスト通知を送る」を押します。テストは操作している1台だけが対象です。</li>
+<li>OS上に通知が現れること、通知をタップして保護者ポータルへ戻れることを確認します。</li>
+</ol>
+<h3 id="_18">確認結果の記録</h3>
+<table>
+<thead>
+<tr>
+<th>確認すること</th>
+<th>完了の目安</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>端末の登録</td>
+<td>通知設定に登録済みと表示される</td>
+</tr>
+<tr>
+<td>送信の受付</td>
+<td>テスト通知を受け付けた旨が表示される</td>
+</tr>
+<tr>
+<td>端末での表示</td>
+<td>OSの通知が実際に見える</td>
+</tr>
+<tr>
+<td>タップ後の移動</td>
+<td>保護者ポータルが開く。Access認証が出たら認証後も確認する</td>
+</tr>
+</tbody>
+</table>
+<p>受付表示だけで、端末へ届いたことにはなりません。届かない場合は第20章で、OSの通知設定や集中モードを確認します。確認した端末・ブラウザー・日時と結果を、園内の運用記録へ残します。</p>
+<p>現在の業務通知は「出欠確認のお願い」です。すべてのお知らせや日次連絡が自動でプッシュされるわけではありません。別の端末でも受け取る場合は、その端末で同じ登録と受信確認を行います。</p>
+<!-- pagebreak -->
+
+<h2 id="maintenance">18 バックアップと更新の基本</h2>
+<p>操作する場所：SSH端末とTrueNASの管理画面。停止時間を利用者へ案内して行います。</p>
+<h3 id="_19">日々のデータを守る</h3>
+<p>DBは <code>runtime/data</code>、添付は <code>runtime/storage</code> にあります。両方が同じ時点でそろうよう、アプリを停止してruntime全体のスナップショットを取ります。今回の構成での最小手順は次のとおりです。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>cloudflared<span class="w"> </span>app
+sudo<span class="w"> </span>zfs<span class="w"> </span>snapshot<span class="w"> </span>main/open-hoikuict-pilot/runtime@manual-20260906-1200
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>start<span class="w"> </span>app
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>ps
+</code></pre></div>
+<p>データセット名と末尾の日時は自分の環境に変更します。同名のスナップショットは再作成できません。appがhealthyになったことを確認してからcloudflaredを開始します。追加のworkerを稼働させている場合は、それらの書き込みも停止します。</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>start<span class="w"> </span>cloudflared
+</code></pre></div>
+<p>同じプール内のスナップショットだけでは、機器故障に備えられません。可搬バックアップの作成、別機器への複製、隔離環境への復元を確認します。<a href="/manual/pilot-deployment-spec-v2/">停止バックアップと復元の詳しい手順</a></p>
+<p><code>scripts.backup_runtime</code> のCLIも利用できます。<code>--quiesced</code> は、アプリを停止済みかスナップショットの複製を読み取っていることを確認する指定です。コマンド自体がアプリを停止するわけではありません。</p>
+<h3 id="_20">更新するときの順序</h3>
+<ol>
+<li>新しいコミットのテスト結果と、DB変更の有無を確認します。</li>
+<li>現在の版、イメージID、読み込むすべてのCompose、<code>.env</code>、秘密鍵の保管先を記録します。</li>
+<li>停止中のDBと添付を保存し、必要な外部バックアップを確認します。</li>
+<li>新しいイメージを別にビルドし、設定を検査して切り替えます。</li>
+<li>健康状態、管理者ログイン、主要件数、保護者の閲覧を確認します。</li>
+</ol>
+<p>GitHubのmainを更新しても、TrueNASで動いているアプリは自動では更新されません。また、DB変更後に古いイメージだけへ戻すと不整合になる場合があります。戻すときは対応するコード・DB・添付を一組で扱います。</p>
+<!-- pagebreak -->
+
+<h2 id="19">19 接続とメールで困ったとき</h2>
+<h3 id="sshsudo">SSHやsudoで止まる</h3>
+<p><code>Permission denied</code> は接続先・ユーザー・鍵・パスワードを確認します。sudoで文字が見えないのは正常です。複数回失敗した場合は入力を繰り返す前に、接続先を確認します。</p>
+<h3 id="healthy">アプリがhealthyにならない</h3>
+<p>次を同じスタックの中で実行し、最初のエラーを確認します。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="nv">$STACK</span><span class="s2">"</span>
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>ps
+sudo<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span><span class="w"> </span>app
+</code></pre></div>
+<p>よくある原因は <code>.env</code> の仮値、秘密鍵や禁止パスワード一覧の読み取り権限、DBフォルダーの書き込み権限です。ログを共有する場合は、名前・メール・URL内のコードなどを除きます。<code>docker inspect</code> や <code>.env</code> の全文を貼らないでください。</p>
+<h3 id="cloudflare_1">Cloudflareで入れない</h3>
+<p>施設ホスト名が <code>.env</code> と一致するか、対象メールがAllowに入っているか、Team nameとAUDがそのAccessアプリの値かを確認します。AUDの赤いエラーは、入力後の確定操作も確認します。</p>
+<p>Tunnelが接続済みでも、アプリまで到達できるとは限りません。502の場合はアプリの状態と、サービスURL <code>http://app:8000</code> を確認します。新しいシークレットウィンドウでAccessの許可・拒否を再確認します。</p>
+<h3 id="_21">招待メールが届かない</h3>
+<ol>
+<li>対象者の「認証管理」で宛先とメール送信履歴を確認します。</li>
+<li>迷惑メール、宛先の打ち間違い、受信側の制限を確認します。</li>
+<li>SMTP接続先がMailpitのままになっていないか確認します。</li>
+<li>Gmailの送信元・ユーザー名が一致し、アプリパスワードを使っているか確認します。</li>
+</ol>
+<p>Googleアカウントのパスワード変更後は、アプリパスワードが失効します。必要なら再発行してアプリの設定を更新します。送信量が増える段階では、メールの上限と配送状況も確認してください。</p>
+<!-- pagebreak -->
+
+<h2 id="20">20 登録と通知で困ったとき</h2>
+<h3 id="_22">提出できたのに園の台帳へ反映されない</h3>
+<p>「初回入力を受け付けました」は提出完了です。園の承認後に台帳へ反映します。管理者ホームを更新し、対象者の認証管理にある登録申請の履歴も確認します。</p>
+<p>履歴にもない場合は、園と保護者が同じ施設URLを使っているか、対象のメールアドレスとアカウントが一致するかを確認します。再招待すると古い未承認申請が取り消されるため、確認前に何度も再送しないでください。</p>
+<h3 id="_23">家族情報が二重になっている</h3>
+<p>家族プロフィールと保護者アカウントの明示的な紐付けを確認します。別々に作られたアカウントを名前の一致だけで自動統合しません。対象園児のチェックも確認します。</p>
+<h3 id="_24">コードが使えない</h3>
+<p>最新のメールか、有効期限内か、既に使用していないかを確認します。Cloudflareの認証コード、登録用の長いコード、6文字の設定コードは別です。それぞれメールにあるURLで使用します。</p>
+<h3 id="_25">通知ボタンが押せない</h3>
+<p>園側の通知設定が準備中なら第16〜17章へ進みます。端末側の通知権限が拒否されている場合は、ブラウザーのサイト設定とOSの通知設定を見直します。iPhoneではホーム画面に追加したアイコンから開きます。</p>
+<h3 id="_26">テスト通知の受付は表示されるが通知が見えない</h3>
+<p>OSの通知センター、集中モード、ブラウザーの通知許可、通信状態を確認します。送信サービスの受付は端末表示の保証ではありません。Cloudflare Accessの認証が切れると、表示やクリックの報告だけが届かない場合もあります。</p>
+<p>テスト通知は60秒に1回、1日10回までで、送信期限は5分です。明示的に保護者ログアウトすると、その端末の通知登録は無効になります。再ログイン後に端末を登録し直します。</p>
+<p>相談時は「実行した章」「画面の文言」「発生時刻」「PCかスマートフォンか」「期待した動作」を伝えます。パスワードやリンク内の認証情報は伝えません。</p>
+<!-- pagebreak -->
+
+<h2 id="_27">導入完了のチェックシート</h2>
+<p>施設名：<strong><em>_</em></strong><strong><em>_</em></strong><strong>　確認日：<strong><em>_</em></strong><strong><em>_</em></strong></strong>　担当者：<strong><em>_</em></strong><strong><em>_</em></strong>__</p>
+<table>
+<thead>
+<tr>
+<th>確認</th>
+<th>項目</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>□</td>
+<td>専用の保存先を使用し、初回起動前に空だった</td>
+</tr>
+<tr>
+<td>□</td>
+<td>導入したコミット、イメージID、Composeハッシュを記録した</td>
+</tr>
+<tr>
+<td>□</td>
+<td>アプリがhealthyで、再起動してもデータが保持される</td>
+</tr>
+<tr>
+<td>□</td>
+<td>Cloudflareで許可した人が通り、許可外の人は拒否される</td>
+</tr>
+<tr>
+<td>□</td>
+<td>管理者が有効化、ログアウト、再ログインできる</td>
+</tr>
+<tr>
+<td>□</td>
+<td>Gmailから招待メールが届き、送信元も正しい</td>
+</tr>
+<tr>
+<td>□</td>
+<td>子どもの名前とメールだけで初回入力を依頼できる</td>
+</tr>
+<tr>
+<td>□</td>
+<td>保護者が提出し、園のホームから承認できる</td>
+</tr>
+<tr>
+<td>□</td>
+<td>承認後に園児・家族・保護者の情報が反映される</td>
+</tr>
+<tr>
+<td>□</td>
+<td>保護者がパスワードを設定し、対象園児だけを閲覧できる</td>
+</tr>
+<tr>
+<td>□</td>
+<td>クラスと入園予定日が正しく、当日の人数を説明できる</td>
+</tr>
+<tr>
+<td>□</td>
+<td>追加の保護者にも必要な園児だけの権限を付けた</td>
+</tr>
+<tr>
+<td>□</td>
+<td>使用する各端末で通知を登録し、表示とタップを確認した</td>
+</tr>
+<tr>
+<td>□</td>
+<td>DBと添付を同じ時点でバックアップした</td>
+</tr>
+<tr>
+<td>□</td>
+<td>別の機器・場所へ複製し、隔離環境への復元を確認した</td>
+</tr>
+<tr>
+<td>□</td>
+<td>秘密情報の保管先と、停止・復旧時の担当者を決めた</td>
+</tr>
+</tbody>
+</table>
+<p>未完了の項目と次の担当者：</p>
+<hr>
+<hr>
+<h3 id="_28">困ったときに参照する資料</h3>
+<ul>
+<li><a href="/manual/truenas-fresh-install/">TrueNASへの初期導入 技術者向け</a></li>
+<li><a href="/manual/guardian-account-sync/">家族連動と保護者招待の説明</a></li>
+<li><a href="/manual/parent-push-production-setup/">通知の本番構成と受信確認</a></li>
+<li><a href="/manual/pilot-deployment-spec-v2/">停止バックアップと隔離復元</a></li>
+<li>本書の対象コミット</li>
+</ul>
+<p>外部サービスの画面名は変更されることがあります。本書の名称と画面が違う場合は、各章の公式リンクで該当する機能名を確認してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

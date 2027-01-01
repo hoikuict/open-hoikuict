@@ -21,12 +21,18 @@ from ..services.generators import (
     generate_weekly_plan,
     week_start_date_from_target_week,
 )
+from ..services.approved_daily_examples import (
+    get_approved_daily_example,
+    is_approved_daily_example_id,
+    list_approved_daily_examples,
+)
 from ..services.daily_examples import (
     DailyExampleCorpusError,
     corpus_metadata,
     get_daily_plan_example,
     list_daily_plan_examples,
 )
+from ..services.daily_date_changes import canceled_daily_ids
 from ..services.daily_reflections import (
     reflection_state,
     reflection_state_label,
@@ -162,6 +168,8 @@ def daily_plan_calendar(
         classroom_refs=None if user.is_admin else user.classroom_refs,
         document_type=DocumentType.DAILY_PLAN,
     )
+    canceled = canceled_daily_ids(repository.session, [document.id for document in documents])
+    documents = [document for document in documents if document.id not in canceled]
     documents_by_date_and_classroom = {}
     month_prefix = f"{selected_year:04d}-{selected_month:02d}-"
     for document in documents:
@@ -211,6 +219,7 @@ def daily_plan_calendar(
                                 else "/plans/daily-plans/new?"
                                 f"target_date={day_key}&classroom_ref={quote(classroom)}"
                                 f"&age_class={quote(age_class)}&month={selected_month}"
+                                f"&calendar_date={day_key}&calendar_filter={quote(selected_classroom_ref)}"
                             ),
                         }
                     )
@@ -451,6 +460,36 @@ def create_weekly_plan(
     return RedirectResponse(url=f"/plans/documents/{created.id}", status_code=303)
 
 
+def _daily_example(repository: SqlModelDocumentRepository, user: CurrentUser, example_id: str):
+    if not example_id:
+        return None
+    if is_approved_daily_example_id(example_id):
+        return get_approved_daily_example(repository, user, example_id)
+    return get_daily_plan_example(example_id)
+
+
+def _daily_calendar_context(user, calendar_date: str, calendar_filter: str) -> dict[str, str]:
+    """Keep the source calendar independent of edits and example search filters."""
+    origin = {"calendar_date": "", "calendar_filter": "", "daily_back_url": "/plans/"}
+    if not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", calendar_date):
+        return origin
+    month_only = len(calendar_date) == 7
+    try:
+        source = date.fromisoformat(calendar_date + "-01" if month_only else calendar_date)
+    except ValueError:
+        return origin
+    if not 2000 <= source.year <= 2100:
+        return origin
+    if calendar_filter not in (user.classroom_refs or DEFAULT_CLASSROOM_REFS):
+        calendar_filter = ""
+    back = f"/plans/daily-plans/?year={source.year}&month={source.month}"
+    if calendar_filter:
+        back += f"&classroom_ref={quote(calendar_filter, safe='')}"
+    if not month_only:
+        back += f"#daily-{source.isoformat()}"
+    return {"calendar_date": calendar_date, "calendar_filter": calendar_filter, "daily_back_url": back}
+
+
 @router.get("/daily-plans/new")
 def new_daily_plan(
     request: Request,
@@ -462,6 +501,8 @@ def new_daily_plan(
     example_id: str = "",
     target_date: str = "",
     classroom_ref: str = "",
+    calendar_date: str = "",
+    calendar_filter: str = "",
 ):
     default_classroom_ref = (
         classroom_ref
@@ -486,19 +527,24 @@ def new_daily_plan(
         else _age_class_from_classroom_ref(default_classroom_ref)
     )
     selected_example = None
-    examples = []
+    examples = list_approved_daily_examples(
+        repository, user, age_class=selected_age_class or None, month=selected_month, query=q,
+    )
     corpus_info: dict[str, str] = {}
     corpus_error = ""
     try:
-        examples = list_daily_plan_examples(
-            age_class=selected_age_class or None,
-            month=selected_month,
-            query=q,
+        selected_example = _daily_example(repository, user, example_id)
+        examples.extend(
+            list_daily_plan_examples(
+                age_class=selected_age_class or None,
+                month=selected_month,
+                query=q,
+            )
         )
-        selected_example = get_daily_plan_example(example_id) if example_id else None
         corpus_info = corpus_metadata()
     except DailyExampleCorpusError as exc:
         corpus_error = str(exc)
+    examples = sorted(examples, key=lambda item: item.target_date, reverse=True)[:30]
     values = {
         "target_date": target_date,
         "classroom_ref": default_classroom_ref,
@@ -536,7 +582,7 @@ def new_daily_plan(
             }
         ],
     }
-    return render_template(
+    response = render_template(
         request,
         "daily_plans/form.html",
         user=user,
@@ -549,9 +595,12 @@ def new_daily_plan(
         selected_age_class=selected_age_class,
         selected_month=selected_month,
         search_query=q,
+        **_daily_calendar_context(user, calendar_date, calendar_filter),
         corpus_info=corpus_info,
         corpus_error=corpus_error,
     )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.post("/daily-plans")
@@ -576,6 +625,8 @@ def create_daily_plan(
     search_age_class: Annotated[str, Form()] = "",
     search_month: Annotated[str, Form()] = "",
     search_query: Annotated[str, Form()] = "",
+    calendar_date: Annotated[str, Form()] = "",
+    calendar_filter: Annotated[str, Form()] = "",
 ):
     require_can_edit(user, request)
     selected_classroom_ref = classroom_ref or (user.classroom_refs[0] if user.classroom_refs else DEFAULT_CLASSROOM_REFS[0])
@@ -615,12 +666,10 @@ def create_daily_plan(
         for row in timeline_rows
     ):
         field_errors["timeline"] = "1日の流れを1行以上入力してください。"
-    selected_example = None
-    if example_id:
-        try:
-            selected_example = get_daily_plan_example(example_id)
-        except DailyExampleCorpusError:
-            selected_example = None
+    try:
+        selected_example = _daily_example(repository, user, example_id)
+    except DailyExampleCorpusError:
+        selected_example = None
     values = _form_values(
         target_date=target_date,
         classroom_ref=selected_classroom_ref,
@@ -629,7 +678,7 @@ def create_daily_plan(
         daily_aims=daily_aims,
         daily_content=daily_content,
         example_id=selected_example.id if selected_example else "",
-        example_source_ref=(selected_example.source_ref if selected_example else example_source_ref),
+        example_source_ref=selected_example.source_ref if selected_example else "",
     )
     values["timeline_rows"] = timeline_rows or [
         {
@@ -656,6 +705,7 @@ def create_daily_plan(
             selected_age_class=search_age_class if search_age_class in AGE_CLASS_OPTIONS else "",
             selected_month=int(search_month) if search_month.isdecimal() and 1 <= int(search_month) <= 12 else None,
             search_query=search_query,
+            **_daily_calendar_context(user, calendar_date, calendar_filter),
             corpus_info={},
             corpus_error="",
         )

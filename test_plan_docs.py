@@ -39,7 +39,8 @@ from testing_helpers import configure_test_environment
 class PlanDocsIntegrationTests(unittest.TestCase):
     def setUp(self):
         configure_test_environment()
-        self.corpus_directory = tempfile.TemporaryDirectory()
+        # SQLite treats a literal # in a file URI as the start of a fragment.
+        self.corpus_directory = tempfile.TemporaryDirectory(prefix="examples#")
         self.corpus_path = Path(self.corpus_directory.name) / "daily_plan_examples.sqlite"
         self._create_example_corpus()
         self.original_corpus_path = os.environ.get(
@@ -557,10 +558,12 @@ class PlanDocsIntegrationTests(unittest.TestCase):
             "/plans/daily-plans/new?age_class=3%E6%AD%B3%E5%85%90&month=8"
         )
         self.assertEqual(listed.status_code, 200, listed.text)
-        self.assertIn("粘土遊びの日案", listed.text)
+        self.assertEqual([item.id for item in listed.context["examples"]], ["daily-001"])
+        self.assertIn("粘土遊び", listed.text)
+        self.assertIn("2025/08/10", listed.text)
         self.assertNotIn("未確認の日案", listed.text)
         self.assertNotIn("匿名化未確認の日案", listed.text)
-        self.assertIn("test-v2", listed.text)
+        self.assertNotIn("test-v2", listed.text)
 
         selected = self.client.get(
             "/plans/daily-plans/new?age_class=3%E6%AD%B3%E5%85%90&month=8&example_id=daily-001"
@@ -719,14 +722,14 @@ class PlanDocsIntegrationTests(unittest.TestCase):
 
         first = self.client.post(
             f"/plans/documents/{document_id}",
-            data={"lock_version": "1", "title": "雨天候補を含む日案"},
+            data={"lock_version": "1", "title": "手入力タイトル", "body_daily_content": "雨天候補を追加"},
             follow_redirects=False,
         )
         self.assertEqual(first.status_code, 303)
 
         stale = self.client.post(
             f"/plans/documents/{document_id}",
-            data={"lock_version": "1", "title": "古い画面からの更新"},
+            data={"lock_version": "1", "body_daily_content": "古い画面からの更新"},
             follow_redirects=False,
         )
         self.assertEqual(stale.status_code, 409)
@@ -741,7 +744,8 @@ class PlanDocsIntegrationTests(unittest.TestCase):
             revisions = session.exec(
                 select(PlanRevisionRow).where(PlanRevisionRow.document_id == document_id)
             ).all()
-        self.assertEqual(row.title, "雨天候補を含む日案")
+        self.assertEqual(row.title, "2026-08-10 日案（ひよこ組）")
+        self.assertEqual(next(s["body"] for s in row.sections if s["section_key"] == "daily_content"), "雨天候補を追加")
         self.assertEqual(head.lock_version, 2)
         self.assertEqual(len(revisions), 2)
 
@@ -1265,7 +1269,9 @@ class PlanDocsIntegrationTests(unittest.TestCase):
                 document_type=DocumentType.CHILD_PROGRESS_RECORD.value, status="draft",
                 title="検証 花子 児童票", nursery_ref=DEFAULT_NURSERY_REF, classroom_ref="ひよこ組",
                 owner_name="作成管理者", actor_ref=f"staff:{creator_id}", child_id=child.id,
-                child_ref=str(child.id), child_name=child.full_name, sections=[],
+                child_ref=str(child.id), child_name=child.full_name,
+                sections=[{"section_key":"progress_children_overview", "title":"対象期間の子どもの姿",
+                           "body":"友だちと砂場で遊んだ。"}],
             )
             session.add(document)
             session.commit()
@@ -1296,7 +1302,11 @@ class PlanDocsIntegrationTests(unittest.TestCase):
         submitted = self.client.post(f"/plans/documents/{document_id}/status",
                                      data={"status": "in_review", "lock_version": "3"}, follow_redirects=False)
         self.assertEqual(submitted.status_code, 303, submitted.text)
-        self.assertNotIn("家庭での様子を追記してください。", self.client.get(f"/plans/documents/{document_id}").text)
+        resubmitted = self.client.get(f"/plans/documents/{document_id}").text
+        # A new request clears the active reason but keeps the decision in history.
+        active_panel = resubmitted.split('id="review-status"', 1)[1].split('</section>', 1)[0]
+        self.assertNotIn("家庭での様子を追記してください。", active_panel)
+        self.assertIn("家庭での様子を追記してください。", resubmitted.split('id="child-record-history"', 1)[1])
 
     def test_all_staff_can_view_other_class_progress_record_but_cannot_edit_it(self):
         staff_id = uuid4()

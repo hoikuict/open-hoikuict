@@ -140,7 +140,7 @@ class PlanReflectionDraftRow(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     document_id: int = Field(foreign_key="plan_documents.id", index=True)
-    period: int  # -1: daily reflection; 0..3: annual periods
+    period: int  # -2: weekly reflection; -1: daily reflection; 0..3: annual periods
     values: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     version: int = Field(default=1)
     status: str = Field(default="draft")
@@ -166,6 +166,20 @@ class PlanReflectionReviewRow(SQLModel, table=True):
     decided_by_name: Optional[str] = None
     decision_comment: Optional[str] = None
     decided_at: Optional[datetime] = None
+
+
+class PlanReflectionApprovalCancellationRow(SQLModel, table=True):
+    """A cancellation event linked to the original, unchanged approval."""
+
+    __tablename__ = "plan_reflection_approval_cancellations"
+    __table_args__ = (UniqueConstraint("review_id", name="uq_reflection_approval_cancellation_review"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    review_id: int = Field(foreign_key="plan_reflection_reviews.id")
+    actor_ref: str
+    actor_name: str
+    reason: str
+    canceled_at: datetime = Field(default_factory=utc_now)
 
 
 class PlanReflectionNotificationRow(SQLModel, table=True):
@@ -210,6 +224,34 @@ class PlanDocumentHeadRow(SQLModel, table=True):
     deleted_at: Optional[datetime] = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+
+
+class PlanDailyDateChangeRequestRow(SQLModel, table=True):
+    __tablename__ = "plan_daily_date_change_requests"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nursery_ref: str = Field(index=True)
+    source_document_id: int = Field(foreign_key="plan_documents.id", index=True)
+    destination_document_id: Optional[int] = Field(default=None, foreign_key="plan_documents.id", index=True)
+    requester_ref: str = Field(index=True)
+    requester_name: str
+    kind: str
+    target_date: str
+    resolution: str = ""
+    relocate_date: str = ""
+    reason: str
+    cancel_reason: str = ""
+    state: str = Field(default="submitted", index=True)
+    lock_version: int = 1
+    changes: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    reopen_ids: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+    decided_by: Optional[str] = None
+    decided_by_name: Optional[str] = None
+    decision_reason: Optional[str] = None
+    decided_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
 
 
 class PlanRevisionRow(SQLModel, table=True):

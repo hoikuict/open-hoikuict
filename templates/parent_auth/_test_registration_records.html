@@ -1,0 +1,16 @@
+<details class="rt-record">
+  <summary>園児台帳に残る登録内容を見る</summary>
+  <dl>
+    {% for field in test_panel.ledger %}
+      <div><dt>{{ field.label }}</dt><dd>{{ field.value or '未入力' }}</dd></div>
+    {% endfor %}
+  </dl>
+</details>
+{% if test_panel.history %}
+<details class="rt-record">
+  <summary>テスト操作の履歴（{{ test_panel.history|length }}件）</summary>
+  {% for entry in test_panel.history %}
+    <p>{{ entry.at|jst_datetime('%Y-%m-%d %H:%M') }}　{{ entry.actor or '管理者' }}　{{ entry.reason }}</p>
+  {% endfor %}
+</details>
+{% endif %}

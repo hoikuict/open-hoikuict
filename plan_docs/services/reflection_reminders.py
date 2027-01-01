@@ -17,6 +17,8 @@ from ..db_models import (
     PlanDocumentRow as Document, PlanDocumentHeadRow as Head,
     PlanReflectionDraftRow as Draft, PlanReflectionReviewRow as Review,
 )
+from ..models import daily_plan_title
+from .daily_date_changes import pending_date_change
 from .daily_reflections import reminder_time
 from .reflection_reviews import begin
 
@@ -97,19 +99,20 @@ def list_reminders(session, *, staff_user_id, nursery_ref=None, now=None):
     current = current_time(now)
     today = current.date()
     # Select only small columns: plans may contain large schedule/attachment JSON.
-    query = select(Document.id, Document.title, Document.target_date, Document.classroom_ref,
+    query = select(Document.id, Document.target_date, Document.classroom_ref,
                    Legacy.status, Legacy.body, Draft.status, Draft.values, Draft.id).outerjoin(
         Head, Head.document_id == Document.id).outerjoin(Legacy, Legacy.document_id == Document.id
         ).outerjoin(Draft, (Draft.document_id == Document.id) & (Draft.period == -1)).where(
         Document.document_type == "daily_plan", Document.nursery_ref == nursery_ref,
         Document.status != "archived", Head.deleted_at.is_(None),
+        ~pending_date_change(Document.id).exists(),
         Document.target_date <= today.isoformat())
     rows = session.exec(query.order_by(Document.target_date, Document.id)).all()
     assignments = [] if staff.staff_role == "admin" else session.exec(select(Assignment, Classroom.name)
         .join(Classroom, Classroom.id == Assignment.classroom_id)
         .where(Assignment.staff_user_id == staff_id, Assignment.assignment_role == "primary")).all()
     deadlines = history(session, nursery_ref)
-    draft_ids = [row[8] for row in rows if row[8] is not None]
+    draft_ids = [row[-1] for row in rows if row[-1] is not None]
     reviews = {}
     # Read all latest statuses without loading immutable plan snapshots.
     if draft_ids:
@@ -117,7 +120,7 @@ def list_reminders(session, *, staff_user_id, nursery_ref=None, now=None):
                 .where(Review.draft_id.in_(draft_ids)).order_by(Review.id)).all():
             reviews[review[0]] = review
     result = []
-    for doc_id, title, raw_date, classroom, legacy_status, body, status, values, draft_id in rows:
+    for doc_id, raw_date, classroom, legacy_status, body, status, values, draft_id in rows:
         try:
             target = date.fromisoformat(raw_date)
         except (ValueError, TypeError):
@@ -135,7 +138,7 @@ def list_reminders(session, *, staff_user_id, nursery_ref=None, now=None):
         has_text = any(str(v).strip() for v in (values or [])) if draft_id else bool((body or "").strip())
         label = {"returned": "差戻し・再提出が必要", "withdrawn": "取下げ・再提出が必要"}.get(status,
             "修正中・再提出が必要" if resubmit else "下書き・未提出" if has_text else "未入力")
-        result.append(dict(document_id=doc_id, document_title=title, target_date=raw_date,
+        result.append(dict(document_id=doc_id, document_title=daily_plan_title(raw_date, classroom), target_date=raw_date,
             date_label=f"{target.month}月{target.day}日（{'月火水木金土日'[target.weekday()]}）",
             classroom_ref=classroom, label=label, resubmit=resubmit, deadline=deadline,
             comment=review[2] if review and status == "returned" else ""))

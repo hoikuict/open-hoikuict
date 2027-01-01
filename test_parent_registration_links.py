@@ -7,8 +7,9 @@ from sqlmodel import Session, select
 
 from csrf import CSRF_COOKIE_NAME, CsrfTokenMiddleware, verify_csrf
 from models import ParentMailDelivery, ParentRegistrationRequest, ParentRegistrationSession
+import parent_auth
 from parent_auth import token_hash
-from time_utils import utc_now
+from time_utils import ensure_utc, utc_now
 from test_guardian_account_sync import pilot as pilot_fixture
 from test_parent_enrollment import invite, profile, review
 import routers.parent_auth as routes
@@ -27,7 +28,9 @@ def mail_code(pilot, message_type):
         code = mail.body.split("登録コード：\n")[1].split()[0]
         link = next(line for line in mail.body.splitlines() if line.startswith("https://"))
         assert link.endswith("#" + code)
-        assert "Cloudflareの認証コードとは別" in mail.body
+        assert "発行から48時間有効・1回限り" in mail.body
+        assert "リンクと登録コードは、どちらか一方を一度だけ使えます" in mail.body
+        assert "Cloudflare" not in mail.body and "24時間" not in mail.body
         return code, link
 
 
@@ -41,16 +44,21 @@ def prepare_completion(pilot):
 
 
 @pytest.mark.parametrize("use_link", [False, True])
-def test_fragment_lost_during_access_can_finish_both_mail_steps(pilot, use_link):
-    client = pilot[0]
+def test_fragment_lost_during_access_can_finish_both_mail_steps(pilot, monkeypatch, use_link):
+    client, engine, _, _ = pilot
+    now = utc_now()
+    monkeypatch.setattr(parent_auth, "utc_now", lambda: now)
     registration_id, account_id, _ = invite(pilot)
     code, link = mail_code(pilot, "invitation")
     # Access redirects cannot forward a URL fragment to the origin server.
     page = client.get("/parent-portal/register/invite")
     assert page.status_code == 200
     assert "登録コードまたはメールのリンク" in page.text
+    assert "発行から48時間有効" in page.text and "どちらか1回限り" in page.text
+    assert "Cloudflare" not in page.text and "24時間" not in page.text
     assert code not in page.text and "no-store" in page.headers["cache-control"]
     assert page.headers["referrer-policy"] == "no-referrer"
+    now += timedelta(hours=25)
     response = client.post("/parent-portal/register/invite/verify", data={
         "token": " \n" + (link if use_link else code) + "\n "
     })
@@ -62,7 +70,14 @@ def test_fragment_lost_during_access_can_finish_both_mail_steps(pilot, use_link)
     assert client.post("/parent-portal/register/enrollment", data=profile()).status_code == 200
     assert review(client, account_id, registration_id).status_code == 303
     code, link = mail_code(pilot, "completion")
-    assert "登録コードまたはメールのリンク" in client.get("/parent-portal/register/complete").text
+    page = client.get("/parent-portal/register/complete")
+    assert "登録コードまたはメールのリンク" in page.text
+    assert "発行から48時間有効" in page.text and "Cloudflare" not in page.text
+    with Session(engine) as session:
+        registration = session.get(ParentRegistrationRequest, registration_id)
+        assert registration.invitation_expires_at - registration.created_at == timedelta(hours=48)
+        assert registration.completion_expires_at - registration.reviewed_at == timedelta(hours=48)
+    now += timedelta(hours=47)
     response = client.post("/parent-portal/register/complete/verify", data={"token": link if use_link else code})
     assert response.status_code == 200 and "確認用パスワード" in response.text
     assert code not in response.text
@@ -73,6 +88,39 @@ def test_fragment_lost_during_access_can_finish_both_mail_steps(pilot, use_link)
     assert client.post("/parent-portal/login", data={
         "login_id": "intake@example.test", "password": password
     }, follow_redirects=False).status_code == 303
+
+
+@pytest.mark.parametrize("purpose", ["invite", "complete"])
+@pytest.mark.parametrize("hours", [48, 24])
+@pytest.mark.parametrize("seconds_before", [1, 0])
+def test_registration_link_and_code_share_one_use_until_stored_expiry(
+    pilot, monkeypatch, purpose, hours, seconds_before
+):
+    client, engine, _, _ = pilot
+    if purpose == "invite":
+        registration_id, _, _ = invite(pilot)
+        code, link = mail_code(pilot, "invitation")
+    else:
+        registration_id, _, (code, link) = prepare_completion(pilot)
+    with Session(engine) as session:
+        registration = session.get(ParentRegistrationRequest, registration_id)
+        issued = registration.created_at if purpose == "invite" else registration.reviewed_at
+        expiry = ensure_utc(issued) + timedelta(hours=hours)
+        if hours == 24:  # Previously issued mail keeps its original deadline.
+            if purpose == "invite":
+                registration.invitation_expires_at = expiry
+            else:
+                registration.completion_expires_at = expiry
+            session.commit()
+    now = expiry - timedelta(seconds=seconds_before)
+    monkeypatch.setattr(parent_auth, "utc_now", lambda: now)
+    endpoint = f"/parent-portal/register/{purpose}/verify"
+    first, second = (link, code) if purpose == "invite" else (code, link)
+    result = client.post(endpoint, data={"token": first}, follow_redirects=False)
+    assert result.status_code == (303 if seconds_before else 400)
+    retry = client.post(endpoint, data={"token": second}, follow_redirects=False)
+    assert retry.status_code == 400
+    assert "メールに記載の有効期限" in retry.text and code not in retry.text
 
 
 @pytest.mark.parametrize("value", [

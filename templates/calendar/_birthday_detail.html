@@ -1,0 +1,9 @@
+<div class="birthday-detail mx-auto my-4 max-w-lg rounded-3xl bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="birthday-detail-title">
+  <header><span>🎂 在園児の誕生日</span><button type="button" data-birthday-close>閉じる</button></header>
+  <h2 id="birthday-detail-title">{{ birthday.name }}</h2>
+  <p class="birthday-age">{{ birthday.age }}歳のお誕生日</p>
+  <dl><dt>表示日</dt><dd>{{ birthday.birthday.strftime('%Y年%m月%d日') }}（終日）</dd><dt>クラス</dt><dd>{{ birthday.classroom }}</dd><dt>在籍状況</dt><dd>現在在園</dd><dt>生年月日</dt><dd>{{ birthday.birth_date.isoformat() }}</dd></dl>
+  {% if birthday.leap_adjusted %}<p class="birthday-note">2月29日生まれのため、平年は2月28日に表示しています。</p>{% endif %}
+  <p class="birthday-note">園児台帳から自動表示しています。予定として編集・移動・削除はできません。生年月日の変更は園児台帳で行います。</p>
+  <a class="birthday-roster" href="/children/{{ birthday.child_id }}">園児台帳を確認</a>
+</div>

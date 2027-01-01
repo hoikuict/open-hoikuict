@@ -1,0 +1,12 @@
+{% macro cancellation(item, link=false) -%}
+  <aside class="daily-reflection-audit no-print" aria-label="振り返り承認の取り消し">
+    <strong>振り返りの承認を取り消しました</strong>
+    {% if item.actor_name or item.canceled_at %}
+      <p class="field-note">{{ item.actor_name or '' }}{% if item.actor_name and item.canceled_at %} ／ {% endif %}{% if item.canceled_at %}{{ item.canceled_at if item.canceled_at is string else item.canceled_at|jst_datetime("%Y年%m月%d日 %H:%M") }}{% endif %}</p>
+    {% endif %}
+    {% if item.reason %}<p class="daily-reflection-reason"><strong>取り消し理由</strong>　{{ item.reason }}</p>{% endif %}
+    {% if link and item.prior_review_id %}
+      <a class="text-link" href="/plans/reflection-reviews/{{ item.prior_review_id }}">取り消す前の承認内容を見る</a>
+    {% endif %}
+  </aside>
+{%- endmacro %}

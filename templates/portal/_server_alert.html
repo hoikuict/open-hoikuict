@@ -1,0 +1,55 @@
+{# The public pair controller supplies the serving node, never the unreachable peer. #}
+{% set ha = request.state.hoiku_ha %}
+{% set labels = {"a": "A（1台目）", "b": "B（2台目）"} %}
+{% set views = {
+  "lost": {
+    "path": "M12 3 1.8 21h20.4L12 3ZM12 9v5m0 3v.2",
+    "title": "サーバー{peer}と通信できません",
+    "suffix": " 検知",
+    "message": "{active}で利用を続けられます。現在、2台の間でデータを同期できません。",
+    "hint": "{peer}の電源ランプとLANケーブルを確認してください。{active}の電源は切らず、通信が戻らないときは保守担当者に連絡してください。"
+  },
+  "sync": {
+    "path": "M3 11A9 9 0 0 1 18 5l3 3m0-5v5h-5M21 13A9 9 0 0 1 6 19l-3-3m0 5v-5h5",
+    "title": "通信が戻り、データを同期しています",
+    "suffix": " 再接続",
+    "message": "引き続き利用できます。同期が終わるまで、両方の電源を入れたままにしてください。",
+    "hint": "再接続後に両方の記録が一致したことを確認すると、復旧のお知らせに変わります。"
+  },
+  "ok": {
+    "path": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6",
+    "title": "2台のデータ同期が復旧しました",
+    "suffix": " 復旧確認",
+    "message": "両方の記録が一致し、1台が稼働、もう1台が待機しています。"
+  },
+  "unknown": {
+    "path": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.2",
+    "title": "サーバーの状態を確認できません",
+    "prefix": "最終取得 ",
+    "message": "現在の稼働台数と同期状況は不明です。少し待ってホームを更新してください。",
+    "hint": "確認できない状態が続くときは、サーバーの電源を切らず、保守担当者に連絡してください。"
+  }
+} %}
+{% set msg = views.get(ha.kind, {}) %}
+{% set peer = labels.b if ha.node == "a" else labels.a %}
+{% set active = labels[ha.node] %}
+<link hidden rel="stylesheet" href="/static/css/server-alert.css?v=20261230-r1">
+<script hidden defer src="/static/js/server-alert.js?v=20261230-r1"></script>
+<div id="server-alert" class="no-print" role="{{ 'alert' if ha.kind == 'lost' else 'status' }}" aria-atomic="true"
+     data-views='{{ views | tojson }}' data-labels='{{ labels | tojson }}'
+     data-kind="{{ ha.kind }}" data-node="{{ ha.node }}" data-at="{{ ha.at }}" data-remaining="{{ ha.remaining }}"
+     {% if not msg %}hidden{% endif %}>
+  <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="{{ msg.path | default('') }}"/></svg>
+  <div class="info">
+    <div class="lead">
+      <h2>{{ msg.title | default('') | replace('{peer}', peer) }}</h2>
+      <span class="stamp">{% if msg %}{{ msg.prefix | default('') }}{{ ha.at }}{{ msg.suffix | default('') }}{% endif %}</span>
+    </div>
+    <p class="message">{{ msg.message | default('') | replace('{active}', active) }}</p>
+    <details {% if not msg.hint %}hidden{% endif %}>
+      <summary>確認すること</summary>
+      <p>{{ msg.hint | default('') | replace('{peer}', peer) | replace('{active}', active) }}</p>
+    </details>
+    <button type="button" {% if ha.kind != 'ok' %}hidden{% endif %}>閉じる</button>
+  </div>
+</div>

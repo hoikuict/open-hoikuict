@@ -1,0 +1,204 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>日案文例コーパス 受け入れ仕様 v2 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="v2">日案文例コーパス 受け入れ仕様 v2</h1>
+<ul>
+<li>作成日: 2026-08-09</li>
+<li>本体リポジトリ: <code>open-hoikuict</code></li>
+<li>推奨コーパス構築リポジトリ名: <code>hoiku-plan-corpus</code></li>
+<li>受け入れ形式: SQLite 3（読み取り専用）</li>
+<li>ステータス: 現行の受け入れ契約</li>
+<li>現況再確認: 2026-09-14（ねらいテーブルと現行検証範囲を補記）</li>
+</ul>
+<p>希望する施設へ配布するサンプルの作成・任意導入・更新・停止は、<a href="/manual/daily-plan-sample-db-spec/">日案サンプルDB仕様</a>で計画する。同仕様の有効化設定や検証CLIは未実装である。</p>
+<h2 id="1">1. 方針</h2>
+<p>過去の日案を変換・確認する作業と、日案を作成するアプリ本体を分離する。別リポジトリでは原資料の抽出、表記統一、匿名化、人による確認、SQLite生成までを担い、本体には確認済み成果物だけを取り込む。</p>
+<p>文例は日案単位で保持し、その時系列を次の横4列の活動ブロックとして保持する。</p>
+<ol>
+<li>時間（活動名を補助表示できる）</li>
+<li>子どもの様子</li>
+<li>保育士の援助</li>
+<li>配慮事項</li>
+</ol>
+<p>これにより、一日の流れと項目間の文脈を保ったまま一つの日案例として選択できる。選択後は全活動ブロックを下書きへコピーし、元DBと独立して編集可能とする。</p>
+<h2 id="2">2. 責務の境界</h2>
+<h3 id="hoiku-plan-corpus">別リポジトリ <code>hoiku-plan-corpus</code></h3>
+<ul>
+<li>DOCX、XLSX、CSV、PDF等の過去資料を抽出する。</li>
+<li>年齢、月、日案本文、時系列の4列を共通形式へ正規化する。</li>
+<li>氏名、連絡先、病歴等の個人情報を除去・置換する。</li>
+<li>原資料との対応を内部参照IDで保持する。</li>
+<li>人が内容と匿名化を確認し、<code>approved</code> にする。</li>
+<li>本仕様に適合するSQLiteとマニフェストを生成・検証する。</li>
+</ul>
+<h3 id="open-hoikuict">本体リポジトリ <code>open-hoikuict</code></h3>
+<ul>
+<li>SQLiteを読み取り専用で開く。</li>
+<li>本番では内容・個人情報レビューがともに <code>approved</code> の日案例だけを検索・表示する。</li>
+<li><code>development</code> では、明示設定された <code>2-anonymized-review</code> DBに限り、<code>rejected</code> でない匿名化候補を開発確認用に表示できる。</li>
+<li>年齢、月、キーワードで候補を絞り込む。</li>
+<li>選択した活動ブロック一式を横4列の作成フォームへコピーする。</li>
+<li>保存時に文例IDと出典参照をリビジョンへ記録する。</li>
+<li>元DBの内容を本体から更新しない。</li>
+</ul>
+<h2 id="3-sqlite">3. SQLiteスキーマ</h2>
+<p><code>hoiku-plan-corpus/schema/runtime.sql</code> の主要な必須スキーマを次に示す。</p>
+<div class="highlight"><pre><span></span><code><span class="k">create</span><span class="w"> </span><span class="k">table</span><span class="w"> </span><span class="n">corpus_metadata</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="k">key</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">primary</span><span class="w"> </span><span class="k">key</span><span class="p">,</span>
+<span class="w">    </span><span class="n">value</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span>
+<span class="p">);</span>
+
+<span class="k">create</span><span class="w"> </span><span class="k">table</span><span class="w"> </span><span class="n">daily_plan_examples</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">primary</span><span class="w"> </span><span class="k">key</span><span class="p">,</span>
+<span class="w">    </span><span class="n">target_date</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="k">month</span><span class="w"> </span><span class="nb">integer</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">school_year</span><span class="w"> </span><span class="nb">integer</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">age_class</span><span class="w"> </span><span class="nb">integer</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">class_label</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">title</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">main_activity_raw</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">main_activity_normalized</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">content_text</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">timeline_text</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">child_state_text</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">support_text</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">considerations_text</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">reflection_text</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">source_ref</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">content_hash</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">quality_score</span><span class="w"> </span><span class="nb">real</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">review_status</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">pii_review_status</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span>
+<span class="p">);</span>
+
+<span class="k">create</span><span class="w"> </span><span class="k">table</span><span class="w"> </span><span class="n">daily_plan_aims</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">daily_plan_id</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="k">references</span><span class="w"> </span><span class="n">daily_plan_examples</span><span class="p">(</span><span class="n">id</span><span class="p">),</span>
+<span class="w">    </span><span class="k">position</span><span class="w"> </span><span class="nb">integer</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="k">check</span><span class="w"> </span><span class="p">(</span><span class="k">position</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">0</span><span class="p">),</span>
+<span class="w">    </span><span class="n">aim_text</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="k">primary</span><span class="w"> </span><span class="k">key</span><span class="w"> </span><span class="p">(</span><span class="n">daily_plan_id</span><span class="p">,</span><span class="w"> </span><span class="k">position</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">create</span><span class="w"> </span><span class="k">table</span><span class="w"> </span><span class="n">daily_plan_activity_blocks</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="nb">integer</span><span class="w"> </span><span class="k">primary</span><span class="w"> </span><span class="k">key</span><span class="p">,</span>
+<span class="w">    </span><span class="n">daily_plan_id</span><span class="w"> </span><span class="nb">text</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="k">references</span><span class="w"> </span><span class="n">daily_plan_examples</span><span class="p">(</span><span class="n">id</span><span class="p">),</span>
+<span class="w">    </span><span class="k">position</span><span class="w"> </span><span class="nb">integer</span><span class="w"> </span><span class="k">not</span><span class="w"> </span><span class="k">null</span><span class="p">,</span>
+<span class="w">    </span><span class="n">time_label</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">activity_name</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">activity_text</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">child_state_text</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">support_text</span><span class="w"> </span><span class="nb">text</span><span class="p">,</span>
+<span class="w">    </span><span class="n">considerations_text</span><span class="w"> </span><span class="nb">text</span>
+<span class="p">);</span>
+</code></pre></div>
+<h3 id="_1">必須メタデータ</h3>
+<table>
+<thead>
+<tr>
+<th>キー</th>
+<th>内容</th>
+<th>例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>schema_version</code></td>
+<td>本体との互換性を表す版</td>
+<td><code>2-runtime</code></td>
+</tr>
+<tr>
+<td><code>corpus_version</code></td>
+<td>データ成果物の版</td>
+<td><code>2026.08.1</code></td>
+</tr>
+<tr>
+<td><code>generated_at</code></td>
+<td>ISO 8601の生成日時</td>
+<td><code>2026-08-09T12:00:00+09:00</code></td>
+</tr>
+<tr>
+<td><code>record_count</code></td>
+<td>全レコード数</td>
+<td><code>1240</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_2">列の規則</h3>
+<ul>
+<li><code>id</code>: 再生成しても変わらない不透明な識別子。個人情報を含めない。</li>
+<li><code>age_class</code>: 0〜5の整数。本体表示時に <code>0歳児</code>〜<code>5歳児</code>へ変換する。</li>
+<li><code>month</code>: 1〜12。</li>
+<li><code>source_ref</code>: 原資料を直接公開せず照合できる内部参照ID。</li>
+<li><code>review_status</code>: 内容レビュー状態。本番は <code>approved</code> のみ使用する。</li>
+<li><code>pii_review_status</code>: 個人情報レビュー状態。本番は <code>approved</code> のみ使用する。</li>
+<li><code>daily_plan_aims</code>: 本体が読み込む必須テーブル。<code>daily_plan_id</code> で日案例に対応付け、<code>position</code> 順にねらいを下書きへコピーする。</li>
+<li>活動ブロックは <code>position</code> 順に読み、4列の下書きへコピーする。</li>
+</ul>
+<p>上のSQLは主要な構造を示す。生成側の <code>schema/runtime.sql</code> は <code>STRICT</code>、値域・一意制約、検索索引と <code>daily_plan_activity_tags</code> も定義する。タグは現行の日案画面では検索対象にしていない。</p>
+<p>現行の本体は読取接続ごとに必須4テーブル、日案例・活動ブロックの指定列、<code>schema_version</code> を検証する。ねらいテーブルの列検査、全メタデータ・件数・値域・外部キーの一括検証までは実装していない。互換性がない場合は候補表示を止め、手入力での日案作成は継続可能にする。</p>
+<h2 id="4">4. 成果物</h2>
+<p>別リポジトリのリリース成果物は次の2ファイルとする。</p>
+<ul>
+<li><code>daily_plan_examples.sqlite</code></li>
+<li><code>manifest.json</code></li>
+</ul>
+<p><code>manifest.json</code> には少なくとも <code>schema_version</code>、<code>corpus_version</code>、<code>record_count</code>、SQLiteファイルのSHA-256を含める。これは成果物の受け入れ要件であり、現行の本体読取処理にはマニフェストのハッシュ・件数照合は未実装である。配布・導入時の検証は<a href="/manual/daily-plan-sample-db-spec/">日案サンプルDB仕様</a>で追加する。</p>
+<p>現行の本体は次の優先順位でDBを決定する。</p>
+<ol>
+<li>環境変数 <code>HOIKU_DAILY_PLAN_EXAMPLES_DB_PATH</code></li>
+<li><code>data/daily_plan_examples.sqlite</code></li>
+<li><code>gen_bunnrei/daily_plan_examples.sqlite</code></li>
+</ol>
+<p>環境変数に明示パスがある場合はそのパスだけを使用し、ファイルがなくても既定位置へ切り替えない。明示パスがない場合だけ、2、3の順に探索する。</p>
+<p>開発・運用環境では環境変数を推奨する。日案サンプルの任意配布では通常のソース・Dockerイメージへ同梱せず、導入先で版付きのパスを指定する方針とする。</p>
+<h2 id="5">5. 個人情報と著作権</h2>
+<ul>
+<li>原資料をGitへそのまま登録しない。非公開リポジトリであっても、原資料用ディレクトリは原則 <code>.gitignore</code> 対象とする。</li>
+<li>子ども、保護者、職員の氏名、連絡先、住所、識別可能な健康情報は成果物へ含めない。</li>
+<li>自動マスキングだけで <code>approved</code> にせず、人による匿名化確認を必須とする。</li>
+<li>外部様式や市販教材を含む場合は、二次利用権を確認し、出典と利用条件を台帳で管理する。</li>
+<li><code>source_ref</code> は内部照合用とし、ローカルファイルパスや個人名を含めない。</li>
+</ul>
+<h2 id="6">6. 変換工程</h2>
+<div class="highlight"><pre><span></span><code>原資料（Git管理外）
+  → 文字・表の抽出
+  → 日案本文と時系列4列への対応付け
+  → 年齢・月・表記の正規化
+  → 個人情報の自動検出とマスキング
+  → 人による内容・匿名化レビュー
+  → SQLite生成
+  → スキーマ・件数・重複・禁止語検査
+  → 版付き成果物の公開
+  → open-hoikuictへ取り込み
+</code></pre></div>
+<p>抽出不能、4列の対応が曖昧、個人情報の判断が難しいレコードは未承認のまま残し、本番成果物へは出さない。</p>
+<h2 id="7">7. 受け入れ基準</h2>
+<ul>
+<li>対応する <code>schema_version</code> で必須テーブル・列がすべて存在する。</li>
+<li>本番候補は <code>review_status=approved</code> かつ <code>pii_review_status=approved</code> である。</li>
+<li>活動ブロックを <code>position</code> 順に横4列へコピーできる。</li>
+<li>年齢、月、キーワード検索が期待どおり機能する。</li>
+<li>同じ <code>id</code> はコーパス更新後も同一の日案例を表す。</li>
+<li>SQLiteは本体から更新されない。</li>
+<li>不正な版や壊れたDBがあっても、手入力の日案作成は利用できる。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

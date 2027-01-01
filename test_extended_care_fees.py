@@ -11,6 +11,7 @@ from auth import Role, StaffUser
 from extended_care_fee_service import (
     adjust_charge,
     calculate_charge,
+    charge_revision,
     recalculate_attendance_charge,
     recalculate_period,
 )
@@ -198,6 +199,78 @@ class ExtendedCareFeeTests(unittest.TestCase):
         self.assertIn("田中 太郎", csv_text)
         self.assertIn(",100,0,100,1", csv_text)
 
+    def _fee_revision(self, day=2):
+        with Session(self.engine) as session:
+            record = AttendanceRecord(
+                child_id=self.child_id,
+                attendance_date=date(2026, 3, day),
+                check_in_at=datetime(2026, 3, day, 9, 0),
+                check_out_at=datetime(2026, 3, day, 18, 34),
+            )
+            session.add(record)
+            session.flush()
+            charge = recalculate_attendance_charge(session, record)
+            session.commit()
+            return charge.id, charge_revision(charge)
+
+    def test_exclusion_wins_against_stale_adjustment_and_confirmation(self):
+        key, rev = self._fee_revision()
+        url = f"/extended-care-fees/{key}"
+        response = self.client.post(
+            url + "/exclude", data={"revision": rev, "exclusion_reason": "免除"}, follow_redirects=False
+        )
+        self.assertEqual(response.status_code, 303)
+        for action in ("adjust", "confirm", "exclude"):
+            result = self.client.post(
+                url + "/" + action,
+                data={"revision": rev, "adjustment_amount": "50", "adjustment_reason": "追加分"},
+                follow_redirects=False,
+            )
+            self.assertEqual(result.status_code, 409)
+        with Session(self.engine) as session:
+            charge = session.get(ExtendedCareCharge, key)
+            self.assertEqual(charge.status, ExtendedCareChargeStatus.excluded)
+            self.assertEqual((charge.final_amount, charge.adjustment_reason), (0, "免除"))
+
+    def test_stale_review_cannot_confirm_a_changed_amount(self):
+        key, rev = self._fee_revision()
+        url = f"/extended-care-fees/{key}"
+        self.assertEqual(self.client.post(
+            url + "/adjust",
+            data={"revision": rev, "adjustment_amount": "240", "adjustment_reason": "加算"},
+            follow_redirects=False,
+        ).status_code, 303)
+        self.current_user = StaffUser(role=Role.CAN_EDIT, name="確認者")
+        for data in ({"revision": rev}, {}):
+            self.assertEqual(self.client.post(url + "/confirm", data=data).status_code, 409)
+        with Session(self.engine) as session:
+            charge = session.get(ExtendedCareCharge, key)
+            self.assertEqual(charge.confirmed_by, "料金担当")
+            self.assertEqual(charge.final_amount, 440)
+            self.assertEqual(charge.status, ExtendedCareChargeStatus.manual_adjusted)
+
+    def test_invalid_adjustment_does_not_change_revision_and_can_retry(self):
+        key, rev = self._fee_revision()
+        url = f"/extended-care-fees/{key}/adjust"
+        for amount, reason in (("-60", "　"), ("12345678901234567890", "過大"),
+                               ("2147483647", "過大"), ("-2147483648", "過大"), ("0.5", "端数")):
+            data = {"revision": rev, "adjustment_amount": amount, "adjustment_reason": reason}
+            self.assertEqual(self.client.post(url, data=data).status_code, 400)
+        response = self.client.post(
+            url, data={"revision": rev, "adjustment_amount": "-60", "adjustment_reason": "減額"},
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 303)
+        with Session(self.engine) as session:
+            self.assertEqual(session.get(ExtendedCareCharge, key).final_amount, 140)
+
+    def test_review_link_keeps_month_child_and_class(self):
+        _, rev = self._fee_revision()
+        page = self.client.get("/extended-care-fees/?month=2026-03&classroom_id=1&child_name=田中&unconfirmed_only=1")
+        self.assertIn('name="revision" value="' + rev + '"', page.text)
+        self.assertIn('href="/extended-care-fees/?month=2026-03&amp;classroom_id=1&amp;child_name=%E7%94%B0%E4%B8%AD"', page.text)
+
+
     def test_confirm_redirect_keeps_operated_child_details_open(self):
         with Session(self.engine) as session:
             record = AttendanceRecord(
@@ -211,10 +284,12 @@ class ExtendedCareFeeTests(unittest.TestCase):
             charge = recalculate_attendance_charge(session, record)
             session.commit()
             charge_id = charge.id
+            rev = charge_revision(charge)
 
         response = self.client.post(
             f"/extended-care-fees/{charge_id}/confirm",
             data={
+                "revision": rev,
                 "return_url": "/extended-care-fees/?month=2026-03",
                 "open_child_id": str(self.child_id),
             },

@@ -1,0 +1,9 @@
+<section id="child-record-history" class="report-section child-review-history no-print" tabindex="-1">
+  <details><summary>承認・取り消しの履歴を見る（{{ child_revision.history|length }}件）</summary>
+    <ol>{% for event in child_revision.history|reverse %}<li>
+      <strong>{{ event.label }}</strong><p class="field-note">{{ event.actor }}{% if event.at %} · {{ event.at|jst_datetime('%Y/%m/%d %H:%M') }}{% endif %}</p>
+      {% if event.comment %}<p>{{ event.comment }}</p>{% endif %}
+      {% if event.fields %}<details><summary>この時点の内容を見る</summary><dl>{% for field in event.fields %}<dt>{{ field.label }}</dt><dd>{{ field.value or '（未入力）' }}</dd>{% endfor %}</dl></details>{% endif %}
+    </li>{% else %}<li>まだ承認・取り消しの履歴はありません。</li>{% endfor %}</ol>
+  </details>
+</section>

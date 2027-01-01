@@ -9,7 +9,13 @@
   {% if document.document_type.value == "daily_plan" %}
     <link rel="stylesheet" href="/static/css/daily-plan-print.css">
     <link rel="stylesheet" href="{{ static_asset_url('css/daily-plan-review.css') }}">
+    <link rel="stylesheet" href="{{ static_asset_url('css/daily-plan-date-change.css') }}">
+    <link rel="stylesheet" href="{{ static_asset_url('css/daily-reflection-approval.css') }}">
     <script defer src="{{ static_asset_url('js/daily-plan-review.js') }}"></script>
+  {% endif %}
+  {% if child_revision %}
+    <link rel="stylesheet" href="{{ static_asset_url('css/child-record-review.css') }}">
+    <script defer src="{{ static_asset_url('js/child-record-review.js') }}"></script>
   {% endif %}
 {% endblock %}
 {% block content %}
@@ -80,14 +86,27 @@
       {% if document.period_start and document.period_end %}<p class="lead">対象期間: {{ document.period_start }}〜{{ document.period_end }}</p>{% endif %}
     </div>
     <div class="document-header__actions no-print">
-      <span class="status status--{{ document.status.value }}">{{ document.status_label }}</span>
+      <span class="status status--{{ document.status.value }}">{{ "取消済み" if daily_date_change_canceled else document.status_label }}</span>
       {% if document.document_type.value == "child_progress_record" and document.child_id %}<a class="button button--secondary" href="/children/{{ document.child_id }}/progress-records">児童票一覧</a>{% endif %}
-      {% if document.can_edit_body and (daily_plan_can_edit if daily_revision else can_edit_document) %}
+      {% if not daily_date_change_canceled and document.can_edit_body and (daily_plan_can_edit if daily_revision else can_edit_document) %}
         <a class="button button--primary" href="/plans/documents/{{ document.id }}/edit">修正</a>
+      {% endif %}
+      {% if can_request_daily_date_change %}
+        <a class="button button--secondary" href="/plans/documents/{{ document.id }}/date-change">日付を変更</a>
       {% endif %}
       <button class="button button--secondary" type="button" {% if monthly_boot %}data-monthly-print{% else %}onclick="window.print()"{% endif %}>印刷</button>
     </div>
   </section>
+
+  {% if daily_date_change_notice %}
+    <p class="date-change-feedback no-print" role="status">{{ daily_date_change_notice }}</p>
+  {% endif %}
+  {% if daily_date_change_canceled %}
+    <p class="date-change-feedback no-print">この日案は日付変更に伴い取り消されました。内容は履歴として確認できます。</p>
+  {% endif %}
+  {% if daily_date_change_requests %}
+    {% include "plan_docs/documents/_date_change_requests.html" %}
+  {% endif %}
 
   {% if monthly_boot %}
     {% with boot=monthly_boot, classrooms=[], detail_mode=true %}
@@ -108,6 +127,8 @@
 
   {% if daily_revision %}
     {% include "plan_docs/documents/_daily_review.html" %}
+  {% elif child_revision %}
+    {% include "plan_docs/documents/_child_review.html" %}
   {% else %}
   <section id="review-status" class="status-panel no-print">
     {% if can_edit_document and document.document_type.value == "child_progress_record" and document.can_edit_body and request.query_params.get("review_error") == "no_recipient" %}
@@ -166,8 +187,10 @@
         {% if document.target_date %}{{ document.target_date }}{% endif %}
       </span>
       <span class="report-sheet__approval">
-        <strong>{{ document.status_label }}</strong>
+        <strong>{{ "取消済み" if daily_date_change_canceled else document.status_label }}</strong>
         {% if daily_revision and daily_revision.phase in ['editing', 'pending'] %}
+          <small>この内容は再承認が必要です</small>
+        {% elif child_revision and child_revision.phase in ['editing', 'pending'] %}
           <small>この内容は再承認が必要です</small>
         {% elif approval_details %}
           <small>承認者: {{ approval_details.actor_name }}</small>
@@ -200,17 +223,27 @@
     <section class="form-panel daily-reflection-panel" aria-labelledby="daily-reflection-heading">
       <div class="report-section__heading">
         <div>
-          <p class="eyebrow">当日提出</p>
+          <p class="eyebrow">{{ "下書きのみ" if daily_reflection_pending_change else "当日提出" }}</p>
           <h2 id="daily-reflection-heading">その日の振り返り</h2>
-          <p class="field-note">{{ document.target_date }} {{ reflection_reminder_time }}までに提出してください。</p>
+          {% if not daily_reflection_pending_change %}
+            <p class="field-note">{{ document.target_date }} {{ reflection_reminder_time }}までに提出してください。</p>
+          {% endif %}
         </div>
         <div id="daily-reflection-status" aria-live="polite">
-          <span class="reflection-status reflection-status--{{ reflection_state }}">{{ reflection_review.label if reflection_review.review_id else reflection_state_label }}</span>
+          <span class="reflection-status reflection-status--{{ reflection_state }}">{{ "修正中・再提出が必要" if daily_reflection_cancellation else (reflection_review.label if reflection_review.review_id else reflection_state_label) }}</span>
         </div>
       </div>
-      {% if can_edit_document and not reflection_review.locked %}
-        <form id="daily-reflection-form" data-document-id="{{ document.id }}" method="post" action="/plans/documents/{{ document.id }}/reflection" class="form-layout">
+      {% if daily_reflection_cancellation %}
+        {% from 'plan_docs/reflections/_daily_approval_audit.html' import cancellation %}
+        {{ cancellation(daily_reflection_cancellation, link=true) }}
+      {% endif %}
+      {% if daily_reflection_submission_block %}
+        <p class="daily-reflection-date-guidance no-print" id="daily-reflection-date-guidance" role="status"{% if daily_reflection_available_at %} data-available-at="{{ daily_reflection_available_at }}"{% endif %}>{{ daily_reflection_submission_block }}</p>
+      {% endif %}
+      {% if can_edit_document and not daily_date_change_canceled and not reflection_review.locked %}
+        <form id="daily-reflection-form" data-document-id="{{ document.id }}" data-pending-change="{{ daily_reflection_pending_change or '' }}" method="post" action="/plans/documents/{{ document.id }}/reflection" class="form-layout">
           <input type="hidden" name="reflection_version" value="{{ reflection_review.version }}">
+          <input type="hidden" name="expected_target_date" value="{{ document.target_date or '' }}">
           <label>
             <span>振り返り</span>
             <textarea
@@ -221,13 +254,13 @@
               placeholder="その日の保育を振り返って記入してください"
             >{{ reflection.body if reflection else "" }}</textarea>
           </label>
-          <p class="field-note">入力内容は自動で下書き保存されます。承認確認へ進み、依頼を確定すると管理者に通知されます。</p>
+          <p class="field-note">入力内容は自動で下書き保存されます。振り返りの承認を依頼すると管理者に通知されます。</p>
           {% if reflection and reflection.submitted_at %}
             <p class="field-note">最終提出: {{ reflection.submitted_at|jst_datetime("%Y-%m-%d %H:%M") }}</p>
           {% endif %}
           <div class="form-actions no-print">
             <button class="button button--secondary" type="submit" name="action" value="draft" formnovalidate>下書き保存</button>
-            <button class="button button--primary" type="submit" name="action" value="submit">承認確認へ進む</button>
+            <button class="button button--primary" type="submit" name="action" value="submit"{% if daily_reflection_submission_block %} disabled aria-describedby="daily-reflection-date-guidance"{% endif %}>承認確認へ進む</button>
           </div>
         </form>
         <script src="{{ static_asset_url('js/daily-reflection-review.js') }}" defer></script>
@@ -258,7 +291,7 @@
                 </h3>
               </div>
               <p>
-                変更時刻: {{ change.changed_at }} / 記録者: {{ change.recorded_by }}
+                変更時刻: {{ change.changed_at }} / 記録者: {{ execution_actor_names.get(change.recorded_by, '不明') }}
                 {% if change.approval_state_at_change == "in_review" %} / レビュー中の即時変更{% endif %}
               </p>
               {% if change.reason_note %}<p>理由: {{ change.reason_note }}</p>{% endif %}
@@ -282,7 +315,7 @@
               </div>
               {% if change.confirmation_status == "pending" %}
                 <div class="notice"><strong>事後確認待ち</strong></div>
-                {% if user.is_admin %}
+                {% if user.is_admin and not daily_date_change_canceled %}
                   <form method="post" action="/plans/documents/{{ document.id }}/execution-changes/{{ change.id }}/confirm" class="no-print">
                     <label>
                       <span>確認コメント</span>
@@ -292,14 +325,14 @@
                   </form>
                 {% endif %}
               {% elif change.confirmation_status == "confirmed" %}
-                <p class="inline-note">確認済み: {{ change.confirmed_by }} / {{ change.confirmed_at }}{% if change.confirmation_comment %} / {{ change.confirmation_comment }}{% endif %}</p>
+                <p class="inline-note">確認済み: {{ execution_actor_names.get(change.confirmed_by, '不明') }} / {{ change.confirmed_at }}{% if change.confirmation_comment %} / {{ change.confirmation_comment }}{% endif %}</p>
               {% else %}
                 <p class="inline-note">軽微な変更（事後確認不要）</p>
               {% endif %}
               {% if change.corrects_change_id %}
                 <p class="inline-note">実施変更 #{{ change.corrects_change_id }} の訂正</p>
               {% endif %}
-              {% if can_edit_document %}
+              {% if can_edit_document and not daily_date_change_canceled %}
                 <details class="no-print">
                   <summary>この記録を訂正する</summary>
                   <form method="post" action="/plans/documents/{{ document.id }}/execution-changes/{{ change.id }}/corrections">
@@ -333,8 +366,9 @@
         <p>実施変更はありません。</p>
       {% endif %}
 
-      {% if can_edit_document and document.status.value in ["in_review", "approved"] %}
+      {% if can_edit_document and not daily_date_change_canceled and document.status.value in ["in_review", "approved"] %}
         <form method="post" action="/plans/documents/{{ document.id }}/execution-changes" class="form-layout no-print">
+          <input type="hidden" name="expected_target_date" value="{{ document.target_date or '' }}">
           <h3>実施変更を記録</h3>
           <div class="field-grid">
             <label>
@@ -394,6 +428,10 @@
     </section>
   {% endif %}
 
+  {% if daily_date_change_history %}
+    {% include "plan_docs/documents/_date_change_history.html" %}
+  {% endif %}
+
   {% if daily_revision %}
     <section id="daily-plan-history" class="report-section daily-plan-history no-print" aria-labelledby="daily-history-heading" tabindex="-1">
       <h2 id="daily-history-heading">承認と修正の履歴</h2>
@@ -421,6 +459,8 @@
         <p>まだ依頼はありません。</p>
       {% endif %}
     </section>
+  {% elif child_revision %}
+    {% include "plan_docs/documents/_child_history.html" %}
   {% else %}
   <section class="report-section no-print">
     <div class="report-section__heading"><h2>版履歴</h2></div>

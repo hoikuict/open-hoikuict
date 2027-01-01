@@ -26,7 +26,6 @@ from models import (
     ChildStatus,
     Classroom,
     EventLifecycleStatus,
-    Message,
     StaffClassroomAssignment,
     Survey,
     SurveyAudienceType,
@@ -34,6 +33,7 @@ from models import (
     User,
 )
 from staff_user_service import equivalent_staff_user_ids
+from message_timeline import TimelineEntry, timeline_entries
 from survey_service import survey_is_open, survey_matches_staff_targets
 from time_utils import ensure_utc_from_local
 
@@ -401,14 +401,8 @@ def build_timeline_messages(
     session: Session,
     *,
     limit: int = 5,
-) -> list[Message]:
-    return session.exec(
-        select(Message)
-        .options(selectinload(Message.room))
-        .where(Message.parent_message_id.is_(None))
-        .order_by(Message.created_at.desc(), Message.id.desc())
-        .limit(limit)
-    ).all()
+) -> list[TimelineEntry]:
+    return timeline_entries(session, limit=limit)
 
 
 def next_schedule_item(items: list[ScheduleItem]) -> ScheduleItem | None:

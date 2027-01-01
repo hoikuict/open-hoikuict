@@ -7,15 +7,16 @@ from datetime import timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_
 from sqlmodel import select
 from attendance_checks_service import sync_attendance_alarm, alarm_reason_labels
 from family_emergency import load_orders
 from home_care_details import care_display_items, meal_dates
 from models import (Child, ChildStatus, Classroom, AttendanceRecord, AttendancePickupHistory,
                     AttendanceVerification, AttendanceVerificationHistory, AttendanceVerificationStatus,
-                    DailyContactEntry, AttendanceAlarmState, Message, MessageAttachment)
+                    DailyContactEntry, AttendanceAlarmState, MessageAttachment)
 from parent_contact_fields import contact_field_enabled
+from message_timeline import timeline_entries, timeline_count, timeline_batch
+from message_attachments import inline_image_type
 from time_utils import local_today, utc_now, format_jst_datetime, format_local_datetime
 from .models import KioskAccount, KioskOperation, KioskAudit, KioskChange, KioskMessageOwner
 from .security import Principal, write_lock
@@ -274,33 +275,51 @@ def changes_list(session, p, *, today_only=False, all_classes=False):
             for r, child, classroom in rows]
 
 
-def message_json(session, p, message):
+def attachment_image_type(attachment):
+    """Only passive browser image formats may be served inline on the kiosk."""
+    return inline_image_type(attachment.content_type)
+
+
+def message_json(session, p, message, entry=None):
     owner = session.get(KioskMessageOwner, message.id)
     files = [] if message.is_deleted else session.exec(select(MessageAttachment).where(MessageAttachment.message_id == message.id)).all()
+    if entry is None and message.parent_message_id is None:
+        entry = next(iter(timeline_entries(session, parent_id=message.id)), None)
     return {"id": message.id, "parent_id": message.parent_message_id, "author": message.author_name, "body": message.display_body,
             "time": format_jst_datetime(message.created_at), "deleted": message.is_deleted, "own": bool(owner and owner.account_id == p.account_id),
-            "attachments": [{"id": f.id, "name": f.original_filename} for f in files],
-            "replies": len(session.exec(select(Message.id).where(Message.parent_message_id == message.id)).all()) if not message.parent_message_id else 0}
+            "attachments": [{"id": f.id, "name": f.original_filename, "is_image": bool(attachment_image_type(f))} for f in files],
+            "replies": entry.reply_count if entry else 0,
+            "latest_reply_time": format_jst_datetime(entry.latest_reply_at) if entry else '',
+            "activity_time": format_jst_datetime(entry.activity_at if entry else message.created_at),
+            "activity_is_reply": bool(entry and entry.activity_is_reply),
+            "search_reply_count": entry.search_reply_count if entry else 0,
+            "search_replies": [{"id": r['id'], "author": r['author'], "snippet": r['snippet'],
+                                "time": format_jst_datetime(r['created_at'])} for r in entry.search_replies] if entry else []}
 
 
 def timeline(session, p, before=None):
-    query = select(Message).where(Message.parent_message_id == None)
+    after = None
     if before:
-        cursor = session.get(Message, before)
-        if not cursor or cursor.parent_message_id is not None:
+        cursor = next(iter(timeline_entries(session, parent_id=before)), None)
+        if not cursor:
             return []
-        query = query.where(or_(Message.created_at < cursor.created_at,
-                              and_(Message.created_at == cursor.created_at, Message.id < cursor.id)))
-    messages = session.exec(query.order_by(Message.created_at.desc(), Message.id.desc()).limit(30)).all()
-    return [message_json(session, p, m) for m in messages]
+        after = (cursor.activity_at, cursor.id)
+    return [message_json(session, p, e.message, e) for e in timeline_entries(session, after=after, limit=30)]
+
+
+def timeline_page(session, p, cursor=None, search='', period='all'):
+    try:
+        page = timeline_batch(session, cursor, search=search, period=period)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"messages": [message_json(session, p, e.message, e) for e in page.entries], "next_cursor": page.next_cursor,
+            "query": search.strip(), "period": period, "total": page.total, "revision": page.revision}
 
 
 def home_timeline(session, p):
-    """A bounded preview; the full timeline keeps every original post."""
+    """A new reply brings its parent back for three hours, up to five rows."""
     now = utc_now()
-    conditions = (Message.parent_message_id == None,
-                  Message.created_at >= now - timedelta(hours=3), Message.created_at <= now)
-    total = session.exec(select(func.count()).select_from(Message).where(*conditions)).one()
-    messages = session.exec(select(Message).where(*conditions)
-                            .order_by(Message.created_at.desc(), Message.id.desc()).limit(5)).all()
-    return {"messages": [message_json(session, p, m) for m in messages], "total": total}
+    conditions = {"since": now - timedelta(hours=3), "until": now}
+    entries = timeline_entries(session, limit=5, **conditions)
+    return {"messages": [message_json(session, p, e.message, e) for e in entries],
+            "total": timeline_count(session, **conditions)}

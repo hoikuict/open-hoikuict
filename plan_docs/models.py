@@ -6,6 +6,10 @@ from datetime import UTC, datetime
 from .contracts import DOCUMENT_TYPE_LABELS, STATUS_LABELS, DocumentStatus, DocumentType, evidence_tags_for
 
 
+def daily_plan_title(target_date: str, classroom_ref: str) -> str:
+    return f"{target_date} 日案（{classroom_ref or 'クラス未設定'}）"
+
+
 @dataclass(slots=True)
 class SectionBlock:
     section_key: str
@@ -85,6 +89,7 @@ class PlanDocument:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     daily_plan_reopened: bool = False
+    child_progress_reopened: bool = False
 
     @property
     def plan_format_label(self) -> str:
@@ -106,6 +111,11 @@ class PlanDocument:
 
     @property
     def status_label(self) -> str:
+        if self.child_progress_reopened:
+            return {
+                "editing": "修正中・再承認が必要",
+                "pending": "再承認待ち",
+            }.get(self.child_revision_phase, STATUS_LABELS[self.status])
         if self.daily_plan_reopened:
             return {
                 "editing": "修正中・再承認が必要",
@@ -128,6 +138,17 @@ class PlanDocument:
     @property
     def can_edit_body(self) -> bool:
         return self.status in {DocumentStatus.DRAFT, DocumentStatus.REJECTED}
+
+    @property
+    def child_revision_phase(self) -> str:
+        if self.child_progress_reopened:
+            return {
+                DocumentStatus.DRAFT: "editing",
+                DocumentStatus.REJECTED: "editing",
+                DocumentStatus.IN_REVIEW: "pending",
+                DocumentStatus.APPROVED: "reapproved",
+            }.get(self.status, "initial")
+        return "initial"
 
     @property
     def nursery_label(self) -> str:

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}園日誌の設定 | open-hoikuict{% endblock %}
+{% block content %}
+<div class="max-w-2xl space-y-5">
+  <a href="/garden-diary/" class="text-indigo-700 underline">園日誌へ</a>
+  <h1 class="text-2xl font-bold">園日誌の設定</h1>
+  {% if saved %}<p role="status" class="rounded-lg bg-emerald-50 p-4">保存しました。作成済みの日誌の記載内容は変わりません。</p>{% endif %}
+  {% if error %}<p role="alert" class="rounded-lg bg-red-50 p-4 text-red-800">{{ error }}</p>{% endif %}
+  <form method="post" action="/garden-diary/settings" class="rounded-xl border bg-white p-5 space-y-5">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <input type="hidden" name="version" value="{{ config.version }}">
+    <label class="block">園名<input name="facility_name" value="{{ config.facility_name }}" maxlength="100" class="mt-1 block w-full rounded-lg border p-2"></label>
+    <p class="text-sm text-slate-600">天気の取得地点を登録してください。地点はOpen-Meteoへ送信されます。園児・職員の情報は送りません。地点が未設定でも天候は手入力できます。</p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <label class="block">緯度<input name="latitude" type="number" min="-90" max="90" step="any" value="{{ config.latitude if config.latitude is not none else '' }}" class="mt-1 block w-full rounded-lg border p-2"></label>
+      <label class="block">経度<input name="longitude" type="number" min="-180" max="180" step="any" value="{{ config.longitude if config.longitude is not none else '' }}" class="mt-1 block w-full rounded-lg border p-2"></label>
+    </div>
+    <label class="block">対象時刻（日本時間）<select name="weather_hour" class="mt-1 block rounded-lg border p-2">{% for hour in range(24) %}<option value="{{ hour }}" {% if config.weather_hour == hour %}selected{% endif %}>{{ '%02d' % hour }}:00</option>{% endfor %}</select></label>
+    <p class="text-sm text-slate-600">対象時刻の天気を日誌の初期値にします。取得値は気象モデルによる参考値です。一日の実際の天候に合わせて日誌で修正できます。過去日は再解析データを使う場合があります。</p>
+    <p class="text-sm text-slate-600">気象データ：<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="underline">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" class="underline">CC BY 4.0</a></p>
+    <button type="submit" class="rounded-lg bg-indigo-600 px-5 py-2 text-white">設定を保存</button>
+  </form>
+</div>
+{% endblock %}

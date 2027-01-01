@@ -4,6 +4,10 @@
 {% block content %}
 {% from 'billing/_reopen_controls.html' import reopen_button %}
 {% set can_edit_table = editable and current_user and current_user.can_edit %}
+{% set month_query = ('?return_month=' ~ return_month) if return_month else '' %}
+{% set field_errors = field_errors|default({}) %}
+{% set conflicts = conflicts|default({}) %}
+<link rel="stylesheet" href="{{ static_asset_url('css/billing-charges.css') }}">
 
 <div class="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
   <div>
@@ -32,7 +36,10 @@
 </div>
 {% endif %}
 
-<section class="rounded-lg border border-slate-200 bg-white shadow-sm">
+{% if stale_table %}
+<p class="mb-4"><a class="font-medium text-indigo-700 hover:underline" href="/billing/cycles/{{ cycle.id }}/child-charges{{ month_query }}">最新の表を開き直す</a></p>
+{% endif %}
+<section id="billing-entry" data-cycle="{{ cycle.id }}" class="rounded-lg border border-slate-200 bg-white shadow-sm">
   {% if reopen_export and current_user and current_user.is_admin %}
   <div class="border-b border-indigo-200 bg-indigo-50 px-5 py-4 text-sm leading-7 text-indigo-900">
     Zengin作成済みのため金額は編集できません。銀行提出前であれば、出力を取消して同じ請求月を修正できます。
@@ -51,7 +58,7 @@
       </div>
     </div>
     {% if can_edit_table %}
-    <button form="child-charge-table" type="submit" class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">保存</button>
+    <button form="child-charge-table" type="submit" {% if stale_table %}disabled{% endif %} class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">保存</button>
     {% elif current_user and current_user.can_edit %}
     <form method="post" action="/billing/child-charges/new-editable-cycle">
       <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">入力用請求月を作成</button>
@@ -60,10 +67,11 @@
   </div>
 
   {% if can_edit_table %}
-  <form id="child-charge-table" data-billing-edit method="post" action="/billing/cycles/{{ cycle.id }}/child-charges/table">
+  <form id="child-charge-table" data-billing-edit {% if unsaved %}data-billing-unsaved{% endif %} method="post" action="/billing/cycles/{{ cycle.id }}/child-charges/table">
+    <input type="hidden" name="charge_baseline" value="{{ charge_baseline }}">
     {% if return_month %}<input type="hidden" name="return_month" value="{{ return_month }}">{% endif %}
   {% endif %}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto" data-charge-scroll>
       <table class="min-w-[980px] divide-y divide-slate-200 text-sm">
         <thead class="text-left text-xs font-semibold text-slate-600">
           <tr class="bg-slate-50">
@@ -90,7 +98,7 @@
           {% for row in table_rows %}
           <tr id="billing-child-{{ row.child.id }}" class="scroll-mt-4 hover:bg-slate-50 target:bg-indigo-100 target:ring-2 target:ring-inset target:ring-indigo-400">
             <td class="sticky left-0 z-10 bg-white px-4 py-3">
-              <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}" class="font-semibold text-indigo-700 hover:underline">{{ row.child.full_name }}</a>
+              <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}{{ month_query }}" class="font-semibold text-indigo-700 hover:underline">{{ row.child.full_name }}</a>
               <div class="mt-1 text-xs text-slate-400">ID {{ row.child.id }}</div>
             </td>
             <td class="px-4 py-3 text-xs text-slate-600">
@@ -107,16 +115,30 @@
             {% for column in charge_columns %}
             {% set amount = row.amounts.get(column.code, 0) %}
             {% set is_locked = column.code in row.locked_codes %}
-            <td class="px-3 py-2 {% if column.category == 'monthly' %}bg-sky-50/30{% elif column.category == 'temporary' %}bg-amber-50/30{% else %}bg-rose-50/30{% endif %}">
+            {% set field = 'amount_' ~ column.code ~ '_' ~ row.child.id %}
+            <td class="charge-cell px-3 py-2 {% if column.category == 'monthly' %}bg-sky-50/30{% elif column.category == 'temporary' %}bg-amber-50/30{% else %}bg-rose-50/30{% endif %}">
+              <span class="charge-hint" aria-hidden="true">{{ column.label }}</span>
               <input
-                name="amount_{{ column.code }}_{{ row.child.id }}"
+                name="{{ field }}"
+                aria-label="{{ row.child.full_name }} の {{ column.label }}"
+                {% if field in field_errors %}aria-invalid="true" aria-describedby="error-{{ field }}"{% endif %}
                 type="number"
                 step="any"
                 inputmode="numeric"
                 value="{% if amount != 0 %}{{ amount }}{% endif %}"
                 class="h-9 w-28 rounded border border-slate-300 bg-white px-2 text-right text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-slate-100 disabled:text-slate-400"
-                {% if not can_edit_table or is_locked %}disabled{% endif %}
+                {% if not can_edit_table or is_locked %}disabled{% elif stale_table %}readonly{% endif %}
               >
+              {% if field in field_errors %}
+              <div class="charge-error" id="error-{{ field }}" role="alert">
+                {{ field_errors[field] }}
+                {% if field in conflicts %}
+                <strong>最新 {{ "{:,}".format(conflicts[field]) }}円</strong>
+                <button type="button" data-use-latest="{{ conflicts[field] }}">最新額に戻す</button>
+                <label><input type="checkbox" name="confirm_{{ field }}" value="{{ conflicts[field] }}"> 最新額を確認し、自分の入力を使う</label>
+                {% endif %}
+              </div>
+              {% endif %}
               {% if is_locked %}
               <div class="mt-1 text-center text-[10px] font-medium text-blue-700">自動転送・ロック</div>
               {% endif %}
@@ -128,9 +150,9 @@
             <td class="px-4 py-3 text-right">
               <div class="flex justify-end gap-2">
                 {% if can_manage_billing_accounts %}
-                <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}#account-profile" class="rounded border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100">口座入力</a>
+                <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}{{ month_query }}#account-profile" class="rounded border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100">口座入力</a>
                 {% endif %}
-                <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}" class="rounded border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">請求詳細</a>
+                <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}{{ month_query }}" class="rounded border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">請求詳細</a>
               </div>
             </td>
           </tr>
@@ -144,7 +166,7 @@
     </div>
     {% if can_edit_table %}
     <div class="flex justify-end border-t border-slate-200 px-5 py-4">
-      <button type="submit" class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">保存</button>
+      <button type="submit" {% if stale_table %}disabled{% endif %} class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">保存</button>
     </div>
   </form>
   {% endif %}
@@ -170,7 +192,7 @@
         <tr class="hover:bg-slate-50">
           <td class="px-5 py-3">
             {% if row.child %}
-            <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}" class="font-medium text-indigo-700 hover:underline">{{ row.child.full_name }}</a>
+            <a href="/billing/cycles/{{ cycle.id }}/child-charges/{{ row.child.id }}{{ month_query }}" class="font-medium text-indigo-700 hover:underline">{{ row.child.full_name }}</a>
             {% else %}
             <span class="text-slate-400">園児未設定</span>
             {% endif %}
@@ -201,4 +223,5 @@
   </div>
 </section>
 {% include 'billing/_reopen_controls.html' %}
+<script src="{{ static_asset_url('js/billing-charges.js') }}" defer></script>
 {% endblock %}

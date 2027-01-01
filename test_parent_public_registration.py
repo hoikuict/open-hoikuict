@@ -49,6 +49,7 @@ def enable(pilot):
 def begin(pilot, email="signup@example.test"):
     response = pilot[0].post(public.PUBLIC_PATH, data={"email": email})
     assert response.status_code == 200, response.text
+    assert "発行から48時間有効" in response.text and "どちらか1回限り" in response.text
     with Session(pilot[1]) as session:
         registration = session.exec(
             select(ParentRegistrationRequest).order_by(
@@ -60,6 +61,8 @@ def begin(pilot, email="signup@example.test"):
                 ParentMailDelivery.registration_request_id == registration.id
             )
         ).one()
+        assert registration.invitation_expires_at - registration.created_at == timedelta(hours=48)
+        assert "発行から48時間有効・1回限り" in mail.body and "Cloudflare" not in mail.body
         code = mail.body.split("登録コード：\n")[1].split()[0]
         return registration.id, registration.parent_account_id, code
 

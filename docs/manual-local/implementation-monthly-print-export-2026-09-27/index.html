@@ -1,0 +1,86 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>月案の印刷・Excel出力 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="excel">月案の印刷・Excel出力</h1>
+<p>2026-09-27。ユーザーが印刷・Excel出力の操作見本を「よさそう」と確認したため本実装した。
+状態：実装・検証済み。ユーザーの依頼により2026-09-27 13:14 JSTに本番へ反映した。
+配備結果と最新の稼働版は <a href="/manual/deployment-monthly-print-export-2026-09-27/">本番反映記録</a> を参照。
+13:36 JSTの追加更新で0〜5歳全様式に「主任印」を設けた。
+13:54 JSTに画面へ古いJSが届く配信キャッシュの不具合を修正した。
+最新の稼働版は <a href="/manual/deployment-monthly-asset-cache-2026-09-27/">配信キャッシュの修正記録</a> を参照。
+対象は印刷・Excel出力。検索の表記ゆれと園内共有文例の見本は今回の変更に混ぜていない。</p>
+<h2 id="_1">実装した動作</h2>
+<ul>
+<li>編集画面の「印刷用PDF」「Excel出力」と、保存済み文書の「印刷」に対応。</li>
+<li>0〜2歳の個人別、3〜5歳の集団様式をA4横へ出力。全園児・全項目と長文の続きページを含める。</li>
+<li>印刷確認画面とPDFは共通の固定グリッドを使う。確認画面はSVGで描画し、同梱のNoto Sans JPを使う。
+  PDFには日本語フォントを埋め込む。操作欄・候補・履歴は帳票に含めない。</li>
+<li>Excelは1ページ1シートの編集可能なセル。罫線・セル結合・A4横・印刷範囲を設定。
+  表示用改行を含め、先頭の <code>=</code> やURLも数式・リンクに変換しない。</li>
+<li>編集画面は出力ボタンを押した時点の入力、閲覧画面は保存済みの本文・名簿を使う。
+  出力ではDBの保存・承認・版更新をしない。出力ファイルや一時URL用キャッシュをサーバーに残さない。</li>
+<li>園児の氏名・生年月日・名簿・クラス名はサーバーで解決する。
+  未保存の本文を送信できるのは編集可能な職員だけ。対象文書の状態と版も確認する。</li>
+<li>出力にはログイン・園・クラスの権限とCSRF検証を適用。園やクラスが異なる出力、存在しない園児・欄を拒否する。</li>
+<li>JSON APIは <code>/plans/monthly-library/export</code>、画面の出力は <code>/plans/monthly-library/export-file</code> へのPOST。
+  ネイティブHTMLフォームによる応答で印刷画面とファイルを返し、ブラウザー内のblob URLに依存しない。
+  失敗時は出力側のタブに理由を表示し、元の編集内容を保持する。</li>
+<li>1回300人・本文合計50万文字・100ページ以内、プロセス内同時生成1件に制限する。
+  生成中の追加要求は429で再試行を案内する。ブラウザーの出力要求後は入力を続けられる。</li>
+<li>PDFのダウンロード時は、保持した本文のスナップショットで再生成し、権限・文書の版を再確認する。
+  他の職員が保存・承認した場合は再出力を案内する。最新の名簿が変わった場合はその名簿を使う。</li>
+</ul>
+<h2 id="_2">検証</h2>
+<ul>
+<li>出力の12テストが成功。未保存本文、別園児の本文、保存済み名簿、閲覧専用職員、
+  別園・別クラス・CSRF・不正な欄・版競合・承認待ち・生成失敗・同時出力を確認。</li>
+<li>0〜5歳の通常と長文、20人、園児なしについて、全本文の連結一致、枠の重なり、用紙内の収まりを確認。
+  通常の個人別6人と集団は各1ページ、大量の長文例は10ページ。上限超過時はエラー。</li>
+<li>月案・AI・バックアップ復元・見本データの既存35テストも成功。合計47テスト。
+  既存の2テストはWindowsの既定一時ディレクトリへのアクセス制限で初回のセットアップが失敗し、
+  ワークスペース内の新しい一時ディレクトリを指定して成功した。</li>
+<li>RuffとJavaScript構文チェックが成功。</li>
+<li>PDFとExcelの個人別・集団サンプルを描画し、罫線・折り返し・全文表示を目視した。</li>
+<li>ブラウザーではHTTP印刷確認画面、フォントの読み込み、PDFとExcelの実ファイル取得・内容を確認。</li>
+<li>検証データはすべて架空。出力前後のDBダンプと原文コーパスのバイト不変を確認した。</li>
+</ul>
+<h2 id="_3">依存と配備時の留意点</h2>
+<ul>
+<li>Python依存にReportLab 4.4.9とXlsxWriter 3.2.9を追加。</li>
+<li>Noto Sans JPの静的Regular TTF（約5.8MB）とSIL OFLライセンスを <code>static/fonts/</code> に同梱。
+  入手先・変換方法・SHA256は同ディレクトリのREADMEに記載。Windows専用フォントやPopplerは不要。</li>
+<li>PDF/印刷は同梱フォント、ExcelはMeiryoを指定する。Excel側で文章を増やした後は行高・改ページの再調整が必要な場合がある。</li>
+<li>実機Linuxで112テスト、PDF・Excel生成、既存機能・バックアップ互換性を確認し、本番へ配備した。
+  実プリンターとデスクトップExcelでの最終確認は未実施。</li>
+<li>実装基準の月案サービス・ルーター・JS・CSS・requirementsは本番579e683と一致することを確認してから編集した。
+  開発ツリー全体を本番へ置き換えず、最新配備記録と本番差分を照合して必要なファイル・依存だけを反映すること。
+  既存の本番用作業コピーと配備済みイメージは変更していない。</li>
+</ul>
+<h2 id="_4">再確認</h2>
+<div class="highlight"><pre><span></span><code><span class="n">venv</span><span class="p">/</span><span class="n">Scripts</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">pytest</span> <span class="n">test_monthly_export</span><span class="p">.</span><span class="n">py</span> <span class="n">-q</span> <span class="n">-p</span> <span class="n">no</span><span class="p">:</span><span class="n">cacheprovider</span>
+<span class="nv">$env:MONTHLY_FIXTURE_PORT</span> <span class="p">=</span> <span class="s1">'8900'</span>
+<span class="n">venv</span><span class="p">/</span><span class="n">Scripts</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">tools</span><span class="p">.</span><span class="n">monthly_library_browser_fixture</span>
+</code></pre></div>
+<p>本実装の架空データ検証画面：http://127.0.0.1:8900/plans/monthly-library?document_id=3。
+生成物・描画の証跡は <code>.local-dev/monthly-export-implementation-20260927/</code>。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

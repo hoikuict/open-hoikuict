@@ -154,10 +154,15 @@ def save_guardian_hours(request: Request, closing: str = Form("", alias="closing
 def settings_index(request: Request, current_user=Depends(get_current_staff_user)):
     from restore_control import enabled
     import os
-    origin = os.getenv("HOIKUICT_CLASS_KIOSK_ORIGIN", "").rstrip("/")
+    from class_kiosk import config as kiosk_config
+    try:
+        origin = kiosk_config.origin()
+    except ValueError:
+        origin = ""
     kiosk_url = origin + "/settings/class-kiosk/" if os.getenv("HOIKUICT_CLASS_KIOSK_ENABLED") == "1" and origin else None
     return templates.TemplateResponse(
-        request, "settings/index.html", {"current_user": current_user, "restore_enabled": enabled(), "class_kiosk_admin_url": kiosk_url},
+        request, "settings/index.html", {"current_user": current_user, "restore_enabled": enabled(), "class_kiosk_admin_url": kiosk_url,
+                                          "class_kiosk_private_ingress": bool(kiosk_url) and kiosk_config.access_mode() == "private_ingress"},
         headers={"Cache-Control": "private, no-store"},
     )
 

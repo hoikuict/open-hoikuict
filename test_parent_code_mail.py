@@ -97,9 +97,11 @@ def test_parent_code_remains_usable_until_the_24_hour_boundary(pilot, monkeypatc
         monkeypatch.setattr(parent_auth, "utc_now", lambda: now)
         parent_auth.dispatch_pending_parent_mail(session)
         delivery = session.exec(select(ParentMailDelivery)).one()
+        assert "24時間" in delivery.body and "Cloudflare" not in delivery.body
         valid = seconds_after_issue < 24 * 60 * 60
         assert delivery.status == ("captured" if valid else "cancelled")
-    assert "24時間" in client.get(f"/parent-portal/{action}").text
+    page = client.get(f"/parent-portal/{action}")
+    assert "24時間" in page.text and "Cloudflare" not in page.text
     response = client.post(f"/parent-portal/{action}/verify", data={
         "activation_code" if action == "activate" else "reset_code": code,
     })

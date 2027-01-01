@@ -97,8 +97,10 @@ class StaffAuthRouterTests(unittest.TestCase):
         self.assertEqual(response.text.count('name="user_id"'), 3)
         self.assertIn("職員ログイン", response.text)
         self.assertIn("未ログイン", response.text)
-        self.assertIn("職員を選択する", response.text)
-        self.assertLess(response.text.index("職員を選択する"), response.text.index("基本業務"))
+        from lxml import html
+        sidebar = html.fromstring(response.text).get_element_by_id("staff-sidebar")
+        login_links = sidebar.xpath('.//a[starts-with(@href,"/staff/login")]')
+        self.assertEqual([link.text_content().strip() for link in login_links], ["ログイン"])
         self.assertIn("園長", response.text)
         self.assertIn("早番パート", response.text)
         self.assertIn("外部確認用", response.text)
@@ -179,7 +181,7 @@ class StaffAuthRouterTests(unittest.TestCase):
         login_page = self.client.get("/staff/login")
         self.assertEqual(login_page.status_code, 200)
         self.assertIn("未ログイン", login_page.text)
-        self.assertNotIn("ログイン中</p>\n          <p class=\"mt-2 text-base font-semibold\">園長", login_page.text)
+        self.assertNotIn('class="sb-identity-name">園長', login_page.text)
 
     def test_default_login_and_logout_return_to_portal_home(self):
         login_response = self.client.post(
@@ -339,6 +341,72 @@ class StaffAuthRouterTests(unittest.TestCase):
         self.assertEqual(filtered_response.status_code, 200)
         self.assertIn("デモ園長", filtered_response.text)
         self.assertNotIn("早番パート", filtered_response.text)
+
+    def test_staff_validation_preserves_input_and_never_saves_an_invalid_order_or_name(self):
+        self._login_admin()
+        for path in ("/staff/users", f"/staff/users/{self.part_timer_id}/edit"):
+            for key, value in (("display_name", "　　"), ("display_name", ""),
+                               ("staff_sort_order", "20261225202612262026"),
+                               ("staff_sort_order", "-2147483649"), ("staff_sort_order", "2.5")):
+                with self.subTest(path=path, key=key, value=value):
+                    data = {"display_name": "変更中", "email": "changed@example.invalid",
+                            "is_active": "1", "staff_sort_order": "95", key: value}
+                    response = self.client.post(path, data=data, follow_redirects=False)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn('id="staff-form-error"', response.text)
+                    self.assertIn('aria-invalid="true"', response.text)
+                    self.assertIn('value="changed@example.invalid"', response.text)
+                    self.assertIn(f'value="{value}"', response.text)
+        with Session(self.engine) as session:
+            self.assertEqual(len(session.exec(select(User)).all()), 3)
+            user = session.get(User, self.part_timer_id)
+            self.assertEqual((user.display_name, user.staff_sort_order), ("早番パート", 150))
+
+    def test_staff_permission_link_uses_original_id_after_duplicate_email_on_inactive_user(self):
+        self._login_admin()
+        with Session(self.engine) as session:
+            user = session.get(User, self.part_timer_id)
+            user.email = "member+10@example.invalid"
+            user.is_active = False
+            session.commit()
+        edit = f"/staff/users/{self.part_timer_id}/edit?status=all"
+        target = f"/staff/permissions?target={self.part_timer_id}"
+        data = {"display_name": "変更中", "email": "principal@example.com"}
+        for response in (self.client.get(edit), self.client.post(edit, data=data)):
+            self.assertIn(f'href="{target}#permission-{self.part_timer_id}"', response.text)
+            self.assertIn(f'href="/staff/users?status=all#staff-{self.part_timer_id}"', response.text)
+            self.assertIn(f'action="{edit}"', response.text)
+        page = self.client.get(target)
+        self.assertIn("member+10@example.invalid", page.text)
+        self.assertEqual(page.text.count('action="/staff/permissions/'), 1)
+        self.assertIn(f'action="/staff/permissions/{self.part_timer_id}"', page.text)
+        self.assertNotIn('action="/staff/permissions/', self.client.get("/staff/permissions?target=missing").text)
+        data["email"] = "member+10@example.invalid"
+        data["staff_sort_order"] = "-20"
+        result = self.client.post(edit, data=data, follow_redirects=False)
+        self.assertEqual(result.headers["location"], f"/staff/users?status=all#staff-{self.part_timer_id}")
+        with Session(self.engine) as session:
+            user = session.get(User, self.part_timer_id)
+            self.assertEqual((user.display_name, user.staff_sort_order, user.is_active), ("変更中", -20, False))
+
+    def test_permission_save_and_error_redirect_back_to_filtered_staff(self):
+        from urllib.parse import parse_qs, urlsplit
+        self._login_admin()
+        for user_id, flag in ((self.part_timer_id, "message"), (self.principal_id, "error")):
+            data = {"staff_role": "can_edit", "return_q": "架空+1", "return_role": "can_edit",
+                    "return_status": "all"}
+            url = f"/staff/permissions/{user_id}"
+            response = self.client.post(url, data=data, follow_redirects=False)
+            location = urlsplit(response.headers["location"])
+            filters = parse_qs(location.query)
+            self.assertIn(flag, filters)
+            self.assertEqual(location.fragment, f"permission-{user_id}")
+            for key in ("q", "role", "status"):
+                self.assertEqual(filters[key], [data["return_" + key]])
+            response = self.client.post(url, data={**data, "only_target": "1"}, follow_redirects=False)
+            query = parse_qs(urlsplit(response.headers["location"]).query)
+            self.assertEqual(query["target"], [str(user_id)])
+            self.assertNotIn("q", query)
 
     def test_admin_can_manage_billing_account_permission_from_central_page(self):
         with Session(self.engine) as session:

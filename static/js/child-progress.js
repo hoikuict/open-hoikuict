@@ -30,7 +30,16 @@
   };
   form.addEventListener('input', markDirty);
   form.addEventListener('change', markDirty);
-  form.addEventListener('submit', () => { submitting = true; });
+  form.addEventListener('submit', (event) => {
+    if (form.dataset.progressRepair === 'true') {
+      event.preventDefault();
+      const url = root.querySelector('[data-progress-detail]').getAttribute('href');
+      form.querySelector('[name="continue_url"]').value = url;
+      saveToDetail(url);
+    } else {
+      submitting = true;
+    }
+  });
   root.querySelectorAll('[data-progress-navigation]').forEach((link) => {
     link.addEventListener('click', (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -66,6 +75,7 @@
       }
       conflict.hidden = result.conflict !== true;
       if (result.message) message = result.message;
+      else if (typeof result.detail === 'string') message = result.detail;
     } catch {
       // An interrupted request may have reached the server. Keep the edited form open.
     } finally {

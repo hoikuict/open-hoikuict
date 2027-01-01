@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}日案カレンダー | hoiku-plan-docs{% endblock %}
 {% block content %}
+  <style>
+    .daily-calendar-table td:target { scroll-margin-top: 80px; outline: 2px solid var(--plan-primary); outline-offset: -2px; }
+  </style>
   <section class="toolbar-band">
     <div>
       <p class="eyebrow">日案一覧</p>
@@ -8,7 +11,7 @@
       <p class="lead">クラスごとに、活動内容と未作成の日を確認できます。</p>
     </div>
     {% if user.can_edit %}
-      <a class="button button--primary" href="/plans/daily-plans/new">日案を作成</a>
+      <a class="button button--primary" href="/plans/daily-plans/new?calendar_date={{ calendar_year }}-{{ '%02d'|format(calendar_month) }}&amp;calendar_filter={{ selected_classroom_ref|urlencode }}">日案を作成</a>
     {% endif %}
   </section>
 
@@ -62,7 +65,7 @@
           {% for week in weeks %}
             <tr>
               {% for day in week %}
-                <td class="{% if not day.in_month %}is-outside{% endif %}{% if day.is_today %} is-today{% endif %}">
+                <td id="daily-{{ day.date.isoformat() }}" class="{% if not day.in_month %}is-outside{% endif %}{% if day.is_today %} is-today{% endif %}">
                   {% if day.in_month %}
                     <div class="daily-calendar-date">{{ day.date.day }}</div>
                     <div class="daily-calendar-entries">

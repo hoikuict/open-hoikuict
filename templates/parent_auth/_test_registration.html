@@ -1,0 +1,79 @@
+{% macro action(op, label, title, acknowledgement, submit_label, style) %}
+  <button type="button" class="rt-btn rt-{{ style }}" data-op="{{ op }}" aria-controls="confirm-{{ op }}" aria-haspopup="dialog">{{ label }}</button>
+  <dialog id="confirm-{{ op }}" class="rt-dialog" aria-labelledby="confirm-{{ op }}-title">
+    <form method="post" action="/parent-accounts/{{ account.id }}/authentication/test-registration" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <input type="hidden" name="revision" value="{{ test_panel.revision }}">
+      <input type="hidden" name="action" value="{{ op }}">
+      <h2 id="confirm-{{ op }}-title" tabindex="-1" autofocus>{{ title }}</h2>
+      <dl class="rt-who">
+        {% if not test_panel.blocked %}<div><dt>園児</dt><dd>{{ test_panel.child_name }} さん</dd></div>{% endif %}
+        <div><dt>保護者</dt><dd>{{ test_panel.name }} さん{% if test_panel.relationship %}（{{ test_panel.relationship }}）{% endif %}</dd></div>
+        <div><dt>メール</dt><dd>{{ test_panel.email }}</dd></div>
+        <div><dt>現在</dt><dd>{{ '発行前' if test_panel.ready else authentication_status }}</dd></div>
+      </dl>
+      {% if op == 'reset' %}
+        <div class="rt-facts">
+          <h3>そのまま残るもの</h3>
+          <p>園児台帳・家族情報・登録メールアドレス・操作履歴</p>
+          <h3>使えなくなるもの</h3>
+          <p>以前の初回登録用QR、確認コード、設定メールのリンク、パスワード。手続き中の申請も取り消します。</p>
+        </div>
+        <p class="rt-caution">ログイン中の端末をすべてログアウトし、通知の登録を解除します。元に戻せません。{% if not test_panel.in_cycle %}一度リセットするとテスト指定は解除できません。{% endif %}</p>
+        <p>テスト登録でログインしても、園への連絡や登録情報の変更はできません。</p>
+        <p>リセットだけではメールは送信されません。</p>
+      {% elif op == 'designate' %}
+        <p>園がテスト用に用意した保護者と、園で受信できるメールアドレスに限ります。登録内容と現在のログイン状態は変わりません。</p>
+      {% else %}
+        <p>この保護者のリセット操作ができなくなります。登録内容と現在のログイン状態は変わりません。</p>
+      {% endif %}
+      <label class="rt-check"><input type="checkbox" name="confirmed" value="yes" required>{{ acknowledgement }}</label>
+      <div class="rt-end">
+        <button type="button" class="rt-btn rt-outline" data-op="cancel">キャンセル</button>
+        <button type="submit" class="rt-btn{% if op == 'reset' %} rt-warn{% endif %}" disabled>{{ submit_label }}</button>
+      </div>
+    </form>
+  </dialog>
+{% endmacro %}
+
+<section id="test-registration" class="rt-block{% if test_panel.tagged %} rt-tagged{% endif %}" aria-labelledby="test-registration-title">
+  {% if notice == 'test_designated' %}<p role="status" class="mb-3 text-sm font-semibold text-emerald-800">テスト用の保護者に指定しました。</p>{% endif %}
+  {% if notice == 'test_untagged' %}<p role="status" class="mb-3 text-sm font-semibold text-emerald-800">テスト指定を解除しました。</p>{% endif %}
+  <div class="rt-row">
+    <div class="rt-grow">
+      <div class="rt-title">
+        <span>{{ 'テスト用' if test_panel.tagged else '管理者のみ' }}</span>
+        <h2 id="test-registration-title">{{ '登録をやり直す' if test_panel.tagged and not test_panel.blocked else 'テスト登録の設定' }}</h2>
+      </div>
+      {% if test_panel.blocked %}
+      <p>利用状態や登録内容が変わったため、リセットできません。対象と利用状態を確認してください。</p>
+      {% else %}
+      <p>{{ test_panel.child_name }} さん　／　{{ test_panel.name }} さん{% if test_panel.relationship %}（{{ test_panel.relationship }}）{% endif %}</p>
+      <p class="rt-sub">{% if test_panel.tagged %}台帳の情報を残し、同じメールアドレスで個別QRの発行から試せます。{% else %}園が検証に使う保護者だけを指定してください。指定だけでは登録は変わりません。{% endif %}</p>
+      {% endif %}
+    </div>
+    <div class="rt-action">
+      {% if test_panel.tagged %}
+        {% if not test_panel.blocked %}
+        {{ action('reset', 'テスト登録をリセット', 'テスト登録をリセットしますか？',
+                  '対象がテスト用の保護者であることと、無効になるものを確認しました。', 'リセットを実行', 'warn') }}
+        {% endif %}
+        {% if test_panel.can_untag %}
+          {{ action('untag', 'テスト指定を解除', 'テスト指定を解除しますか？',
+                    'テスト指定を解除する保護者を確認しました。', '指定を解除する', 'link') }}
+        {% endif %}
+      {% else %}
+        {{ action('designate', 'テスト用に指定', 'テスト用の保護者に指定しますか？',
+                  'この保護者とメールアドレスを園がテスト用に管理しています。', 'テスト用に指定する', 'outline') }}
+      {% endif %}
+    </div>
+  </div>
+  {% if not test_panel.blocked %}{% include 'parent_auth/_test_registration_records.html' %}{% endif %}
+  {% if test_panel.ready %}
+    <div class="rt-next">用紙はまだ発行されていません。<a class="rt-btn" href="{{ test_panel.issue_url }}">個別QR用紙を発行する画面へ</a></div>
+  {% elif test_panel.tagged and not test_panel.blocked %}
+    {% for registration in registrations if registration.status == 'pending_review' and registration.id|string in test_registration_ids|default([]) %}
+      <div class="rt-next">保護者が提出しました。<a class="rt-btn" href="#registration-{{ registration.id }}">提出内容を確認する</a></div>
+    {% endfor %}
+  {% endif %}
+</section>

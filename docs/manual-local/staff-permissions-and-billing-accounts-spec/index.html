@@ -1,0 +1,711 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>職員権限設定・請求口座情報管理仕様 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">職員権限設定・請求口座情報管理仕様</h1>
+<p><a href="/manual/spec-decisions/#sd-143">SD-143</a>で、未送信の旧テスト提出記録の無効化と翌月の確定解除を管理者に限定しました。資金不足の再請求の追加・取消は編集できる職員が行えます。未配備です。</p>
+<p>2026年12月25日　<a href="/manual/billing-debit-contracts-proposal/#workflow">振替契約と家族の引落口座</a>では、口座情報管理の担当者が利用契約・適用期間・契約先の顧客番号を照合します。園の契約設定・ファイルの取得・提出記録・取消・差し替え・取消後の金額確認は管理者、作成と結果取込は編集できる職員が行えます。<a href="/manual/spec-decisions/#sd-141-implementation">SD-141</a>・<a href="/manual/spec-decisions/#sd-142-implementation">SD-142</a>。</p>
+<ul>
+<li>文書バージョン: 0.2（実装反映）</li>
+<li>作成日: 2026-08-11</li>
+<li>現況再確認: 2026-09-13</li>
+<li>ステータス: 実装済み</li>
+<li>対象: open-hoikuict</li>
+<li>想定利用者: 保育施設の管理者、事務職員、一般職員</li>
+</ul>
+<h2 id="1">1. 目的</h2>
+<p>職員の基本ロールと業務別権限を一か所で管理できるようにし、家族の口座情報を閲覧・編集できる職員を管理者と許可された事務職員に限定する。</p>
+<p>請求入力自体は担任等の一般職員が行う場合がある一方、銀行名、支店名、口座番号、口座名義等は取り扱いに注意が必要な情報である。そのため、請求金額の入力権限と家族口座情報の管理権限を分離する。</p>
+<p>本仕様では、既存の <code>admin</code> / <code>can_edit</code> / <code>view_only</code> を基本ロールとして維持し、職員ごとに業務別権限を追加する。職員名や役職名から権限を推測せず、管理者が明示的に付与した権限を使用する。</p>
+<h2 id="2">2. 実装前の課題と現在の解決</h2>
+<p>基本ロールは現在も次の3種類である。</p>
+<table>
+<thead>
+<tr>
+<th>値</th>
+<th>表示名</th>
+<th>概要</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>admin</code></td>
+<td>管理者</td>
+<td>管理者向け操作を含む全般的な操作が可能</td>
+</tr>
+<tr>
+<td><code>can_edit</code></td>
+<td>編集可</td>
+<td>日常業務の作成・更新が可能</td>
+</tr>
+<tr>
+<td><code>view_only</code></td>
+<td>閲覧のみ</td>
+<td>閲覧中心で、更新操作は不可</td>
+</tr>
+</tbody>
+</table>
+<p>実装前は、家族口座情報の編集フォームが<code>current_user.can_edit</code>、更新APIが<code>require_can_edit</code>で保護され、<code>can_edit</code>の職員全員が口座情報を編集できた。</p>
+<p>現在は<code>/staff/permissions</code>へ基本ロールと業務別権限を集約し、口座情報の表示・更新を<code>can_manage_billing_accounts</code>で制御する。管理者には実効権限を常時付与し、<code>view_only</code>には業務別権限を付与しない。権限変更と口座情報変更は監査ログへ記録する。</p>
+<h2 id="3">3. この仕様での決定事項</h2>
+<ol>
+<li>基本ロールは <code>admin</code> / <code>can_edit</code> / <code>view_only</code> の3種類を維持する。</li>
+<li>「事務職員」という新しい基本ロールは追加しない。</li>
+<li>家族口座情報の管理には、業務別権限 <code>can_manage_billing_accounts</code> を追加する。</li>
+<li>管理者は <code>can_manage_billing_accounts</code> の保存値にかかわらず、常に請求口座情報管理権限を持つ。</li>
+<li><code>can_edit</code> の職員には、請求口座情報管理権限を自動付与しない。</li>
+<li>事務職員には、管理者が請求口座情報管理権限を明示的に付与する。</li>
+<li>職員の表示名、メールアドレス、担当クラス等から権限を自動判定しない。</li>
+<li>権限がない職員には、口座編集フォームだけでなく、口座番号や口座名義等の詳細情報も表示しない。</li>
+<li>権限制御は画面上の表示切替だけに依存せず、更新APIでも必ず検証する。</li>
+<li>職員権限を集約して管理する管理者専用画面 <code>/staff/permissions</code> を追加する。</li>
+<li>権限変更は対象職員の次回リクエストから反映し、再ログインを必須としない。</li>
+<li>権限変更と家族口座情報の変更は監査ログに記録する。</li>
+</ol>
+<h2 id="4">4. 用語</h2>
+<table>
+<thead>
+<tr>
+<th>用語</th>
+<th>定義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>基本ロール</td>
+<td>職員の全般的な利用範囲を表す <code>admin</code> / <code>can_edit</code> / <code>view_only</code></td>
+</tr>
+<tr>
+<td>業務別権限</td>
+<td>特定業務だけに付与する職員単位の権限</td>
+</tr>
+<tr>
+<td>請求口座情報管理者</td>
+<td><code>can_manage_billing_accounts</code> が有効な職員、または管理者</td>
+</tr>
+<tr>
+<td>家族口座情報</td>
+<td><code>FamilyBillingProfile</code> が保持する支払方法、口座振替状態、銀行・支店・口座・名義等の情報</td>
+</tr>
+<tr>
+<td>権限設定画面</td>
+<td>管理者が全職員の基本ロールと業務別権限を確認・変更する画面</td>
+</tr>
+<tr>
+<td>実効権限</td>
+<td>基本ロールと業務別権限を評価した結果、実際に許可される操作</td>
+</tr>
+</tbody>
+</table>
+<h2 id="5">5. 対象範囲</h2>
+<h3 id="51">5.1 初期実装対象</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>請求口座情報管理権限</td>
+<td>職員ごとに付与・解除できるようにする</td>
+</tr>
+<tr>
+<td>管理者の暗黙権限</td>
+<td>管理者には請求口座情報管理権限を常に付与する</td>
+</tr>
+<tr>
+<td>権限設定画面</td>
+<td>全職員の基本ロールと業務別権限を一覧で管理する</td>
+</tr>
+<tr>
+<td>口座情報の表示制御</td>
+<td>権限のない職員には詳細な口座情報を表示しない</td>
+</tr>
+<tr>
+<td>口座情報の更新制御</td>
+<td>権限のない職員からの更新要求を拒否する</td>
+</tr>
+<tr>
+<td>既存権限の集約</td>
+<td>「園児台帳管理」を権限設定画面でも管理できるようにする</td>
+</tr>
+<tr>
+<td>初期データ</td>
+<td>管理者とデモ職員「事務」に口座管理の実効権限を付与する</td>
+</tr>
+<tr>
+<td>監査ログ</td>
+<td>権限変更と口座情報変更の実行者、対象、日時、変更項目を記録する</td>
+</tr>
+<tr>
+<td>自動テスト</td>
+<td>管理者、事務職員、一般編集職員、閲覧専用職員の権限境界を検証する</td>
+</tr>
+</tbody>
+</table>
+<h3 id="52">5.2 初期実装対象外</h3>
+<ul>
+<li>施設ごとに自由なロールを作成する機能</li>
+<li>ロールと権限の組み合わせをテンプレートとして保存する機能</li>
+<li>権限承認ワークフローや二者承認</li>
+<li>項目単位で「閲覧のみ」「編集可」を細かく分ける機能</li>
+<li>家族単位、クラス単位で口座管理者を限定する機能</li>
+<li>外部IDプロバイダー側のグループと業務別権限の自動同期</li>
+<li>銀行口座情報の暗号化方式変更</li>
+<li>Zengin作成、銀行提出、結果取込等の既存権限の全面的な再設計</li>
+</ul>
+<h2 id="6">6. 権限モデル</h2>
+<h3 id="61">6.1 基本ロールと業務別権限</h3>
+<p>基本ロールは全般的な操作範囲に使用し、機微情報を扱う業務は業務別権限で制御する。</p>
+<p>初期実装で権限設定画面に表示する業務別権限は次のとおりとする。</p>
+<table>
+<thead>
+<tr>
+<th>権限キー</th>
+<th>表示名</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>can_manage_child_records</code></td>
+<td>園児台帳管理</td>
+<td>園児・家族・保護者アカウントの追加と編集を許可する</td>
+</tr>
+<tr>
+<td><code>can_manage_billing_accounts</code></td>
+<td>請求・口座情報管理</td>
+<td>家族の支払方法、口座振替状態、銀行・支店・口座情報の閲覧と編集を許可する</td>
+</tr>
+</tbody>
+</table>
+<p>将来、業務別権限が増える場合は同じ画面に追加する。候補として、有給管理、職員管理、請求確定、Zengin出力管理等がある。</p>
+<h3 id="62">6.2 実効権限</h3>
+<p>請求口座情報管理の実効権限は次の式で判定する。</p>
+<div class="highlight"><pre><span></span><code>can_manage_billing_accounts_effective
+  = user.is_active
+    AND (user.staff_role == "admin"
+         OR (user.staff_role == "can_edit"
+             AND user.can_manage_billing_accounts == true))
+</code></pre></div>
+<p>管理者の権限は暗黙に有効とする。管理者のチェックボックスは権限設定画面でチェック済みかつ変更不可として表示し、「管理者には常に付与」と注記する。</p>
+<p>実行時は <code>staff_permissions.py</code> でDBの有効な職員レコードを再取得する。無効職員や、フラグだけが残っている閲覧専用職員には口座管理を許可しない。</p>
+<p><code>view_only</code> の職員に業務別管理権限を付与することは認めない。基本ロールが <code>view_only</code> に変更された場合、保存済みの業務別権限は無効化する。再び <code>can_edit</code> に変更しても自動復元せず、管理者が明示的に再付与する。</p>
+<h3 id="63">6.3 権限判定の共通化</h3>
+<p>権限名、表示名、説明、管理者への暗黙付与条件は共通の権限定義に集約する。各テンプレートやルーターに個別の条件式を散在させない。</p>
+<p>コード上は、次の責務を持つ共通関数またはサービスを用意する。</p>
+<ul>
+<li>指定職員が権限を持つか判定する。</li>
+<li>管理者の暗黙権限を反映する。</li>
+<li><code>view_only</code> と業務別管理権限の矛盾を防ぐ。</li>
+<li>権限がない更新要求を <code>403 Forbidden</code> で拒否する。</li>
+<li>画面表示用に実効権限一覧を返す。</li>
+</ul>
+<h2 id="7">7. アクセス制御表</h2>
+<h3 id="71">7.1 請求入力と家族口座情報</h3>
+<table>
+<thead>
+<tr>
+<th>表示・操作</th>
+<th style="text-align: right;">閲覧のみ</th>
+<th style="text-align: right;">編集可・権限なし</th>
+<th style="text-align: right;">編集可・口座管理権限あり</th>
+<th style="text-align: right;">管理者</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>請求月・請求金額の閲覧</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>既存ルール内での請求金額入力</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>支払方法・振替状態の概要表示</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>銀行・支店・口座番号・名義の詳細表示</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>家族口座情報編集フォーム</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>家族口座情報更新API</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+<td style="text-align: right;">可</td>
+</tr>
+</tbody>
+</table>
+<h3 id="72">7.2 権限設定</h3>
+<table>
+<thead>
+<tr>
+<th>表示・操作</th>
+<th style="text-align: right;">閲覧のみ</th>
+<th style="text-align: right;">編集可</th>
+<th style="text-align: right;">管理者</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>権限設定画面の閲覧</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>基本ロールの変更</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>業務別権限の付与・解除</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+</tr>
+<tr>
+<td>権限変更履歴の閲覧</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">不可</td>
+<td style="text-align: right;">可</td>
+</tr>
+</tbody>
+</table>
+<h2 id="8">8. 画面仕様</h2>
+<h3 id="81">8.1 職員権限設定画面</h3>
+<p>パス: <code>/staff/permissions</code></p>
+<p>アクセスできるのは管理者だけとする。未ログイン時は既存の職員ログイン導線へ遷移し、管理者以外は <code>403 Forbidden</code> とする。</p>
+<p>画面上部に次を表示する。</p>
+<ul>
+<li>画面タイトル「職員権限設定」</li>
+<li>説明「職員の基本権限と業務別権限を設定します」</li>
+<li>職員名検索</li>
+<li>有効状態による絞り込み</li>
+<li>基本ロールによる絞り込み</li>
+<li>「職員管理へ戻る」リンク</li>
+</ul>
+<p>職員は行単位で表示し、次の列を持つ。</p>
+<table>
+<thead>
+<tr>
+<th>列</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>職員</td>
+<td>表示名、メールアドレス、有効状態</td>
+</tr>
+<tr>
+<td>基本ロール</td>
+<td>管理者、編集可、閲覧のみ</td>
+</tr>
+<tr>
+<td>園児台帳管理</td>
+<td>業務別権限チェックボックス</td>
+</tr>
+<tr>
+<td>請求・口座情報管理</td>
+<td>業務別権限チェックボックス</td>
+</tr>
+<tr>
+<td>最終更新</td>
+<td>権限の最終更新日時と更新者</td>
+</tr>
+<tr>
+<td>操作</td>
+<td>「この職員の権限を保存」ボタン</td>
+</tr>
+</tbody>
+</table>
+<p>誤操作による一括変更を避けるため、初期実装では職員単位で保存する。複数行をまとめて保存する機能は設けない。</p>
+<p>管理者の業務別権限はチェック済みかつ操作不可とする。最後の有効な管理者を管理者以外へ変更する操作、自分自身の管理者権限を外す操作は、既存の職員管理と同様に拒否する。</p>
+<p><code>view_only</code> を選択した場合、業務別管理権限のチェックを外して無効化する。保存前に「閲覧のみでは業務別管理権限を付与できません」と画面内に説明する。</p>
+<p>保存成功時は、同じ画面に「○○さんの権限を更新しました」と表示する。検証エラー時は変更を保存せず、対象行の近くに理由を表示する。</p>
+<h3 id="82">8.2 職員追加・編集画面</h3>
+<p>職員追加画面では初期の基本ロールを選択できる。新規職員の業務別権限は初期値をすべて無効とし、管理者を選んだ場合のみ実効権限が暗黙に有効になる。</p>
+<p>既存職員の編集画面は、表示名、メールアドレス、表示順、有効状態等の基本情報を中心とする。権限については現在値を要約表示し、「権限設定を開く」リンクから <code>/staff/permissions</code> の対象職員位置へ遷移できるようにする。</p>
+<p>権限の変更操作は原則として権限設定画面へ集約し、複数画面に同じチェックボックスを重複配置しない。</p>
+<h3 id="83">8.3 園児別請求入力画面</h3>
+<p>対象パス: <code>/billing/cycles/{cycle_id}/child-charges/{child_id}</code></p>
+<p>請求口座情報管理者には、現行の「家族口座情報の編集」フォームを表示する。対象項目は次のとおりとする。</p>
+<ul>
+<li>支払方法</li>
+<li>口座振替状態</li>
+<li>銀行コード、銀行名カナ</li>
+<li>支店コード、支店名カナ</li>
+<li>預金種目</li>
+<li>口座番号</li>
+<li>口座名義カナ</li>
+<li>新規コード</li>
+<li>依頼書回収日</li>
+<li>備考</li>
+</ul>
+<p>権限のない職員には編集フォームを表示しない。代わりに「口座情報は管理者または請求・口座情報管理権限を持つ職員が管理します」と表示する。</p>
+<p>一般職員が業務上確認できる情報は次に限定する。</p>
+<ul>
+<li>支払方法</li>
+<li>口座振替状態</li>
+<li>口座情報が登録済みか未登録か</li>
+</ul>
+<p>次の情報は権限のない職員には表示しない。</p>
+<ul>
+<li>顧客番号</li>
+<li>銀行コード、銀行名</li>
+<li>支店コード、支店名</li>
+<li>預金種目</li>
+<li>口座番号</li>
+<li>口座名義</li>
+<li>新規コード</li>
+<li>依頼書回収日</li>
+<li>口座に関する備考</li>
+</ul>
+<p>「末尾4桁だけ表示」等の部分表示も初期実装では行わない。業務上必要になった場合は、別途「口座情報閲覧」権限を追加して検討する。</p>
+<h2 id="9-urlapi">9. URL・API仕様</h2>
+<table>
+<thead>
+<tr>
+<th>用途</th>
+<th>メソッド</th>
+<th>URL</th>
+<th>必要権限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>権限設定一覧</td>
+<td>GET</td>
+<td><code>/staff/permissions</code></td>
+<td>管理者</td>
+</tr>
+<tr>
+<td>職員別権限更新</td>
+<td>POST</td>
+<td><code>/staff/permissions/{user_id}</code></td>
+<td>管理者</td>
+</tr>
+<tr>
+<td>園児別請求入力</td>
+<td>GET</td>
+<td><code>/billing/cycles/{cycle_id}/child-charges/{child_id}</code></td>
+<td>職員ログイン</td>
+</tr>
+<tr>
+<td>家族口座情報更新</td>
+<td>POST</td>
+<td><code>/billing/cycles/{cycle_id}/child-charges/{child_id}/profile</code></td>
+<td>請求口座情報管理者</td>
+</tr>
+</tbody>
+</table>
+<p>家族口座情報更新APIは、既存の <code>require_can_edit</code> ではなく、請求口座情報管理専用の認可処理を使用する。</p>
+<p>更新APIでは認可を、対象データの取得・検証・変更より前に実行する。権限がない場合は <code>403 Forbidden</code> を返し、データベースを変更しない。</p>
+<h2 id="10">10. データモデル</h2>
+<h3 id="101-users">10.1 usersへの追加項目</h3>
+<p><code>users</code> テーブルへ次の列を追加する。</p>
+<table>
+<thead>
+<tr>
+<th>列</th>
+<th>型</th>
+<th>初期値</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>can_manage_billing_accounts</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>家族口座情報管理権限の保存値</td>
+</tr>
+</tbody>
+</table>
+<p><code>User</code> には次の実効権限プロパティを追加する。</p>
+<div class="highlight"><pre><span></span><code>can_manage_billing_accounts_effective
+</code></pre></div>
+<p>このプロパティは、管理者または保存値が有効な職員に対して <code>true</code> を返す。</p>
+<h3 id="102">10.2 権限変更監査ログ</h3>
+<p>権限変更を記録するため、次の情報を保持する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>対象職員ID</td>
+<td>権限を変更された職員</td>
+</tr>
+<tr>
+<td>権限キー</td>
+<td><code>staff_role</code>、<code>can_manage_child_records</code>、<code>can_manage_billing_accounts</code> 等</td>
+</tr>
+<tr>
+<td>変更前</td>
+<td>変更前の値</td>
+</tr>
+<tr>
+<td>変更後</td>
+<td>変更後の値</td>
+</tr>
+<tr>
+<td>実行者ID</td>
+<td>操作した管理者</td>
+</tr>
+<tr>
+<td>実行者名スナップショット</td>
+<td>操作時点の表示名</td>
+</tr>
+<tr>
+<td>変更日時</td>
+<td>UTCで保存し、画面ではJST表示</td>
+</tr>
+</tbody>
+</table>
+<p>値が変化していない項目は監査ログに追加しない。</p>
+<h3 id="103">10.3 家族口座情報変更監査ログ</h3>
+<p>口座情報更新時に次を記録する。</p>
+<ul>
+<li>対象の家族ID</li>
+<li>対象の園児ID</li>
+<li>対象の請求月ID</li>
+<li>変更された項目名</li>
+<li>実行者ID、実行者名スナップショット</li>
+<li>変更日時</li>
+</ul>
+<p>監査ログに完全な口座番号や口座名義を複製して保存しない。初期実装では変更された項目名だけを記録し、必要な場合でも口座番号はマスクした値のみを扱う。</p>
+<h2 id="11">11. 認証セッションと権限反映</h2>
+<p>業務別権限は、権限変更後の次回リクエストから反映する。</p>
+<p>請求口座情報は機微性が高いため、認可判定をログイン時に発行した権限Cookieだけに依存させない。ログイン中の職員IDを使用して現在の <code>User</code> をデータベースから取得し、その時点の実効権限を評価する。</p>
+<p>これにより、管理者が口座管理権限を解除した場合、対象職員が再ログインしなくても以後の表示と更新を禁止できる。</p>
+<p>対象職員が無効化済み、削除済み、または職員IDを解決できない場合は、権限なしとして扱う。</p>
+<h2 id="12">12. 監査と安全性</h2>
+<ul>
+<li>権限変更画面と更新APIは管理者だけが利用できる。</li>
+<li>権限変更時は既存のCSRF対策を適用する。</li>
+<li>口座更新APIは請求口座情報管理権限を毎回確認する。</li>
+<li>権限のない職員向けHTMLに、口座番号や口座名義等を埋め込まない。</li>
+<li>非表示にするだけで、DOM、JavaScript変数、data属性へ値を残してはならない。</li>
+<li>エラーメッセージに口座番号、名義、顧客番号等を含めない。</li>
+<li>アプリケーションログへフォーム入力値をそのまま出力しない。</li>
+<li>監査ログには、完全な銀行口座情報を複製しない。</li>
+<li>権限変更と口座情報変更は、データ更新と監査ログ追加を同一トランザクションで確定する。</li>
+</ul>
+<h2 id="13">13. 主な処理フロー</h2>
+<h3 id="131">13.1 事務職員への権限付与</h3>
+<ol>
+<li>管理者が <code>/staff/permissions</code> を開く。</li>
+<li>対象の事務職員を検索する。</li>
+<li>「請求・口座情報管理」を有効にする。</li>
+<li>対象職員の行にある保存ボタンを押す。</li>
+<li>サーバーは管理者権限、対象職員、基本ロール、入力値を検証する。</li>
+<li>権限を保存し、監査ログを追加する。</li>
+<li>対象職員の次回リクエストから口座情報の詳細表示と編集を許可する。</li>
+</ol>
+<h3 id="132">13.2 権限のない職員による請求入力</h3>
+<ol>
+<li>一般職員が園児別請求入力画面を開く。</li>
+<li>サーバーは請求金額入力権限と口座管理権限を別々に評価する。</li>
+<li>請求金額入力欄は既存ルールに従って表示する。</li>
+<li>口座情報は支払方法、振替状態、登録有無だけを表示する。</li>
+<li>家族口座情報編集フォームと詳細値は表示しない。</li>
+</ol>
+<h3 id="133">13.3 権限のない更新要求</h3>
+<ol>
+<li>権限のない職員が口座情報更新URLへ直接POSTする。</li>
+<li>サーバーはリクエスト時点の職員レコードと実効権限を確認する。</li>
+<li><code>403 Forbidden</code> を返す。</li>
+<li><code>FamilyBillingProfile</code> と監査ログを変更しない。</li>
+</ol>
+<h3 id="134">13.4 権限解除</h3>
+<ol>
+<li>管理者が事務職員の請求口座情報管理権限を解除する。</li>
+<li>権限変更と監査ログを保存する。</li>
+<li>対象職員が既にログイン中でも、次回リクエストから詳細表示と更新を禁止する。</li>
+</ol>
+<h2 id="14">14. エラー表示</h2>
+<table>
+<thead>
+<tr>
+<th>状況</th>
+<th>応答・表示</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未ログインで権限設定画面を開く</td>
+<td>既存の職員ログイン画面へ遷移</td>
+</tr>
+<tr>
+<td>管理者以外が権限設定画面を開く</td>
+<td><code>403 Forbidden</code></td>
+</tr>
+<tr>
+<td>権限のない職員が口座更新APIを呼ぶ</td>
+<td><code>403 Forbidden</code>、データ変更なし</td>
+</tr>
+<tr>
+<td>存在しない職員の権限を更新する</td>
+<td><code>404 Not Found</code> または安全に職員一覧へ戻す</td>
+</tr>
+<tr>
+<td><code>view_only</code> に業務別権限を付与する</td>
+<td>保存せず、検証メッセージを表示</td>
+</tr>
+<tr>
+<td>最後の管理者を降格する</td>
+<td>保存せず、既存の管理者保護メッセージを表示</td>
+</tr>
+<tr>
+<td>権限保存中にDBエラーが発生する</td>
+<td>権限と監査ログをロールバックし、一般化したエラーを表示</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15">15. データ移行と初期値</h2>
+<ol>
+<li><code>users.can_manage_billing_accounts</code> を <code>false</code> で追加する。</li>
+<li>既存の管理者は保存値にかかわらず実効権限を持つ。</li>
+<li>ローカルサンプルおよびデモデータの「事務」職員には保存値 <code>true</code> を設定する。</li>
+<li>担任、看護師、栄養士、パート職員等には自動付与しない。</li>
+<li>表示名が「事務」であることを本番データ移行条件には使用しない。</li>
+<li>本番相当データでは、管理者が権限設定画面から対象職員へ明示的に付与する。</li>
+<li>移行直後に管理者が0人になる変更や、最後の管理者を降格する変更は認めない。</li>
+</ol>
+<p>SQLiteでは既存の組み込みスキーマ更新方式に合わせて列を追加する。管理対象外のデータベースでは、利用側が同等のスキーマ変更を実施する。</p>
+<h2 id="16">16. テスト仕様</h2>
+<h3 id="161">16.1 権限判定</h3>
+<ul>
+<li>管理者は保存値が <code>false</code> でも実効権限を持つ。</li>
+<li><code>can_edit</code> かつ権限が <code>true</code> の職員は実効権限を持つ。</li>
+<li><code>can_edit</code> かつ権限が <code>false</code> の職員は実効権限を持たない。</li>
+<li><code>view_only</code> の職員は保存値にかかわらず実効権限を持たない。</li>
+<li>無効な職員、存在しない職員は実効権限を持たない。</li>
+</ul>
+<h3 id="162">16.2 口座情報画面</h3>
+<ul>
+<li>管理者には詳細情報と編集フォームが表示される。</li>
+<li>権限を付与された事務職員には詳細情報と編集フォームが表示される。</li>
+<li>権限のない担任には、銀行名、支店名、口座番号、名義、備考が表示されない。</li>
+<li>権限のない担任には編集フォームと保存ボタンが表示されない。</li>
+<li>閲覧専用職員にも詳細情報と編集フォームが表示されない。</li>
+<li>権限のない職員向けHTMLソースに口座番号や口座名義が含まれない。</li>
+</ul>
+<h3 id="163-api">16.3 口座情報更新API</h3>
+<ul>
+<li>管理者は更新できる。</li>
+<li>権限を付与された事務職員は更新できる。</li>
+<li>権限のない <code>can_edit</code> 職員は <code>403</code> となる。</li>
+<li><code>view_only</code> 職員は <code>403</code> となる。</li>
+<li>権限のない更新要求で口座情報が変化しない。</li>
+<li>更新成功時に監査ログが1件追加される。</li>
+<li>更新失敗時に口座情報と監査ログの両方がロールバックされる。</li>
+</ul>
+<h3 id="164">16.4 権限設定画面</h3>
+<ul>
+<li>管理者だけが一覧を表示できる。</li>
+<li>管理者だけが権限を更新できる。</li>
+<li>管理者以外からの直接POSTは <code>403</code> となる。</li>
+<li>管理者の暗黙権限がチェック済み・変更不可で表示される。</li>
+<li><code>view_only</code> と業務別管理権限を同時に保存できない。</li>
+<li>自分自身または最後の管理者を不正に降格できない。</li>
+<li>権限変更時に変更項目ごとの監査ログが追加される。</li>
+<li>権限解除が対象職員の次回リクエストから反映される。</li>
+</ul>
+<h2 id="17">17. 受入条件</h2>
+<p>次をすべて満たした場合に、本仕様の初期実装を完了とする。</p>
+<ol>
+<li>管理者と、明示的に権限を付与された事務職員だけが家族口座情報を編集できる。</li>
+<li>担任等の一般編集職員が口座更新URLへ直接POSTしても更新できない。</li>
+<li>権限のない職員向け画面およびHTMLに、詳細な口座情報が含まれない。</li>
+<li>一般編集職員は、口座管理権限がなくても既存ルール内で請求金額を入力できる。</li>
+<li>管理者が <code>/staff/permissions</code> で基本ロールと業務別権限を確認・変更できる。</li>
+<li>管理者の実効権限が常に有効である。</li>
+<li>権限解除が再ログインなしで反映される。</li>
+<li>権限変更と口座情報変更が監査ログに記録される。</li>
+<li>既存の最後の管理者保護が維持される。</li>
+<li>権限境界を確認する自動テストがすべて成功する。</li>
+</ol>
+<h2 id="18">18. 実装順序</h2>
+<ol>
+<li>権限定義と共通判定処理を追加する。</li>
+<li><code>users.can_manage_billing_accounts</code> と監査ログ用モデルを追加する。</li>
+<li>SQLiteの組み込みスキーマ更新とデモ初期データを更新する。</li>
+<li>職員権限設定画面と更新APIを追加する。</li>
+<li>家族口座情報の表示制御を変更する。</li>
+<li>家族口座情報更新APIを専用権限で保護する。</li>
+<li>口座情報変更監査ログを追加する。</li>
+<li>職員編集画面から重複する権限変更UIを整理する。</li>
+<li>権限別の自動テストと実画面確認を行う。</li>
+</ol>
+<h2 id="19">19. 将来拡張</h2>
+<p>業務別権限が少数の間は、既存の <code>can_manage_child_records</code> と同様に <code>users</code> のboolean列で管理する。権限数が増え、施設ごとの権限セットや任意ロールが必要になった場合は、次の構造への移行を検討する。</p>
+<ul>
+<li>権限定義テーブル</li>
+<li>職員と権限の関連テーブル</li>
+<li>施設ごとのカスタムロール</li>
+<li>ロールと権限の関連テーブル</li>
+<li>権限付与の開始日・終了日</li>
+<li>二者承認や期限付き権限</li>
+</ul>
+<p>初期実装では汎用RBAC基盤の導入を優先せず、権限定義と判定処理をコード上で集約し、画面上の設定場所を一本化する。</p>
+<h2 id="billing-manual-20261213">請求転送・口座情報の画面付き手順</h2>
+<p>延長保育料金の確認後、同じ対象月の請求へ転送する流れです。設定・転送・訂正・口座の保存と、現在の操作上の注意を確認できます。</p>
+<ul>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/setup.html">請求連携と対象月を準備する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/transfer.html">確認済みの延長保育料金を請求へ転送する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/trouble.html">転送できない理由と手入力の競合を確認する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/retransfer.html">追加分を再転送し、転送済み料金を訂正する</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/billing-reopen.html">銀行提出前の出力を取り消し、同じ月で作り直す</a></li>
+<li><a href="/manual-guide-preview/billing-transfer-20261213/accounts.html">家族口座情報を確認・保存する</a></li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

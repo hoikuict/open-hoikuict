@@ -1,4 +1,4 @@
-<div id="calendar-main" {% if main_swap_oob | default(false) %}hx-swap-oob="outerHTML"{% endif %} data-view-mode="{{ mode }}" data-anchor-date="{{ anchor.isoformat() }}">
+<div id="calendar-main" {% if main_swap_oob | default(false) %}hx-swap-oob="outerHTML"{% endif %} data-birthday-visible="{{ 'true' if birthday_info.visible else 'false' }}" data-view-mode="{{ mode }}" data-anchor-date="{{ anchor.isoformat() }}">
   <section class="calendar-toolbar" aria-label="カレンダーの表示操作">
     <div class="calendar-toolbar-row">
       <div class="calendar-date-navigation">
@@ -37,6 +37,7 @@
     </div>
     <div class="calendar-toolbar-bottom">
       <div class="calendar-legend" aria-label="表示中のカレンダー">
+        {% if birthday_info.visible %}<span class="birthday-legend">🎂 在園児の誕生日</span>{% endif %}
         {% for context in contexts if context.calendar.id in selected_calendar_ids and not context.calendar.is_archived %}
         <span class="calendar-legend-item"><span class="calendar-legend-dot" aria-hidden="true" style="background-color: {{ context.calendar.color }};"></span>{{ context.calendar.name }}</span>
         {% endfor %}
@@ -51,6 +52,7 @@
       <label class="calendar-sunday-toggle"><input id="calendar-show-sunday" type="checkbox" role="switch"><span>日曜日を表示</span></label>
       {% endif %}
     </div>
+    {% include "calendar/_birthday_summary.html" %}
   </section>
 
   {% if mode == "month" %}

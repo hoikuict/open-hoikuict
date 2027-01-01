@@ -1,0 +1,129 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>日常運用と障害対応 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">日常運用と障害対応</h1>
+<h2 id="manuals-20261220">関連する画面付き手順</h2>
+<ul>
+<li><a href="/manual-guide-preview/updates-20261220/">12月更新の画面付きマニュアルを開く</a></li>
+<li><a href="/manual-guide-preview/updates-20261123/class-kiosk.html">クラス用スマホで連絡・出欠・投稿を確認する</a></li>
+<li><a href="/manual-guide-preview/updates-20261123/class-kiosk-admin.html">クラス用スマホを登録・移行・解除する</a></li>
+<li><a href="/manual-guide-preview/updates-20261220/guardian-token.html">保護者の打刻端末を有効にする</a></li>
+</ul>
+<p>運用担当者は、アカウント、保存先、配送、端末、バックアップ、更新版を確認できるようにします。open-hoikuictは無保証のオープンソースであり、施設・法人が利用範囲、個人情報の扱い、問い合わせと障害時対応を決めます。</p>
+<h2 id="_2">毎日の確認</h2>
+<table>
+<thead>
+<tr>
+<th>タイミング</th>
+<th>確認すること</th>
+<th>問題がある場合</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>開園前</td>
+<td>施設URL、職員ログイン、キオスクの起動</td>
+<td>接続・認証・端末設定を確認し、紙の打刻へ切り替える</td>
+</tr>
+<tr>
+<td>朝</td>
+<td>日次連絡、出欠、打刻、不整合アラート</td>
+<td>園児ごとに確認し、必要に応じて保護者へ連絡</td>
+</tr>
+<tr>
+<td>日中</td>
+<td>ホームの承認待ち、端末警告、メール・通知の失敗</td>
+<td>登録申請の処理、端末の再起動・接続確認、代替連絡</td>
+</tr>
+<tr>
+<td>降園後</td>
+<td>未降園・未打刻、お迎え予定、記録漏れ</td>
+<td>理由と履歴を残して訂正</td>
+</tr>
+<tr>
+<td>定期バックアップ後</td>
+<td>最終成功時刻、検証結果、worker稼働、別系統コピー</td>
+<td>失敗の原因を確認し、復旧可能な世代を確保</td>
+</tr>
+</tbody>
+</table>
+<p>職員の業務操作は<a href="/manual/daily-work/">日々の業務</a>、通知の条件は<a href="/manual/notifications/">通知ガイド</a>を参照してください。</p>
+<h2 id="_3">キオスク端末を監視する</h2>
+<p>新しい打刻端末の登録時は、管理者が「設定」→「保護者端末の監視」→「デバイストークンを確認」を開き、自分の職員パスワードで本人確認します。初回の1台を登録する前でも確認できます。転記に時間がかかるときは「残り5分に戻す」を押し、終わったら「閉じる」を押します。<a href="/manual/chromebook-guardian-kiosk/">端末設定ガイド</a>を参照してください。</p>
+<p>管理者は <code>/settings/guardian-terminals</code> で端末名、監視時間、有効・無効を設定します。署名付き端末識別子で約30秒ごとの応答を保存し、監視時間内に2分を超えて応答がないと管理者ホームへ警告します。初期の監視時間は日本時間7〜19時です。</p>
+<p>無応答だけではネットワーク断・スリープ・画面を閉じた状態を区別できません。現物の電源・接続・アプリ表示を確認してください。一般のChromebookの専用画面はOS全体を操作不能にする機能ではありません。<a href="/manual/chromebook-guardian-kiosk/">端末設定ガイド</a>も確認します。</p>
+<h2 id="class-phone-check">クラス用スマホで再登録を求められたとき</h2>
+<p>登録時と同じブラウザーの通常タブで、園のHTTPSの入口 <code>/class-kiosk/</code> を開きます。<a href="/manual/daily-work/#class-phone-recovery">通常タブに戻す手順</a>で担当クラスに戻れれば、再発行は不要です。</p>
+<p>戻れない場合は端末管理で手元のスマホとクラス名・端末名を1台ずつ照合します。特定できない登録を一括で解除せず、必要な端末だけ新しいコードで登録します。保護者の打刻用トークンは使いません。</p>
+<h2 id="_4">バックアップと復元</h2>
+<p>管理者は <code>/settings/backups</code> から即時実行を依頼し、毎日・毎週のJST基準スケジュールと履歴を確認できます。実際の作成には別プロセスの <code>scripts.backup_worker</code> が必要です。TrueNAS基本構成のworkerは <code>backup-ui-trial</code> プロファイルにあり、通常起動だけでは動作しません。</p>
+<p>同じ日の予定時刻を過ぎてworkerを起動した場合は1回実行しますが、過去日・過去週の取りこぼしは持ち越しません。同じ予定枠の失敗は自動再試行されないため、原因を確認してから再実行を依頼します。画面に予定があることと、バックアップ成功は別に確認します。</p>
+<p>画面の「作成完了」と、<a href="/manual/backup-restore-spec/#verification-stages">取得・検査・別系統保存・復元試験の4段階</a>を分けて確認します。形式2では全添付・写真参照・必須テーブル・主要件数も検査します。複製・復元試験の証跡は別途必要です。<a href="/manual/backup-verification-guide/">確認手順</a>と<a href="/manual/backup-restore-spec/#implementation-status">現在の実装・実機確認範囲</a>に従います。</p>
+<p>園児・保護者の写真と園児の性別は主DBに保存され、バックアップに含まれます。添付は <code>storage/document_reviews/</code> の確認依頼ファイルを含む全種類が対象です。形式2は定期実行設定も保存します。旧形式1は追加検査・設定再準備を要します。復元先では定期実行を無効にし、古い実行依頼を再投入せず、担当者が保存先・時刻等を確認してから再開します。</p>
+<p>正式な停止方式、施設文例DB・設定・秘密情報の保護、別系統複製、保持、復元は<a href="/manual/backup-restore-spec/">バックアップ仕様</a>と<a href="/manual/pilot-deployment-spec-v2/">運用試験仕様</a>に従います。</p>
+<h2 id="_5">アカウントの管理</h2>
+<p>初期管理者はローカル認証CLIで作成し、本人が有効化コードからパスワードを設定します。管理者は職員の基本ロール・業務別権限・担当クラス、保護者の状態・園児リンクを確認します。</p>
+<p>退職・異動・退園時の停止担当と実施日を決め、連絡先変更時には招待・再設定の配送状況も確認します。具体的な操作は<a href="/manual/accounts/">アカウントガイド</a>にまとめています。</p>
+<h2 id="_6">更新する前後</h2>
+<ol>
+<li>現在と更新先のコミット、イメージ、Compose構成、DB・添付の保存先を記録します。</li>
+<li><a href="/manual/history/">変更履歴</a>で追加テーブル、権限、通知、初期値の変更を確認します。</li>
+<li>隔離したDBコピーで起動・スキーマ更新を確認し、復旧に使えるバックアップを取得します。</li>
+<li><a href="/manual/truenas-beginner-installation-guide/#maintenance">TrueNAS更新手順</a>に沿って反映します。</li>
+<li>ヘルスチェック、ログイン、既存データ、キオスク、配送、バックアップ状態を確認します。</li>
+</ol>
+<p><code>/healthz</code> はHTTPの生存確認で、SMTP配送や端末表示、復元可能性まで保証しません。実際の利用者へ送信する操作は検証のために無条件に実行しません。</p>
+<h2 id="_7">障害時の代替手段</h2>
+<table>
+<thead>
+<tr>
+<th>業務</th>
+<th>代替手段</th>
+<th>復旧後</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>登降園</td>
+<td>紙の登降園簿</td>
+<td>入力者・日時・理由を残して反映</td>
+</tr>
+<tr>
+<td>保護者への確認</td>
+<td>電話など園が指定する連絡手段</td>
+<td>対応結果と未処理分を確認</td>
+</tr>
+<tr>
+<td>体調・服薬の申し送り</td>
+<td>紙の記録と職員間の引き継ぎ</td>
+<td>必要な記録を整理して反映</td>
+</tr>
+<tr>
+<td>ログイン不能</td>
+<td>管理者・運用担当者の復旧手順</td>
+<td>対象アカウントの再設定・有効状態を確認</td>
+</tr>
+</tbody>
+</table>
+<p>復元中は利用を停止し、通知が誤配送されない隔離条件を守ります。障害の連絡先、対応可能な時間、判断する責任者、紙記録の保管場所を園内で共有してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

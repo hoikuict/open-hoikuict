@@ -4,6 +4,12 @@
   <link rel="stylesheet" href="{{ static_asset_url('css/daily-example-list.css') }}">
   <link rel="stylesheet" href="{{ static_asset_url('css/daily-plan-validation.css') }}">
   {% set field_errors = field_errors|default({}) %}
+  {% macro source_calendar() %}
+    {% if calendar_date %}
+      <input type="hidden" name="calendar_date" value="{{ calendar_date }}">
+      <input type="hidden" name="calendar_filter" value="{{ calendar_filter }}">
+    {% endif %}
+  {% endmacro %}
   <section class="form-header">
     <div>
       <p class="eyebrow">daily_plan</p>
@@ -13,7 +19,7 @@
   </section>
 
   <section class="form-panel daily-example-panel">
-    <h2>匿名化された過去の日案例から選ぶ</h2>
+    <h2>日案の文例を選ぶ</h2>
     <p class="field-note">主な活動を選ぶと詳細が開きます。内容を確認し、必要な候補を下書きへコピーできます。</p>
     {% if corpus_info.get("development_review_data") == "1" %}
       <div class="notice">
@@ -24,8 +30,9 @@
     {% if corpus_error %}
       <div class="notice"><strong>文例DBを読み込めません</strong><span>{{ corpus_error }}</span></div>
     {% endif %}
-    <p class="field-note">年齢・月は、それぞれ「すべて」で絞り込みを外せます。</p>
+    <p class="field-note">コピーした文章に個人名などが含まれていないか確認してください。</p>
     <form method="get" action="/plans/daily-plans/new" class="form-layout compact">
+      {{ source_calendar() }}
       <input name="target_date" type="hidden" value="{{ form_values.get('target_date', '') }}">
       <input name="classroom_ref" type="hidden" value="{{ form_values.get('classroom_ref', default_classroom_ref) }}">
       <div class="field-grid">
@@ -56,17 +63,31 @@
     </form>
 
     {% if examples %}
-      <div class="daily-example-list-heading"><strong>主な活動　{{ examples|length }}件</strong><span>年齢・月</span><span>詳細</span></div>
+      <div class="daily-example-list-heading">
+        <strong role="status">主な活動　{{ examples|length }}件</strong><span>対象日</span><span>年齢・クラス</span><span>詳細</span>
+      </div>
       <div class="daily-example-list">
         {% for example in examples %}
+          {% set date_label = example.target_date|replace('-', '/') if example.target_date else example.month ~ '月' %}
+          {% set room = example.classroom_ref|replace('（' ~ example.age_class ~ '）', '')|replace('(' ~ example.age_class ~ ')', '')|trim %}
           <details class="daily-example-card">
             <summary class="daily-example-summary">
               <span class="daily-example-activity">{{ example.main_activity or "主な活動の記載なし" }}</span>
-              <span class="daily-example-age-month">{{ example.age_class }} / {{ example.month }}月</span>
+              <span class="plan-date">
+                {% if example.target_date %}
+                  <time datetime="{{ example.target_date }}" aria-label="対象日 {{ date_label }}">{{ date_label }}</time>
+                {% else %}
+                  {{ date_label }}
+                {% endif %}
+              </span>
+              <span class="daily-example-age-month">{{ example.age_class }}{% if room %} / {{ room }}{% endif %}</span>
               <span class="daily-example-toggle" aria-hidden="true"></span>
             </summary>
             <div class="daily-example-detail">
-              <div class="daily-example-detail-heading"><span>{{ example.title }}</span><span>時系列 {{ example.activity_blocks|length }}行{% if example.review_pending %} / 開発レビュー中{% endif %}</span></div>
+              <div class="daily-example-detail-heading">
+                <span>{{ date_label }}{% if room %}　{{ room }}{% endif %} の日案</span>
+                <span>時系列 {{ example.activity_blocks|length }}行{% if example.review_pending %} / 開発レビュー中{% endif %}</span>
+              </div>
               <div class="daily-example-purpose">
                 <div><h3>ねらい</h3><p>{{ example.aims|join('\n') or "記載なし" }}</p></div>
                 <div><h3>内容</h3><p>{{ example.content or "記載なし" }}</p></div>
@@ -89,7 +110,7 @@
                 </table>
               </div>
               <div class="daily-example-actions">
-                <a class="button button--secondary daily-example-copy" href="/plans/daily-plans/new?age_class={{ selected_age_class|urlencode }}&month={{ selected_month if selected_month is not none else '' }}&q={{ search_query|urlencode }}&example_id={{ example.id|urlencode }}&target_date={{ form_values.get('target_date', '')|urlencode }}&classroom_ref={{ form_values.get('classroom_ref', default_classroom_ref)|urlencode }}#daily-draft" target="_blank" rel="noopener">この候補を下書きへコピー</a>
+                <a class="button button--secondary daily-example-copy" href="/plans/daily-plans/new?age_class={{ selected_age_class|urlencode }}&month={{ selected_month if selected_month is not none else '' }}&q={{ search_query|urlencode }}&example_id={{ example.id|urlencode }}&target_date={{ form_values.get('target_date', '')|urlencode }}&classroom_ref={{ form_values.get('classroom_ref', default_classroom_ref)|urlencode }}{% if calendar_date %}&amp;calendar_date={{ calendar_date }}&amp;calendar_filter={{ calendar_filter|urlencode }}{% endif %}#daily-draft" target="_blank" rel="noopener">この候補を下書きへコピー</a>
                 <button class="button button--ghost close-daily-example" type="button">詳細を閉じる</button>
               </div>
             </div>
@@ -99,15 +120,14 @@
       {% if examples|length == 30 %}
         <p class="field-note">候補は最大30件まで表示しています。必要に応じて年齢・月・キーワードで絞り込んでください。</p>
       {% endif %}
-      {% if corpus_info %}
+      {% if corpus_info.get("development_review_data") == "1" %}
         <p class="field-note">コーパス版: {{ corpus_info.get("corpus_version", corpus_info.get("generated_at", "不明")) }} / スキーマ: {{ corpus_info.get("schema_version", "不明") }}</p>
       {% endif %}
     {% elif not corpus_error %}
-      <p class="field-note">条件に合う日案例がありません。下の表へ手入力して作成できます。</p>
+      <p class="field-note" role="status">条件に合う日案例がありません。条件を変えるか、下の表へ手入力してください。</p>
     {% endif %}
   </section>
 
-  <div class="notice" id="daily-example-feedback" role="status" hidden></div>
   <dialog id="daily-copy-choice" aria-labelledby="daily-copy-heading" aria-describedby="daily-copy-example">
     <h2 id="daily-copy-heading">この文例をどう使いますか？</h2>
     <p id="daily-copy-example"></p>
@@ -117,7 +137,8 @@
       <button value="cancel" autofocus><strong>入力を続ける</strong><span>文例を取り込まず、書きかけの日案に戻ります。</span></button>
     </form>
   </dialog>
-  <form class="form-layout" method="post" action="/plans/daily-plans" id="daily-draft" novalidate>
+  <form class="form-layout" method="post" action="/plans/daily-plans" id="daily-draft" novalidate autocomplete="off"{% if field_errors or form_values.get('example_id') %} data-unsaved="true"{% endif %}>
+    {{ source_calendar() }}
     <input name="example_id" type="hidden" value="{{ form_values.get('example_id', '') }}">
     <input name="example_source_ref" type="hidden" value="{{ form_values.get('example_source_ref', '') }}">
     <input name="search_age_class" type="hidden" value="{{ selected_age_class }}">
@@ -160,6 +181,7 @@
 
     <section class="form-panel">
       <h2>ねらい・内容</h2>
+      <div class="notice" id="daily-example-feedback" role="status" hidden></div>
       <div class="daily-plan-purpose-grid">
         <label>
           <span>ねらい</span>
@@ -223,7 +245,7 @@
         {% endif %}
       </div>
       <div class="form-actions">
-        <a class="button button--ghost" href="/plans/">戻る</a>
+        <a class="button button--ghost" href="{{ daily_back_url }}" data-daily-back>戻る</a>
         <button class="button button--primary" type="submit" {% if not user.can_edit %}disabled{% endif %}>下書きを保存</button>
       </div>
     </div>

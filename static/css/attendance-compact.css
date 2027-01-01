@@ -5,3 +5,16 @@
 #verification-notify-label[hidden]{display:none!important}
 .check-status form:has([data-status-key=private_absent]){flex:1.6}
 .attendance-checks-page{max-width:1000px}
+.attendance-checks-page [hidden],.attendance-checks-page[hidden],#checks-navigation-error[hidden]{display:none!important}
+.check-row{scroll-margin-top:100px}
+.check-row [data-check-draft],.check-row [data-check-pinned]{color:#9a3412;font-size:12px;font-weight:500}
+.check-row [data-check-result],.check-row [data-contact-result]{padding:6px 10px;background:#ecfdf5;color:#065f46;border-left:3px solid #047857;font-size:13px}
+.check-row [role=alert]{background:#fff1f2;color:#9f1239;border-color:#be123c}
+.check-row [aria-invalid=true]{border-color:#be123c}
+.check-row [data-contact] label,.check-row [data-contact] input{max-width:100%}
+.check-row [data-contact] input,.check-row [data-contact] select,.check-row [data-contact] button{min-height:40px}
+.check-row [id^=attendance-check-detail]{overflow-wrap:anywhere}
+#checks-navigation-error button{border:1px solid;border-radius:5px;padding:6px 10px}
+.sb-layout .check-columns{top:61px}
+#checks-roster .compact-head a{flex:none}
+@media(max-width:480px){.check-row [data-contact] label,.check-row [data-contact] input,.check-row [data-contact] select,.check-row [data-contact] button{width:100%;margin-left:0}.check-row [data-contact] label{min-width:0;flex:none}}

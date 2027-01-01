@@ -1,3 +1,16 @@
+/* Daily detail is shared by submission, approval and approved-plan viewing.
+   Collapse template formatting; preserve whitespace only in entered values. */
+@media screen {
+  .plan-docs-content .report-sheet .schedule-table th,
+  .plan-docs-content .report-sheet .schedule-table td { white-space: normal; }
+  .plan-docs-content .report-sheet .schedule-table th > span,
+  .plan-docs-content .report-sheet .daily-print-cell-body {
+    display: block;
+    white-space: pre-wrap;
+  }
+  .plan-docs-content .report-sheet .schedule-table .inline-note { white-space: pre-wrap; }
+}
+
 .daily-plan-review-actions,
 .daily-plan-dialog .form-actions {
   display: flex;

@@ -97,6 +97,38 @@ class AttendanceChecksTests(unittest.TestCase):
         self.client.close()
         self.engine.dispose()
 
+    def test_partial_updates_retain_open_filtered_child_until_closed(self):
+        headers = {'HX-Request': 'true', 'X-Checks-Open': str(self.child_id)}
+        path = f'/attendance-checks/{self.child_id}'
+        data = dict(date=self.day.isoformat(), layout='classroom', filter='unknown', classroom_id='1')
+        changed = self.client.post(path + '/verification', headers=headers,
+                                   data={**data, 'status': 'private_absent'})
+        self.assertEqual(changed.status_code, 200)
+        self.assertIn('data-check-pinned', changed.text)
+        self.assertNotIn('<script', changed.text)
+        hidden = self.client.get('/attendance-checks/', params=data, headers={'HX-Request':'true'})
+        self.assertNotIn('data-check-child=', hidden.text)
+        other_class = self.client.get('/attendance-checks/', params={**data, 'classroom_id':'99'}, headers=headers)
+        self.assertNotIn('data-check-child=', other_class.text)
+        contact = {**data, 'status':'private_absent', 'method':'in_person', 'note':'見本の口頭連絡'}
+        url = path + '/contact-confirmation'
+        rejected = self.client.post(url, data={**contact, 'note':'  '}, headers=headers)
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn('連絡内容', rejected.json()['detail'])
+        received = self.client.post(url, data=contact, headers=headers)
+        self.assertEqual(received.status_code, 200)
+        self.assertIn('口頭連絡受付', received.text)
+        self.assertIn('data-check-pinned', received.text)
+        self.assertNotIn('<script', received.text)
+        with Session(self.engine) as session:
+            receipt = session.exec(select(AttendanceContactConfirmation)).one().id
+        revoke = {**data, 'action':'revoked', 'confirmation_id':receipt, 'note':'見本の取消'}
+        result = self.client.post(url, data=revoke, headers=headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn('受付を取り消し', result.text)
+        self.assertNotIn('data-contact="revoked"', result.text)
+        self.assertEqual(self.client.post(url, data=revoke, headers=headers).status_code, 400)
+
     def test_oral_contact_resolves_only_missing_contact_and_can_be_revoked(self):
         path = f'/attendance-checks/{self.child_id}'
         data = {'date': self.day.isoformat(), 'reason': '連絡を確認して訂正'}

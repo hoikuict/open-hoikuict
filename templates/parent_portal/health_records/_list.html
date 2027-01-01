@@ -1,0 +1,55 @@
+<section class="lead">
+  <div>
+    <h1>健診・予防接種</h1>
+    <div class="childline between">
+      <span class="inline">{{ icon('child') }}<b>{{ child.full_name }} さん</b></span>
+      {% if children|length > 1 %}
+        <a class="link" href="{{ menu_url }}">{{ icon('swap') }}お子さまを変更</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if notice %}<p class="notice success" role="status">{{ notice }}</p>{% endif %}
+  <p class="sub">母子健康手帳などを見ながら記録できます。</p>
+  <div class="addpair">
+    <a href="{{ base_url }}/new/check{{ query }}" class="check">{{ disc('check') }}<b>健診を記録</b>{{ icon('plus') }}</a>
+    <a href="{{ base_url }}/new/vax{{ query }}">{{ disc('vax') }}<b>予防接種を記録</b>{{ icon('plus') }}</a>
+  </div>
+</section>
+<section class="history">
+  <div class="between">
+    <h2>これまでの記録<span class="count">{{ records|length }}件</span></h2>
+    <div class="filters" role="group" aria-label="記録の絞り込み">
+      {% for key, label in [('all', 'すべて'), ('check', '健診'), ('vax', '予防接種')] %}
+        <a href="{{ base_url }}?filter={{ key }}"{% if filter_type == key %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="panel records">
+    {% for item in records %}
+      {% set heading = name(item) ~ ('　' ~ item.dose if item.type == 'vax' and item.dose else '') %}
+      <a class="record" href="{{ base_url }}/{{ item.id }}{{ query }}"
+         aria-label="{{ day(item.date) }} {{ '健診' if item.type == 'check' else '予防接種' }} {{ heading }} {{ '園と共有中' if item.share else '自分のみ' }}">
+        {{ disc(item.type) }}
+        <span class="record-main">
+          <span class="record-text">
+            <time class="date" datetime="{{ item.date }}">{{ day(item.date) }}</time>
+            <strong>{{ heading }}</strong>
+          </span>
+          {{ badge(item.share) }}
+        </span>
+        {{ icon('arrow') }}
+      </a>
+    {% else %}
+      <div class="empty">
+        {% if filter_type == 'all' %}
+          <h3>記録がありません</h3>
+          <p class="sub">上のボタンから最初の記録を追加できます。</p>
+        {% else %}
+          <h3>この種類の記録がありません</h3>
+          <p class="sub">「すべて」でほかの記録を確認できます。</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+  <p class="hint">{{ icon('info') }}<span>「自分のみ」の記録は、このアカウントだけに表示されます。園への共有は記録ごとに選べます。</span></p>
+</section>

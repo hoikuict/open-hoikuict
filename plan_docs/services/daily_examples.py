@@ -4,6 +4,7 @@ import os
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 
@@ -83,6 +84,8 @@ class DailyPlanExample:
     quality_score: float
     review_pending: bool
     activity_blocks: tuple[DailyPlanActivityBlock, ...]
+    target_date: str = ""
+    classroom_ref: str = ""
 
 
 def daily_examples_db_path() -> Path | None:
@@ -123,6 +126,13 @@ def list_daily_plan_examples(
         with closing(_connect_readonly(path)) as connection:
             metadata = _validate_schema(connection)
             clauses = [_review_clause(_allows_pending_review(metadata))]
+            # A v1 corpus may only carry the month. Apply the date order before
+            # limiting each source so newer entries survive the combined limit.
+            date_order = (
+                "date(example.target_date) desc,"
+                if "target_date" in _table_columns(connection, "daily_plan_examples")
+                else ""
+            )
             params: list[object] = []
             normalized_age = _age_number(age_class)
             if normalized_age is not None:
@@ -145,6 +155,10 @@ def list_daily_plan_examples(
                         or example.support_text like ?
                         or example.considerations_text like ?
                         or exists (
+                            select 1 from daily_plan_aims aim
+                            where aim.daily_plan_id = example.id and aim.aim_text like ?
+                        )
+                        or exists (
                             select 1 from daily_plan_activity_blocks block
                             where block.daily_plan_id = example.id
                               and (
@@ -156,14 +170,14 @@ def list_daily_plan_examples(
                     )
                     """
                 )
-                params.extend([token] * 13)
+                params.extend([token] * 14)
             params.append(max(1, min(limit, 100)))
             rows = connection.execute(
                 f"""
                 select example.*
                 from daily_plan_examples example
                 where {' and '.join(clauses)}
-                order by example.quality_score desc, example.month, example.age_class, example.id
+                order by {date_order} example.quality_score desc, example.month, example.age_class, example.id
                 limit ?
                 """,
                 params,
@@ -196,7 +210,7 @@ def get_daily_plan_example(example_id: str) -> DailyPlanExample | None:
 def _connect_readonly(path: Path) -> sqlite3.Connection:
     try:
         connection = sqlite3.connect(
-            f"file:{path.resolve().as_posix()}?mode=ro", uri=True
+            path.resolve().as_uri() + "?mode=ro", uri=True
         )
     except sqlite3.Error as exc:
         raise DailyExampleCorpusError("日案文例DBを読み取り専用で開けません") from exc
@@ -281,6 +295,12 @@ def _age_number(age_class: str | None) -> int | None:
 def _example_from_row(
     connection: sqlite3.Connection, row: sqlite3.Row
 ) -> DailyPlanExample:
+    target_date = ""
+    if "target_date" in row.keys() and row["target_date"]:
+        try:
+            target_date = date.fromisoformat(str(row["target_date"])).isoformat()
+        except ValueError:
+            pass  # The form falls back to the month for an undated example.
     aims = tuple(
         str(item["aim_text"] or "")
         for item in connection.execute(
@@ -329,6 +349,8 @@ def _example_from_row(
         )
     return DailyPlanExample(
         id=str(row["id"]),
+        target_date=target_date,
+        classroom_ref=str(row["class_label"] or "") if "class_label" in row.keys() else "",
         age_class=f"{int(row['age_class'])}歳児",
         month=int(row["month"]),
         title=str(row["title"] or "日案例"),

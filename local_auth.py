@@ -722,7 +722,7 @@ def authenticate_staff(
     )
 
 
-def resolve_staff_session(session: Session, raw_token: str) -> User | None:
+def resolve_staff_session(session: Session, raw_token: str, *, refresh_idle: bool = True) -> User | None:
     if not raw_token or len(raw_token) > 256:
         return None
     now = utc_now()
@@ -755,6 +755,8 @@ def resolve_staff_session(session: Session, raw_token: str) -> User | None:
         session.commit()
         return None
 
+    if not refresh_idle:
+        return user
     timeout = session.get(StaffSessionTimeout, auth_session.token_hash)
     idle_minutes = timeout.idle_minutes if timeout else _staff_idle_minutes()
     refresh_minutes = min(5, idle_minutes / 2) if timeout else 5

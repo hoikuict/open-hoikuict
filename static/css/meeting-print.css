@@ -1,0 +1,61 @@
+.meeting-print-document { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 18mm; }
+  html, body {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+  }
+  body.meeting-print-ready > :not(.meeting-print-document) { display: none !important; }
+  .meeting-print-document,
+  .meeting-print-document .meeting-editor,
+  .meeting-print-document .meeting-print-body {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    contain: none !important;
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .meeting-print-document .meeting-print-heading {
+    font-size: 20pt;
+    font-weight: bold;
+    line-height: 1.5;
+    margin: 0 0 1em;
+    break-after: avoid;
+  }
+  .meeting-print-document .meeting-print-body {
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+  .meeting-print-body::before { display: none !important; }
+  .meeting-print-body .meeting-table-block,
+  .meeting-print-body .table-scroll {
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    break-inside: auto !important;
+  }
+  .meeting-print-body .meeting-table-cell {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}

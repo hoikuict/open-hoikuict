@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections import Counter, deque
 from copy import deepcopy
 from datetime import datetime
@@ -12,6 +13,8 @@ from sqlmodel import Session, select
 
 from models import Child, Family, Guardian, ParentAccount
 from time_utils import utc_now
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_RELATIONSHIP_1 = "母"
 DEFAULT_RELATIONSHIP_2 = "父"
@@ -676,6 +679,18 @@ def _new_family_from_members(session: Session, children: list[Child], parent_acc
     return family
 
 
+def _legacy_contacts_agree(children: list[Child]) -> bool:
+    """Only promote the first child's contacts when every sibling has the same record."""
+    first = children[0]
+    guardians = guardian_profiles_from_child(first)
+    return all(
+        (child.home_address or "") == (first.home_address or "")
+        and (child.home_phone or "") == (first.home_phone or "")
+        and guardian_profiles_from_child(child) == guardians
+        for child in children[1:]
+    )
+
+
 def bootstrap_family_data(session: Session) -> None:
     from models import ParentEnrollment, ParentRegistrationRequest
     pending_intake_accounts = set(session.exec(
@@ -743,6 +758,14 @@ def bootstrap_family_data(session: Session) -> None:
             continue
         component_children, component_accounts = explore(child.id, None)
         if not component_children and not component_accounts:
+            continue
+        if len(component_children) > 1 and not _legacy_contacts_agree(component_children):
+            # explore() has also visited their accounts. Leave this whole group
+            # unassigned, without copying contacts or changing parent-child links.
+            logger.warning(
+                "旧台帳の住所・電話・保護者情報が一致しないため家族への自動移行を保留しました。園児ID=%s",
+                sorted(item.id for item in component_children),
+            )
             continue
 
         existing_family_ids = sorted(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 
 from sqlmodel import Session, select
@@ -31,6 +32,7 @@ def _fields(snapshot: dict) -> dict[tuple, dict]:
     def add(key, label, value):
         fields[key] = {"label": label, "value": value or ""}
 
+    add(("target_date",), "対象日", snapshot.get("target_date"))
     add(("title",), "タイトル", snapshot.get("title"))
     add(("owner_name",), "作成者", snapshot.get("owner_name"))
     add(("confirmation_items",), "確認が必要な入力", "\n".join(snapshot.get("confirmation_items") or []))
@@ -81,6 +83,14 @@ def review_context(session: Session, document: PlanDocument) -> dict:
     )).first()
     approved_id = head.approved_revision_id if head else None
     revision_ids = {a.revision_id for a in actions if a.revision_id}
+    date_changes = {}
+    for action in actions:
+        if action.action not in {"daily_date_changed", "daily_date_duplicate_canceled"} or not action.comment:
+            continue
+        change = next(item for item in json.loads(action.comment)["changes"] if item["document_id"] == document.id)
+        date_changes[action.id] = change
+        if prior_approval_id := change.get("previous_approved_revision_id"):
+            revision_ids.add(prior_approval_id)
     if approved_id:
         revision_ids.add(approved_id)
     versions = {
@@ -96,6 +106,7 @@ def review_context(session: Session, document: PlanDocument) -> dict:
         "approved": "承認", "in_review": "レビュー依頼", "rejected": "差戻し",
         "draft": "レビュー依頼の取下げ", "reopened": "承認取消・修正依頼",
         "repair_saved": "修正保存", "archived": "アーカイブ",
+        "daily_date_changed": "日付変更", "daily_date_duplicate_canceled": "誤作成の日案を取り消し",
     }
     for action in actions:
         label = labels.get(action.action, action.action)
@@ -104,13 +115,21 @@ def review_context(session: Session, document: PlanDocument) -> dict:
         if action.action == "reopened":
             # Older installations may have an approved version without decision metadata.
             if previous_approval is None and action.revision_id in versions:
-                history.append(_legacy_approval(versions[action.revision_id]))
+                previous_approval = _legacy_approval(versions[action.revision_id])
+                history.append(previous_approval)
             reopened = True
             correction = action
         if action.action == "rejected" and reopened:
             correction = action
+        comment = action.comment
+        if change := date_changes.get(action.id):
+            prior_approval_id = change.get("previous_approved_revision_id")
+            if previous_approval is None and prior_approval_id in versions:
+                previous_approval = _legacy_approval(versions[prior_approval_id])
+                history.append(previous_approval)
+            comment = f'{change["from_date"]} → {change["to_date"] or "取消済み"}'
         entry = {"label": label, "actor": actor(action), "at": action.created_at,
-                 "comment": action.comment, "fields": list(versions.get(action.revision_id, {}).values())}
+                 "comment": comment, "fields": list(versions.get(action.revision_id, {}).values())}
         history.append(entry)
         if action.action == "approved":
             previous_approval = entry

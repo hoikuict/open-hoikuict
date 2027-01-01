@@ -1,0 +1,96 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>導入方法を選ぶ | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">導入方法を選ぶ</h1>
+<p>画面を試すのか、認証・メールを確認するのか、サーバーを構築するのかを選びます。同じソースコードを使い、環境設定と保存先を分けます。</p>
+<p>Windowsの新しいPCで始める方は、<a href="/manual/download/">導入アプリのダウンロード</a>から<a href="/manual/start-manual/">利用開始マニュアル</a>へ進んでください。導入、Excelの初期台帳、保護者の利用開始まで順番に確認できます。</p>
+<table>
+<thead>
+<tr>
+<th>目的</th>
+<th>使う環境</th>
+<th>最初に読むページ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>手元で画面・業務の流れを確認</td>
+<td>development・モック認証・架空データ</td>
+<td><a href="/manual/development/">開発環境とテスト</a></td>
+</tr>
+<tr>
+<td>Windows 11／Ubuntu 24.04 LTSにβを新規導入</td>
+<td>development・ローカルパスワード認証・β専用DB</td>
+<td><a href="/manual/beta-installation/">β版の導入手順書</a></td>
+</tr>
+<tr>
+<td>既存のローカル環境で認証設定を確認</td>
+<td>development・ローカルパスワード認証</td>
+<td><a href="/manual/environment-profiles/">ローカル環境の設定</a></td>
+</tr>
+<tr>
+<td>Windows PCを園内サーバーにし、必要に応じて園外公開</td>
+<td>production・HTTPS・SMTP・Windowsサービス・専用保存領域</td>
+<td><a href="/manual/windows-server-setup/">Windowsの段階別導入手順</a></td>
+</tr>
+<tr>
+<td>片方が止まっても同じURLで使えるか試す</td>
+<td>ミニPC 2台・Ubuntu Server・架空データ専用</td>
+<td><a href="/manual/kit/">おまかせキットのベータ版と試験結果</a></td>
+</tr>
+<tr>
+<td>TrueNASへ空の状態から導入</td>
+<td>production・HTTPS・SMTP・専用保存領域</td>
+<td><a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a></td>
+</tr>
+<tr>
+<td>稼働しているTrueNASを更新</td>
+<td>現在のDB・秘密鍵・保存領域を継続使用</td>
+<td><a href="/manual/truenas-beginner-installation-guide/#maintenance">導入ガイドの更新手順</a></td>
+</tr>
+</tbody>
+</table>
+<p>公開デモの案内先は保育ICTデモです。公開デモは独立した配備先なので、このリポジトリの最新機能と差がある場合があります。実在する名前・連絡先・健康情報は入力しないでください。</p>
+<h2 id="_2">ローカルで画面を試す</h2>
+<ol>
+<li><a href="/manual/development/">開発手順</a>に沿ってPython環境と依存ライブラリを用意します。CIとDockerの基準はPython 3.12です。</li>
+<li><code>.env.example</code>を使い、モック認証と開発用DBを指定します。</li>
+<li>必要な場合だけ、専用の架空データDBに<a href="/manual/demo-data/">100人規模デモデータ</a>を投入します。</li>
+<li><code>http://127.0.0.1:8000/</code> を開きます。</li>
+</ol>
+<p>通常起動は業務デモデータを自動投入しません。空DBで職員選択に候補がない場合は、用途に応じてデモ投入またはローカル認証の初期管理者作成へ進みます。</p>
+<h2 id="_3">認証を含めて試す</h2>
+<p>Windowsでまず試す場合は、<a href="/manual/beta-quickstart/">かんたん導入</a>で名前・メールアドレス・パスワードを入力して始められます。</p>
+<p>手動で導入する場合は、<a href="/manual/beta-installation/">β版の導入手順書</a>に<a href="/manual/beta-installation-windows/">Windows 11版</a>と<a href="/manual/beta-installation-linux/">Ubuntu 24.04 LTS版</a>を用意しています。Python・Gitの準備から初期管理者の作成、起動・停止、停止中の退避・復旧まで順に進められます。まずは架空データを使うローカル試用が対象です。</p>
+<p><a href="/manual/environment-profiles/">ローカルβの設定</a>で専用DBと固定の秘密鍵を準備し、CLIで初期管理者を作成します。その後、<a href="/manual/accounts/">アカウントガイド</a>に沿って職員と保護者の利用開始を確認します。</p>
+<p>ローカルβの <code>capture</code> メールは送信内容を検証用に保持する方式で、実メールを配送しません。SMTPを使う実機の確認は、担当者が受信できるテスト用アドレスで行います。</p>
+<h2 id="_4">園のサーバーへ導入する</h2>
+<p>Windows 11 x64では、<a href="/manual/windows-server-setup/">Windowsの段階別導入手順</a>で、このPCでの試用から園内LAN、必要に応じて園外公開へ進めます。導入アプリがサービス・HTTPS・メール・定期バックアップを準備し、ルーターや端末側の作業を案内します。</p>
+<p><a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a>を入口に、<a href="/manual/truenas-fresh-install/">初期構成の詳細</a>で保存先とComposeを確認します。現在の配布構成は <code>deploy/truenas/compose.yaml</code> です。</p>
+<p>最初の到達点は、管理者ログイン、架空の園児1名の登録、保護者への招待、園の承認、保護者ログインです。次にキオスク、通知、バックアップと隔離環境への復元を確認します。</p>
+<div class="admonition note">
+<p class="admonition-title">初期値を確認する</p>
+<p>TrueNAS用の基本ComposeはキオスクとWeb Pushが <code>disabled</code> です。必要な機能は<a href="/manual/chromebook-guardian-kiosk/">キオスク端末</a>と<a href="/manual/parent-push-production-setup/">Web Push設定</a>に沿って有効化します。パスワード認証とSMTPはproductionの起動条件です。</p>
+</div>
+<p>実データを使う範囲と開始日は、<a href="/manual/roadmap/">導入までの進め方</a>と<a href="/manual/pilot-deployment-spec-v2/">運用試験の受入条件</a>に沿って施設で決めます。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

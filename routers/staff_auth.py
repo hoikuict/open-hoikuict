@@ -130,10 +130,36 @@ def _normalize_source_filter(raw_source: str) -> str:
     return raw_source if raw_source in STAFF_SOURCE_FILTER_VALUES else "all"
 
 
-def _permissions_redirect(**params: str) -> RedirectResponse:
+def _staff_list_query(request: Request, *, include_inactive: bool = False) -> str:
+    # Only carry the two supported list filters across the edit form.
+    filters = {}
+    if include_inactive or request.query_params.get("status") == "all":
+        filters["status"] = "all"
+    source = _normalize_source_filter(request.query_params.get("source", ""))
+    if source != "all":
+        filters["source"] = source
+    return f"?{urlencode(filters)}" if filters else ""
+
+
+def _permissions_redirect(user_id: UUID, form, **params: str) -> RedirectResponse:
+    if form.get("only_target") == "1":
+        params["target"] = str(user_id)
+    else:
+        params.update(q=form.get("return_q", ""), role=form.get("return_role", ""),
+                      status=form.get("return_status", ""))
     query = urlencode({key: value for key, value in params.items() if value})
     suffix = f"?{query}" if query else ""
-    return RedirectResponse(url=f"/staff/permissions{suffix}", status_code=303)
+    return RedirectResponse(url=f"/staff/permissions{suffix}#permission-{user_id}", status_code=303)
+
+
+def _permission_extension(request: Request):
+    ui = getattr(request.app.state, "facility_ui", None) or {}
+    factory = ui.get("permission_for_request")
+    return factory(request) if factory else ui.get("permission_service")
+
+
+async def _permission_form(request: Request):
+    return await request.form()
 
 
 def _staff_source_counts(session: Session) -> dict[str, int]:
@@ -159,8 +185,9 @@ def _staff_form_data(
     email: str = "",
     staff_role: str = "can_edit",
     can_manage_child_records: bool = False,
-    staff_sort_order: int = 100,
+    staff_sort_order: str = "100",
     is_active: bool = True,
+    user_id: UUID | None = None,
 ) -> dict[str, object]:
     if user:
         return {
@@ -173,7 +200,7 @@ def _staff_form_data(
             "is_active": user.is_active,
         }
     return {
-        "user_id": "",
+        "user_id": str(user_id) if user_id else "",
         "display_name": display_name,
         "email": email,
         "staff_role": staff_role,
@@ -181,6 +208,18 @@ def _staff_form_data(
         "staff_sort_order": staff_sort_order,
         "is_active": is_active,
     }
+
+
+def _staff_input_error(form_data: dict[str, object]) -> tuple[str, str]:
+    if not str(form_data["display_name"]).strip():
+        return "display_name", "表示名を入力してください。空白だけでは登録できません。"
+    raw = str(form_data["staff_sort_order"]).strip() or "100"
+    if raw.removeprefix("-").isdecimal() and len(raw) <= 11:
+        order = int(raw)
+        if -(2**31) <= order < 2**31:
+            form_data["staff_sort_order"] = order
+            return "", ""
+    return "staff_sort_order", "表示順は -2147483648 ～ 2147483647 の整数で入力してください。"
 
 
 def _active_admin_count(session: Session) -> int:
@@ -224,17 +263,22 @@ def _render_staff_user_form(
     submit_label: str,
     form_data: dict[str, object],
     form_error: str = "",
+    error_field: str = "",
 ):
+    user_id = form_data["user_id"]
+    query = _staff_list_query(request)
     return templates.TemplateResponse(
         request,
         "staff_auth/user_form.html",
         {
             "request": request,
             "current_user": current_user,
-            "action_url": action_url,
+            "action_url": action_url + query,
+            "list_url": f"/staff/users{query}" + (f"#staff-{user_id}" if user_id else ""),
             "submit_label": submit_label,
             "form_data": form_data,
             "form_error": form_error,
+            "error_field": error_field,
             "staff_role_options": STAFF_ROLE_OPTIONS,
             "is_new": action_url == "/staff/users",
         },
@@ -667,16 +711,21 @@ def staff_user_list(
             "source_filter_options": STAFF_SOURCE_FILTER_OPTIONS,
             "source_counts": _staff_source_counts(session),
             "show_inactive": status == "all",
+            "list_query": _staff_list_query(request),
         },
     )
 
 
 @router.post("/users/{user_id}/delete")
 def remove_staff_user_from_list(
+    request: Request,
     user_id: UUID,
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    extension = _permission_extension(request)
+    if extension:
+        extension.begin(session)
     actor = require_live_admin(session, current_user)
     user = session.get(User, user_id)
     if user is None:
@@ -688,7 +737,10 @@ def remove_staff_user_from_list(
     if error:
         raise HTTPException(400, error)
     if user.is_active:
-        add_permission_change_logs(session, target_user=user, actor=actor, changes=[("is_active", True, False)])
+        changes = [("is_active", True, False)]
+        if extension:
+            changes.extend(extension.status_changes(session, user))
+        add_permission_change_logs(session, target_user=user, actor=actor, changes=changes)
         user.is_active = False
         user.updated_at = utc_now()
         session.add(user)
@@ -872,6 +924,7 @@ def issue_staff_password_reset_from_admin(
 @router.get("/permissions", response_class=HTMLResponse)
 def staff_permissions_page(
     request: Request,
+    target: str = "",
     q: str = "",
     role: str = "",
     status: str = "active",
@@ -886,7 +939,13 @@ def staff_permissions_page(
     users = session.exec(
         select(User).order_by(User.staff_sort_order, User.display_name, User.email)
     ).all()
-    if selected_status == "active":
+    all_users = users
+    if target:
+        # An edit link identifies one account even if validation rejected a
+        # changed email. A stale target must never fall back to other people.
+        users = [user for user in users if str(user.id) == target]
+        selected_status, selected_role, query, q = "all", "", "", ""
+    elif selected_status == "active":
         users = [user for user in users if user.is_active]
     elif selected_status == "inactive":
         users = [user for user in users if not user.is_active]
@@ -913,6 +972,8 @@ def staff_permissions_page(
         {"user": user, "latest_log": latest_log_by_user.get(user.id)}
         for user in users
     ]
+    extension = _permission_extension(request)
+    extra = extension.context(all_users, logs, latest_log_by_user) if extension else {}
     return templates.TemplateResponse(
         request,
         "staff_auth/permissions.html",
@@ -920,7 +981,9 @@ def staff_permissions_page(
             "request": request,
             "current_user": current_user,
             "rows": rows,
+            "target": target,
             "permission_definitions": STAFF_PERMISSION_DEFINITIONS,
+            **extra,
             "staff_role_options": STAFF_ROLE_OPTIONS,
             "filters": {"q": q.strip(), "role": selected_role, "status": selected_status},
             "message": request.query_params.get("message", ""),
@@ -931,17 +994,22 @@ def staff_permissions_page(
 
 @router.post("/permissions/{user_id}")
 def update_staff_permissions(
+    request: Request,
     user_id: UUID,
     staff_role: str = Form("can_edit"),
     can_manage_child_records: str = Form(""),
     can_manage_billing_accounts: str = Form(""),
+    extension_form=Depends(_permission_form),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
+    extension = _permission_extension(request)
+    if extension:
+        extension.begin(session)
     actor = require_live_admin(session, current_user)
     target_user = session.get(User, user_id)
     if target_user is None:
-        return _permissions_redirect(error="対象の職員が見つかりません。")
+        return _permissions_redirect(user_id, extension_form, error="対象の職員が見つかりません。")
 
     next_role = _normalize_staff_role(staff_role)
     role_error = _role_change_error(
@@ -952,7 +1020,7 @@ def update_staff_permissions(
         next_is_active=target_user.is_active,
     )
     if role_error:
-        return _permissions_redirect(error=role_error)
+        return _permissions_redirect(user_id, extension_form, error=role_error)
 
     if next_role == "admin":
         next_can_manage_child_records = target_user.can_manage_child_records
@@ -977,6 +1045,11 @@ def update_staff_permissions(
             next_can_manage_billing_accounts,
         ),
     ]
+    if extension:
+        try:
+            changes.extend(extension.changes(session, target_user, next_role, extension_form))
+        except ValueError as exc:
+            return _permissions_redirect(user_id, extension_form, error=str(exc))
     add_permission_change_logs(
         session,
         target_user=target_user,
@@ -990,7 +1063,7 @@ def update_staff_permissions(
     target_user.updated_at = utc_now()
     session.add(target_user)
     session.commit()
-    return _permissions_redirect(message=f"{target_user.display_name}さんの権限を更新しました。")
+    return _permissions_redirect(user_id, extension_form, message=f"{target_user.display_name}さんの権限を更新しました。")
 
 
 @router.get("/users/new", response_class=HTMLResponse)
@@ -1011,11 +1084,11 @@ def new_staff_user_form(
 @router.post("/users")
 def create_staff_user(
     request: Request,
-    display_name: str = Form(...),
+    display_name: str = Form(""),
     email: str = Form(...),
     staff_role: str = Form("can_edit"),
     can_manage_child_records: str = Form(""),
-    staff_sort_order: int = Form(100),
+    staff_sort_order: str = Form("100"),
     is_active: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
@@ -1032,14 +1105,18 @@ def create_staff_user(
         staff_sort_order=staff_sort_order,
         is_active=next_is_active,
     )
-    if session.exec(select(User).where(User.email == email.strip())).first():
+    field, error = _staff_input_error(form_data)
+    if not error and session.exec(select(User).where(User.email == email.strip())).first():
+        field, error = "email", "このメールアドレスはすでに登録されています。"
+    if error:
         return _render_staff_user_form(
             request,
             current_user=current_user,
             action_url="/staff/users",
             submit_label="職員を追加",
             form_data=form_data,
-            form_error="このメールアドレスはすでに登録されています。",
+            form_error=error,
+            error_field=field,
         )
 
     user = User(
@@ -1048,7 +1125,7 @@ def create_staff_user(
         staff_role=next_role,
         can_manage_child_records=next_can_manage_child_records,
         provisioning_source=USER_SOURCE_MANUAL,
-        staff_sort_order=staff_sort_order,
+        staff_sort_order=form_data["staff_sort_order"],
         is_calendar_admin=next_role == "admin",
         is_active=next_is_active,
     )
@@ -1084,14 +1161,18 @@ def edit_staff_user_form(
 def update_staff_user(
     request: Request,
     user_id: UUID,
-    display_name: str = Form(...),
+    display_name: str = Form(""),
     email: str = Form(...),
-    staff_sort_order: int = Form(100),
+    staff_sort_order: str = Form("100"),
     is_active: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_admin(current_user)
+    extension = _permission_extension(request)
+    if extension:
+        extension.begin(session)
+        actor = require_live_admin(session, current_user)
     user = session.get(User, user_id)
     if user is None:
         return RedirectResponse(url="/staff/users", status_code=303)
@@ -1100,6 +1181,7 @@ def update_staff_user(
     next_can_manage_child_records = user.can_manage_child_records
     next_is_active = _checked(is_active)
     form_data = _staff_form_data(
+        user_id=user_id,
         display_name=display_name,
         email=email,
         staff_role=next_role,
@@ -1108,41 +1190,39 @@ def update_staff_user(
         is_active=next_is_active,
     )
 
-    duplicate = session.exec(
+    field, error = _staff_input_error(form_data)
+    if not error and session.exec(
         select(User).where(User.email == email.strip(), User.id != user_id)
-    ).first()
-    if duplicate:
-        return _render_staff_user_form(
-            request,
-            current_user=current_user,
-            action_url=f"/staff/users/{user_id}/edit",
-            submit_label="職員を更新",
-            form_data=form_data,
-            form_error="このメールアドレスは別の職員で登録されています。",
-        )
-
-    role_error = _role_change_error(
+    ).first():
+        field, error = "email", "このメールアドレスは別の職員で登録されています。"
+    error = error or _role_change_error(
         session=session,
         target_user=user,
         current_user=current_user,
         next_role=next_role,
         next_is_active=next_is_active,
     )
-    if role_error:
+    if error:
         return _render_staff_user_form(
             request,
             current_user=current_user,
             action_url=f"/staff/users/{user_id}/edit",
             submit_label="職員を更新",
             form_data=form_data,
-            form_error=role_error,
+            form_error=error,
+            error_field=field,
         )
 
+    if extension and user.is_active != next_is_active:
+        add_permission_change_logs(
+            session, target_user=user, actor=actor,
+            changes=[("is_active", user.is_active, next_is_active), *extension.status_changes(session, user)],
+        )
     user.display_name = display_name.strip()
     user.email = email.strip()
     user.staff_role = next_role
     user.can_manage_child_records = next_can_manage_child_records
-    user.staff_sort_order = staff_sort_order
+    user.staff_sort_order = form_data["staff_sort_order"]
     user.is_calendar_admin = next_role == "admin"
     was_active = user.is_active
     user.is_active = next_is_active
@@ -1155,7 +1235,8 @@ def update_staff_user(
             changed_by_user_id=current_user.user_id,
         )
     session.commit()
-    return RedirectResponse(url="/staff/users", status_code=303)
+    query = _staff_list_query(request, include_inactive=not next_is_active)
+    return RedirectResponse(url=f"/staff/users{query}#staff-{user_id}", status_code=303)
 
 
 def _parse_assignment_date(raw: str, *, required: bool) -> date | None:

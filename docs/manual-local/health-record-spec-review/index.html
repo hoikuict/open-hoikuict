@@ -1,0 +1,337 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>園児健康管理機能 仕様レビューと追加要件 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">園児健康管理機能 仕様レビューと追加要件</h1>
+<p><strong>標準版の変更</strong>　<a href="/manual/spec-decisions/#sd-180">SD-180</a> の開発版では、職員が保存した身長・体重を対象園児に紐づく保護者が閲覧でき、<a href="/manual/spec-decisions/#sd-101">参考範囲</a>も切り替えられます。保護者が自分で記録した健診・予防接種は、共有を選んだ記録だけを権限のある職員に表示し、個人用メモを共有しません。アレルギーの新規登録時は品目ごとに除去対応の「必要」「不要」を選択します。</p>
+<ul>
+<li>文書種別: 設計レビュー履歴</li>
+<li>初回レビュー: 2026-04-19</li>
+<li>現況再確認: 2026-08-11</li>
+<li>実装状況: Phase 1相当を実装済み。Phase 2以降は未実装</li>
+</ul>
+<blockquote>
+<p>この文書は実装前レビューを残したものである。現行実装の確認には本節と<a href="/manual/specifications/">仕様書一覧</a>を優先し、後続節の「現行実装」は初回レビュー時点の意味で読む。</p>
+</blockquote>
+<h2 id="_2">現在の実装状況</h2>
+<p>健康管理一覧の中央の余白を抑える配置案を2026-11-16に作成した。7列・既存の絞り込み・条件付きの回答確認リンクを保持し、列幅・折り返し・行高を調整した。試用で操作欄が画面外に隠れる指摘を受け、r2では画面幅に7列を収め、さらに狭い画面では園児ごとに全項目と操作を表示する。利用者がr2を採用し、2026-11-16 10:07 JSTに実機反映・検証済み。配備記録: <code>docs/deployment-health-overview-2026-11-16.md</code>。<a href="/manual/spec-decisions/#sd-059">要望・提案・検証の記録</a>。モックと操作説明のローカル保管先: <code>tools/health-overview-preview/README.md</code>。</p>
+<p>一般職員向けの<a href="/manual-guide-preview/health/">画面付き手順</a>を2026-11-09にローカル確認版として作成した。<a href="/manual/spec-decisions/#sd-041">確認した操作と公開状況</a> · 画面で見つかった問題と改善案（ローカル資料: <code>docs/staff-manual-findings.md#health-screen-20261109</code>）</p>
+<p>現在は専用ルーター<code>routers/child_health.py</code>と<code>templates/health/</code>に分離され、次を実装している。</p>
+<ul>
+<li>健康管理一覧<code>/health</code>と園児別健康サマリー<code>/children/{child_id}/health</code></li>
+<li>健康プロフィールと園で優先して管理する事項</li>
+<li>アレルギーの登録・編集・無効化・再有効化</li>
+<li>健診記録と、同日・異なる健診種別を保持できる身長・体重の時系列表示</li>
+<li>健診・身体測定の訂正、訂正理由・前後の値・実施者の履歴、同時更新の拒否（<a href="/manual/spec-improvements-2026-09-17/">2026-09-17追加</a>）</li>
+<li><code>children.extra_data</code>の既存アレルギー・医療メモからの起動時移行と互換同期</li>
+<li>閲覧のみ職員による更新の拒否</li>
+</ul>
+<p>感染症管理、与薬依頼、睡眠チェック、添付文書、専用の通知・監査画面は未実装であり、後続フェーズの仕様として残す。</p>
+<p>健診記録を二重に登録した場合や、別の園児に登録した場合の取り消しは検討中。操作と権限の提案（ローカル資料: <code>docs/staff-manual-findings.md#health-check-cancellation</code>） · <a href="/manual/spec-decisions/#sd-042">検討の記録</a></p>
+<p>月齢別の成長曲線個人表の移行では、台帳の出生年月に原本月齢を加えた月の15日を推定日とし、所見に推定であることと原本月齢を残す。対象範囲、指定の試し入力の訂正、未来分の保留、実行状態は<a href="/manual/spec-decisions/#sd-054">取り込みの合意と検証</a>を参照。<a href="/manual/spec-decisions/#sd-053">可否調査の経緯</a></p>
+<p>職員は園児の健康プロフィールから、その園児に紐付く保護者を選んで基本医療情報の記入を依頼できる。保護者は血液型、かかりつけ医、希望する搬送先を見直し、園に回答する。搬送先は任意で、登録済みの希望の取り消しもできる。園児台帳の管理権限がある職員が回答を確認して反映する。レントゲン撮影については、保護者に示した条件、回答した方、日時、園の確認状況を一緒に表示する。<a href="/manual-guide-preview/#article/parent-app-medical">保護者向けの画面付き手順</a> · <a href="/manual/spec-decisions/#sd-043">合意と検証の記録</a></p>
+<p>保護者の入力見本には、レントゲン撮影の事前承諾を尋ねる欄も用意した。撮影前に保護者に連絡がつかない場面を想定し、回答した条件と選択内容を確認画面に表示する。<a href="/manual/spec-decisions/#sd-043">対象場面と確認状況</a></p>
+<p>保護者は「メニュー → 基本医療情報」から開く。園から記入・書き直しをお願いしたときは、対象の保護者のホームにもその子の入口を表示する。<a href="/manual/spec-decisions/#sd-044">モックの確認記録</a>・<a href="/manual/spec-decisions/#sd-049">実装と配備</a></p>
+<h2 id="1">1. 結論</h2>
+<p>元の仕様書は、法令・ガイドラインの整理、データモデルの切り分け、アクセス制御の方向性がよくまとまっており、健康管理機能の土台として十分に良い内容です。</p>
+<p>一方で、現在の <code>open-hoikuict</code> に実装する前提では、次の4点を明確にしたほうが安全です。</p>
+<ul>
+<li>初期リリース範囲を絞ること</li>
+<li>既存の <code>children.extra_data</code> からの移行手順を具体化すること</li>
+<li>添付文書、監査履歴、通知連携の扱いを補うこと</li>
+<li>身長・体重の「成長曲線」を、まずは標準値比較ではなく時系列グラフとして明文化すること</li>
+</ul>
+<h2 id="2-open-hoikuict">2. 初回レビュー時点のopen-hoikuictとの整合</h2>
+<p>初回レビュー時点では、園児の健康情報は主に以下に留まっていました。</p>
+<ul>
+<li><code>children.extra_data.allergy</code></li>
+<li><code>children.extra_data.medical_notes</code></li>
+<li>園児詳細画面 <code>/children/{child_id}</code></li>
+<li>保護者ポータルのプロフィール申請フロー</li>
+</ul>
+<p>実装基盤には以下の特徴があり、専用ルーターへ分離する判断は現在の実装へ反映済みです。</p>
+<ul>
+<li>バックエンドは FastAPI + SQLModel</li>
+<li>画面は Jinja + Tailwind + HTMX</li>
+<li>DB変更は Alembic ではなく <code>database.py</code> の加算型 migration 関数で対応</li>
+<li>権限は大きく <code>admin</code> / <code>can_edit</code> / <code>view_only</code> の3段階</li>
+</ul>
+<p>このため、健康管理機能は <code>routers/children.py</code> に追記するより、専用のルータとテンプレート群に分離する前提で仕様化したほうが保守しやすいです。</p>
+<h2 id="3">3. 元仕様の評価</h2>
+<h3 id="3-1">3-1. 良い点</h3>
+<ul>
+<li>法令、通知、ガイドラインの参照元が明確で、保育現場向け仕様として説得力がある</li>
+<li><code>child_health_profiles</code>、<code>child_allergies</code>、<code>health_check_records</code> など、責務ごとの分割が自然</li>
+<li>論理削除や参照専用の保護者ポータルなど、運用上の安全性が考慮されている</li>
+<li><code>children.extra_data</code> からの段階移行が明記されている</li>
+<li>健康サマリー、感染症、与薬、睡眠チェックまで含めて、将来像が描けている</li>
+</ul>
+<h3 id="3-2">3-2. 修正推奨</h3>
+<h4 id="1_1">1. 初期リリースの範囲が広い</h4>
+<p>健康プロフィール、アレルギー、予防接種、健診、感染症、与薬、事故、睡眠チェックを一度に入れると、UI、権限、通知、テストが大きく膨らみます。</p>
+<p>初期リリースは次に絞るのが現実的です。</p>
+<ul>
+<li>健康サマリー</li>
+<li>アレルギー管理</li>
+<li>健康診断記録</li>
+<li>身長・体重グラフ</li>
+<li><code>extra_data</code> からの移行</li>
+</ul>
+<h4 id="2">2. 添付文書の扱いが弱い</h4>
+<p><code>source_document</code> を文字列で持つだけでは、生活管理指導表、与薬依頼書、医療的ケア計画書の原本管理として不足します。</p>
+<p>将来的には以下のような添付テーブルが必要です。</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">HealthRecordAttachment</span><span class="p">(</span><span class="n">SQLModel</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"health_record_attachments"</span>
+
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">child_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">foreign_key</span><span class="o">=</span><span class="s2">"children.id"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">record_type</span><span class="p">:</span> <span class="nb">str</span>                 <span class="c1"># allergy / medication / health_profile など</span>
+    <span class="n">record_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">document_type</span><span class="p">:</span> <span class="nb">str</span>               <span class="c1"># life_management_sheet / medication_request / care_plan</span>
+    <span class="n">original_filename</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">storage_path</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">uploaded_by</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">uploaded_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</code></pre></div>
+<h4 id="3_1">3. 監査履歴の対象が不足している</h4>
+<p><code>child_health_profile_history</code> だけでは不十分です。少なくとも以下は変更履歴か更新者の記録が必要です。</p>
+<ul>
+<li>アレルギー</li>
+<li>感染症</li>
+<li>与薬</li>
+<li>事故・ケガ</li>
+<li>健康診断記録</li>
+</ul>
+<p>最低限、各テーブルに次を揃えることを推奨します。</p>
+<ul>
+<li><code>created_at</code></li>
+<li><code>updated_at</code></li>
+<li><code>created_by</code></li>
+<li><code>updated_by</code></li>
+</ul>
+<h4 id="4">4. 権限モデルを既存実装に合わせて簡略化する必要がある</h4>
+<p>元仕様のアクセス制御は妥当ですが、現状のアプリは細かい権限マトリクスをまだ持っていません。</p>
+<p>初期段階では次のマッピングが安全です。</p>
+<ul>
+<li><code>view_only</code>: 閲覧のみ</li>
+<li><code>can_edit</code>: 登録・編集</li>
+<li><code>admin</code>: 重大事故報告、権限の強い修正、論理削除</li>
+</ul>
+<h4 id="5">5. 入力バリデーションと重複ルールを先に決めるべき</h4>
+<p>実装時に迷いやすいので、仕様側で次を決めておくとよいです。</p>
+<ul>
+<li>身長は <code>30.0 &lt;= height_cm &lt;= 200.0</code></li>
+<li>体重は <code>1.0 &lt;= weight_kg &lt;= 100.0</code></li>
+<li>体温は <code>30.0 &lt;= temperature &lt;= 45.0</code></li>
+<li>同一園児・同一日付・同一健診種別の重複登録は警告する</li>
+<li>同日複数記録は許容するが、グラフ表示では <code>updated_at</code> が最新の記録を優先する</li>
+</ul>
+<h4 id="6">6. 「成長曲線」という用語は段階分けしたほうがよい</h4>
+<p>現在の <code>Child</code> モデルには性別や在胎週数がなく、厚生労働省等の標準曲線と正確に比較するための前提が不足しています。</p>
+<p>そのため、初期リリースでは次のように分けるのが適切です。</p>
+<ul>
+<li>v1: 身長・体重の時系列推移グラフ</li>
+<li>v2: 標準値やパーセンタイルを重ねた成長曲線</li>
+</ul>
+<h2 id="4_1">4. 推奨リリース順</h2>
+<h3 id="phase-1">Phase 1</h3>
+<ul>
+<li><code>child_health_profiles</code></li>
+<li><code>child_allergies</code></li>
+<li><code>health_check_records</code></li>
+<li>健康サマリー画面</li>
+<li>身長・体重グラフ</li>
+<li><code>children.extra_data</code> からの移行</li>
+</ul>
+<h3 id="phase-2">Phase 2</h3>
+<ul>
+<li><code>infectious_disease_records</code></li>
+<li><code>medication_records</code></li>
+<li><code>sleep_check_records</code></li>
+<li>出欠確認、お知らせとの連携</li>
+</ul>
+<h3 id="phase-3">Phase 3</h3>
+<ul>
+<li><code>vaccination_records</code></li>
+<li><code>incident_injury_records</code></li>
+<li>添付文書管理</li>
+<li>標準値付き成長曲線</li>
+</ul>
+<h2 id="5_1">5. 身長・体重グラフ 追加仕様</h2>
+<h3 id="5-1">5-1. 目的</h3>
+<p>職員と保護者が、園児の身体発育の推移を一覧で把握できるようにする。</p>
+<p>初期リリースでは、医療用の標準成長曲線比較ではなく、実測値の推移を見せる時系列グラフを提供する。</p>
+<h3 id="5-2">5-2. 対象画面</h3>
+<ul>
+<li>職員向け: <code>/children/{child_id}/health/check-records</code></li>
+<li>保護者向け: <code>/parent-portal/children/{child_id}/health</code></li>
+</ul>
+<p>保護者向けは閲覧専用とし、他の要配慮情報よりも表示を限定する。</p>
+<h3 id="5-3">5-3. データソース</h3>
+<p>グラフの元データは <code>health_check_records</code> を使用する。</p>
+<p>初期表示では以下のみを対象とする。</p>
+<ul>
+<li><code>check_type = entrance</code></li>
+<li><code>check_type = periodic</code></li>
+</ul>
+<p>初期表示では以下を除外する。</p>
+<ul>
+<li><code>check_type = daily</code></li>
+<li><code>check_type = post_illness</code></li>
+</ul>
+<p>ただし将来的に、フィルタで日常観察を含められる拡張は許容する。</p>
+<h3 id="5-4">5-4. 抽出条件</h3>
+<ul>
+<li><code>height_cm</code> または <code>weight_kg</code> のいずれかが入っているレコードを対象とする</li>
+<li>表示順は <code>checked_at ASC</code></li>
+<li>同一日付に複数レコードがある場合は <code>updated_at</code> が最新のものを採用する</li>
+<li>値が <code>NULL</code> の項目はその系列ではプロットしない</li>
+<li>欠測データを補間しない</li>
+</ul>
+<h3 id="5-5">5-5. 表示仕様</h3>
+<h4 id="_3">グラフ構成</h4>
+<ul>
+<li>身長グラフと体重グラフは別カードで表示する</li>
+<li>初期リリースでは二軸の複合グラフは採用しない</li>
+<li>各点は実測値を示すドット付き折れ線とする</li>
+<li>線はスムージングしない</li>
+</ul>
+<h4 id="_4">軸</h4>
+<ul>
+<li>X軸: <code>checked_at</code></li>
+<li>Y軸（身長）: cm</li>
+<li>Y軸（体重）: kg</li>
+</ul>
+<h4 id="_5">補助表示</h4>
+<p>各グラフの上部に次を表示する。</p>
+<ul>
+<li>最新測定日</li>
+<li>最新値</li>
+<li>前回値との差分</li>
+<li>直近3回の測定日へのショートリンクまたは表表示</li>
+</ul>
+<h4 id="_6">ツールチップ</h4>
+<p>各点のホバーまたはタップで次を表示する。</p>
+<ul>
+<li>測定日</li>
+<li>身長または体重</li>
+<li>健診種別</li>
+<li>総合所見があればその有無</li>
+</ul>
+<h3 id="5-6">5-6. 空データ・少量データ時の表示</h3>
+<ul>
+<li>データ0件: 「身体測定記録がまだありません」を表示</li>
+<li>データ1件: 単一点のみ表示し、推移比較は非表示</li>
+<li>データ2件以上: 折れ線グラフとして表示</li>
+</ul>
+<h3 id="5-7">5-7. 一覧表との併用</h3>
+<p>グラフの下に、同じ抽出条件の測定一覧表を表示する。</p>
+<p>一覧表の列は以下とする。</p>
+<ul>
+<li>測定日</li>
+<li>健診種別</li>
+<li>身長</li>
+<li>体重</li>
+<li>記録者または医師名</li>
+<li>総合所見の有無</li>
+</ul>
+<p>これにより、JavaScript が使えない環境でも最低限の参照を可能にする。</p>
+<h3 id="5-8">5-8. フィルタ</h3>
+<p>初期リリースでは以下の期間切替を設ける。</p>
+<ul>
+<li>直近1年</li>
+<li>在籍期間すべて</li>
+</ul>
+<p>将来的には学年単位や年度単位の絞り込みを追加してよい。</p>
+<h3 id="5-9">5-9. 実装方針</h3>
+<p>現行構成を踏まえ、初期リリースでは以下を推奨する。</p>
+<ul>
+<li>サーバーサイドは FastAPI + Jinja のまま維持する</li>
+<li>グラフ描画は軽量な JavaScript ライブラリを画面単位で読み込む</li>
+<li>SPA 化やフロントエンドビルド導入は行わない</li>
+</ul>
+<p>推奨案は以下。</p>
+<ul>
+<li>ライブラリ: Chart.js</li>
+<li>読み込み方法: 対象画面のみ CDN 読み込み</li>
+<li>データ受け渡し: テンプレートに JSON を埋め込む</li>
+</ul>
+<h3 id="5-10">5-10. レスポンシブ要件</h3>
+<ul>
+<li>スマートフォン幅では縦並び表示</li>
+<li>横スクロールなしで凡例と軸ラベルが読めること</li>
+<li>親指操作でも期間切替とグラフ確認ができること</li>
+</ul>
+<h3 id="5-11">5-11. アクセス制御</h3>
+<ul>
+<li>職員 <code>view_only</code>: 閲覧可</li>
+<li>職員 <code>can_edit</code>: 閲覧可、測定記録の登録・編集可</li>
+<li>職員 <code>admin</code>: 上記に加え、強い権限操作可</li>
+<li>保護者: 閲覧のみ</li>
+</ul>
+<h3 id="5-12">5-12. 受け入れ条件</h3>
+<ul>
+<li>健康診断記録を登録すると、同一園児のグラフに即時反映される</li>
+<li>身長のみ、または体重のみの記録でもグラフが崩れない</li>
+<li>同日重複がある場合も、採用ルールどおり1点だけ表示される</li>
+<li>データがない場合に空状態メッセージが表示される</li>
+<li>モバイルでもグラフと一覧表の両方が読める</li>
+</ul>
+<h2 id="6_1">6. 元仕様への反映ポイント</h2>
+<p>元仕様にそのまま追記する場合は、少なくとも以下を修正すると実装しやすくなります。</p>
+<h3 id="6-1-5-3">6-1. 5-3 健康診断記録</h3>
+<p>現行:</p>
+<ul>
+<li>時系列グラフ（身長・体重の成長曲線）</li>
+</ul>
+<p>修正案:</p>
+<ul>
+<li>身長・体重の時系列推移グラフ</li>
+<li>初期表示は <code>entrance</code> / <code>periodic</code> のみを対象とする</li>
+<li>グラフの下に測定一覧表を表示する</li>
+<li>標準値比較付き成長曲線は将来拡張とする</li>
+</ul>
+<h3 id="6-2-7">6-2. 7 保護者向け機能</h3>
+<p>現行の「身体測定記録（成長曲線）」は、次の文言に寄せると明確です。</p>
+<ul>
+<li>身体測定記録（身長・体重の推移グラフ、閲覧専用）</li>
+</ul>
+<h3 id="6-3-10">6-3. 10 未決事項</h3>
+<p>次のように段階分けすると、実装優先度を整理しやすいです。</p>
+<ul>
+<li>身長・体重推移グラフ: 高</li>
+<li>標準値重ね表示付き成長曲線: 低</li>
+<li>生活管理指導表のPDF取込: 中</li>
+<li>医療的ケア計画書の電子管理: 中</li>
+</ul>
+<h2 id="7">7. 実装メモ</h2>
+<p>この仕様を現行コードへ入れる場合、構成は次の分離を推奨します。</p>
+<ul>
+<li><code>routers/child_health.py</code></li>
+<li><code>templates/child_health/</code></li>
+<li><code>models.py</code> に健康管理系モデル追加</li>
+<li><code>database.py</code> に <code>_migrate_add_health_tables()</code> 追加</li>
+</ul>
+<p>健康管理機能は園児基本情報より責務が大きく異なるため、既存の <code>routers/children.py</code> へ集約しすぎないほうが保守しやすいです。</p>
+<h2 id="2026-11-15">記入漏れ案内の横断試用（2026-11-15追記）</h2>
+<p>健診・身体測定の追加／訂正、アレルギーの追加／更新を、帳票の記入漏れ案内の試用案（ローカル資料: <code>docs/form-validation-preview-2026-11-15.md</code>）に含めた。対象と合意は <a href="/manual/spec-decisions/#sd-056">SD-056</a>。測定日、訂正理由、既存の数値範囲等を保ち、押したボタン付近で理由を示す案である。モック作成済み、利用者試用待ち。本実装・配備は未了。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Optional
 
+from fastapi import Request
 from sqlmodel import Session
 
 from family_support import (
@@ -14,7 +15,7 @@ from family_support import (
     normalized_optional_text,
     normalized_text,
 )
-from models import Child, ChildSex, ChildStatus
+from models import Child, ChildProfileChangeRequest, ChildSex, ChildStatus
 from time_utils import utc_now
 
 EMPTY_VALUE_LABEL = "未登録"
@@ -118,6 +119,11 @@ def _display_value(field_name: str, value: Optional[str]) -> str:
     return normalized or EMPTY_VALUE_LABEL
 
 
+async def submitted_health_fields(request: Request) -> set[str]:
+    # Form("") otherwise conflates an omitted field and an intentional clear.
+    return {"medical_notes", "allergy", "medical_history"}.intersection(await request.form())
+
+
 def child_data_from_child(child: Child) -> dict[str, str]:
     extra_data = child.extra_data or {}
     allergies = extra_data.get("allergy", []) if isinstance(extra_data, dict) else []
@@ -134,7 +140,7 @@ def child_data_from_child(child: Child) -> dict[str, str]:
         "enrollment_date": child.enrollment_date.isoformat() if child.enrollment_date else "",
         "withdrawal_date": child.withdrawal_date.isoformat() if child.withdrawal_date else "",
         "status": child.status.value,
-        "allergy": ",".join(allergies) if allergies else "",
+        "allergy": _normalized_allergy_text(allergies) if isinstance(allergies, str) else ",".join(allergies or []),
         "medical_notes": str(medical_notes or ""),
     }
 
@@ -271,6 +277,22 @@ def build_child_profile_payload(
     return _structured_child_profile_payload(normalized)
 
 
+def requested_profile_data(change_request: Optional[ChildProfileChangeRequest]) -> Optional[dict[str, Any]]:
+    """Remove stale, unedited health fields from a full snapshot before applying it."""
+    if change_request is None:
+        return None
+    data = change_request.request_data
+    details = change_request.change_details
+    if not isinstance(data, dict) or not isinstance(details, dict):
+        return data
+    nested = isinstance(data.get("child_data"), dict)
+    fields = dict(data["child_data"] if nested else data)
+    for key in ("medical_notes", "allergy"):
+        if key not in details:
+            fields.pop(key, None)
+    return {**data, "child_data": fields} if nested else fields
+
+
 def merge_child_profile_form_data(child: Child, request_data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     form_data = child_profile_form_data_from_child(child)
     if request_data:
@@ -286,6 +308,9 @@ def with_current_photo_fields(child: Child, payload: dict[str, Any]) -> dict[str
     source = result.get("child_data") if isinstance(result.get("child_data"), dict) else result
     source.setdefault("sex", child.sex.value)
     source.setdefault("photo_id", child.photo_id or "")
+    current = child_data_from_child(child)
+    for key in ("medical_notes", "allergy"):
+        source.setdefault(key, current[key])
     existing = child.family.guardian_profiles() if child.family else []
     by_order = {p["order"]: p.get("photo_id") for p in existing}
     for profile in result.get("guardians_data", []):
@@ -357,6 +382,10 @@ def build_child_profile_change_details(child: Child, payload: dict[str, Any]) ->
     for field_name in FIELD_ORDER:
         old_value = current.get(field_name, "")
         new_value = updated.get(field_name, "")
+        if field_name == "medical_notes":
+            # A browser textarea may post CRLF for an existing LF-only note.
+            old_value = old_value.strip().replace("\r\n", "\n")
+            new_value = new_value.strip().replace("\r\n", "\n")
         if old_value != new_value:
             details[field_name] = {
                 "label": CHILD_PROFILE_FIELD_LABELS[field_name],
@@ -379,6 +408,7 @@ def apply_child_profile_payload(
     payload: dict[str, Any],
     *,
     applied_at: Optional[datetime] = None,
+    actor_name: Optional[str] = None,
 ) -> dict[str, Any]:
     normalized = normalize_child_profile_payload(with_current_photo_fields(child, payload))
     validation_error = validate_child_profile_payload(normalized)
@@ -396,7 +426,9 @@ def apply_child_profile_payload(
     child.first_name = normalized["first_name"]
     child.last_name_kana = normalized["last_name_kana"]
     child.first_name_kana = normalized["first_name_kana"]
+    previous_extra_data = child.extra_data if isinstance(child.extra_data, dict) else {}
     child.extra_data = {
+        **previous_extra_data,
         "allergy": [item for item in normalized["allergy"].split(",") if item],
         "medical_notes": normalized["medical_notes"],
     }
@@ -406,7 +438,9 @@ def apply_child_profile_payload(
 
     from child_health_service import sync_health_records_from_legacy_extra_data
 
-    sync_health_records_from_legacy_extra_data(session, child)
+    sync_health_records_from_legacy_extra_data(
+        session, child, actor_name=actor_name, previous_extra_data=previous_extra_data,
+    )
 
     family = create_family_for_child(session, child, family_name=f"{child.last_name}家")
     # Account bindings belong to the staff-managed ledger, not a parent draft.

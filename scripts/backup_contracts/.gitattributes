@@ -1,0 +1,13 @@
+# The format-2 manifest records SHA-256 of the exact contract bytes.
+class-kiosk-workflows-20261123.json text eol=lf
+daily-reflection-deadlines-20261208.json text eol=lf
+garden-diary-workflows-20261213.json text eol=lf
+handwriting-20261220.json text eol=lf
+garden-diary-handwriting-20261220.json text eol=lf
+parent-named-qr-20261221.json text eol=lf
+parent-test-registration-20261222.json text eol=lf
+billing-bank-20261225.json text eol=lf
+billing-contracts-20261225.json text eol=lf
+billing-contracts-retry-20261225.json text eol=lf
+guardian-monitor-20261226.json text eol=lf
+parent-health-20261229.json text eol=lf

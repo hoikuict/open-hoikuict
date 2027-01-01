@@ -424,13 +424,17 @@ class ParentPortalTests(unittest.TestCase):
         self.assertEqual(self.client.post(usual_url, data={"base_revision": 0, "emergency_label": "母の職場",
             "emergency_phone": "000-0000-0101"}, follow_redirects=False).status_code, 303)
         daily = f"/parent-portal/children/{self.child_id}/contact"
-        self.assertIn("母の職場", self.client.get(daily).text)
+        # In the daily form the first contact uses the same plain text as later rows.
+        self.assertIn("<li>母の職場　000-0000-0101</li>", self.client.get(daily).text)
         payload = {"date": day, "contact_type": "present", "care_fields_version": "1",
             "meal_fields_version": "1", "dinner_appetite": "旺盛", "dinner_contents": "焼き魚",
             "breakfast_appetite": "普通", "breakfast_contents": "トースト", "emergency_mode": "change",
             "emergency_child_id": self.child_id, "base_revision": 1, "day_revision": 0, "emergency_label": ["祖母の携帯", "母の職場"],
             "emergency_phone": ["000-0000-0105", "000-0000-0101"]}
         self.assertEqual(self.client.post(daily, data=payload, follow_redirects=False).status_code, 303)
+        changed_form = self.client.get(daily).text
+        self.assertIn("<li>祖母の携帯　000-0000-0105（この日だけ）</li>", changed_form)
+        self.assertIn("<li>母の職場　000-0000-0101</li>", changed_form)
         self._login_parent(other_id)
         sibling = f"/parent-portal/children/{self.second_child_id}/contact"
         self.assertNotIn("000-0000-0105", self.client.get(sibling).text)
@@ -453,6 +457,15 @@ class ParentPortalTests(unittest.TestCase):
         bad_number = self.client.post(daily, data={**payload, "day_revision": 1, "emergency_phone": ["12", "13"]})
         self.assertEqual(bad_number.status_code, 400)
         self.assertIn("祖母の携帯", bad_number.text)
+        self.assertIn('data-position="1" data-field="emergency_phone"', bad_number.text)
+        draft, saved = bad_number.text.split('<template data-registered-order>', 1)
+        self.assertIn('value="12"', draft)
+        self.assertIn('value="000-0000-0105"', saved.split('</template>', 1)[0])
+        self.assertNotIn('value="12"', saved.split('</template>', 1)[0])
+        bad_name = self.client.post(daily, data={**payload, "day_revision": 1, "emergency_label": ["祖母", ""]})
+        self.assertIn('data-position="2" data-field="emergency_label"', bad_name.text)
+        empty = self.client.post(daily, data={**payload, "day_revision": 1, "emergency_phone": [], "emergency_label": []})
+        self.assertIn('data-position="0" data-field=""', empty.text)
         with Session(self.engine) as session:
             record = session.get(ChildEmergencyOrder, (self.child_id, self.main_family_id, day, 1))
             self.assertEqual(record.revision, 1)
@@ -479,6 +492,39 @@ class ParentPortalTests(unittest.TestCase):
         self.assertIn(self.client.get(usual_url).status_code, (403, 404))
         self.assertNotIn("祖母の携帯", self.client.get("/parent-portal/history").text)
 
+    def test_parent_daily_usual_order_is_current_but_preserves_past_and_submitted_history(self):
+        from time_utils import local_today
+
+        with Session(self.engine) as session:
+            session.add(ParentChildLink(parent_account_id=self.parent_account_id, child_id=self.child_id))
+            session.commit()
+        self._login_parent(self.parent_account_id)
+        daily = f"/parent-portal/children/{self.child_id}/contact"
+        base = f"/parent-portal/children/{self.child_id}/emergency-contacts"
+        today = local_today()
+        def save(url, **fields):
+            self.assertEqual(self.client.post(url, data=fields, follow_redirects=False).status_code, 303)
+
+        save(base, base_revision=0, emergency_label="母", emergency_phone="000-0000-0101")
+        for offset in (-1, 0, 1):
+            save(daily, date=(today + timedelta(days=offset)).isoformat(), contact_type="present",
+                 emergency_mode="usual", emergency_child_id=self.child_id, base_revision=1, day_revision=0)
+        save(base, base_revision=1, emergency_label="父", emergency_phone="000-0000-0102")
+        for offset in (-1, 0, 1):
+            day = (today + timedelta(days=offset)).isoformat()
+            page = self.client.get(daily, params={"date": day}).text
+            staff = self.client.get(f"/daily-contacts/{self.child_id}", params={"date": day}).text
+            expected = "000-0000-0101" if offset < 0 else "000-0000-0102"
+            self.assertIn(f"　{expected}</li>", page)
+            self.assertIn(expected, staff)
+            if offset >= 0:
+                self.assertNotIn("000-0000-0101", page)
+                self.assertIn("現在の順番を表示", page)
+        history = self.client.get("/parent-portal/history").text
+        self.assertIn("回答時点の連絡順", history)
+        self.assertIn("000-0000-0101", history)
+        self.assertNotIn("000-0000-0102", history)
+
     def test_child_emergency_defaults_oral_history_and_legacy_fallback(self):
         from models import FamilyEmergencyOrder
         from routers import children as children_module
@@ -503,7 +549,7 @@ class ParentPortalTests(unittest.TestCase):
             session.commit()
         self._login_parent(self.parent_account_id)
         for html in (self.client.get(portal).text, self.client.get(oral + "?scope=base").text):
-            positions = [html.index(f'value="{v}"') for v in ("母の職場", "父の職場", "母の携帯", "父の携帯")]
+            positions = [html.index(f'value="{v}"') for v in ("母の職場", "母の携帯", "父の職場", "父の携帯")]
             self.assertEqual(positions, sorted(positions))
         with Session(self.engine) as session:
             family = session.get(Family, self.main_family_id)
@@ -512,13 +558,14 @@ class ParentPortalTests(unittest.TestCase):
         form = self.client.get(portal).text
         self.assertIn("その他の連絡先（任意）", form)
         self.assertIn('value="見本の電話"', form)
-        base = dict(scope="base", base_revision=0, informant="お父さま",
+        base = dict(scope="base", family_key=self.main_family_id, base_revision=0, informant="お父さま",
                     emergency_label=["保護者の携帯", ""], emergency_phone=["000-0000-0001", ""])
+        self.assertEqual(self.client.post(oral, data=dict(base, family_key=0)).status_code, 409)
         self.assertEqual(self.client.post(oral, data=base, follow_redirects=False).status_code, 303)
         self.assertIn('value="保護者の携帯"', self.client.get(portal).text)
         self.assertEqual(self.client.post(oral, data=base).status_code, 409)
         self.assertIn("以前の家族登録", self.client.get(staff).text)
-        today = dict(scope="day", day=day, informant="お父さま", base_revision=1, day_revision=-2,
+        today = dict(scope="day", day=day, family_key=self.main_family_id, informant="お父さま", base_revision=1, day_revision=-2,
                      emergency_label="祖母の携帯", emergency_phone="000-0000-0010")
         self.assertEqual(self.client.post(oral, data={**today, "informant": ""}).status_code, 400)
         self.assertEqual(self.client.post(oral, data=today, follow_redirects=False).status_code, 303)
@@ -537,6 +584,141 @@ class ParentPortalTests(unittest.TestCase):
         self.assertEqual(self.client.get(oral).status_code, 403)
         self.assertEqual(self.client.post(oral, data=today).status_code, 403)
         self.assertNotIn("口頭の連絡を記録", self.client.get(staff).text)
+
+    def test_staff_emergency_shared_panel_direct_edits_and_dated_history(self):
+        from models import ChildEmergencyOrder
+        from routers import children
+        from testing_helpers import DEFAULT_TEST_STAFF_ID
+        from time_utils import local_today
+
+        self.app.include_router(children.router)
+        SQLModel.metadata.create_all(self.engine)
+        self.app.dependency_overrides[children.get_current_staff_user] = lambda: StaffUser(
+            role=Role.ADMIN, name="管理者見本", user_id=DEFAULT_TEST_STAFF_ID)
+        today = local_today()
+        yesterday, tomorrow = today - timedelta(days=1), today + timedelta(days=1)
+        profile = f"/children/{self.child_id}"
+        daily = f"/daily-contacts/{self.child_id}"
+        editor = profile + "/emergency-contacts/editor"
+        guardians = [
+            dict(order=1, relationship="父", phone="090-0000-0002", workplace_phone="000-0000-0002"),
+            dict(order=2, relationship="母", phone="080-0000-0001", workplace_phone="000-0000-0001"),
+        ]
+        with Session(self.engine) as session:
+            session.get(Family, self.main_family_id).shared_profile = {"guardians": guardians}
+            session.commit()
+
+        def panel(path):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response.headers["cache-control"])
+            return response.text.split('id="family-emergency"', 1)[1].split("</section>", 1)[0]
+
+        for path in (profile, daily):
+            html = panel(path)
+            self.assertIn("連絡順は未登録", html)
+            self.assertIn('data-order-open="usual"', html)
+            self.assertIn('data-order-open="day"', html)
+            labels = ["母の職場", "母の携帯", "父の職場", "父の携帯"]
+            self.assertEqual(sorted(labels, key=html.index), labels)
+        form = self.client.get(editor, params=dict(day=today, scope="usual"))
+        self.assertIn('name="family_key"', form.text)
+        self.assertNotIn('name="informant"', form.text)
+        initial = dict(scope="usual", family_key=self.main_family_id, base_revision=0,
+                       emergency_label="母の携帯", emergency_phone="080-0000-0001")
+        for change, status in ((dict(family_key=0), 409), (dict(day=today), 400),
+                               (dict(emergency_phone="123"), 400), (dict(scope="base"), 400)):
+            self.assertEqual(self.client.post(editor, data={**initial, **change}).status_code, status)
+        saved = self.client.post(editor, data={**initial, "panel_day": today})
+        self.assertEqual(saved.status_code, 200)
+        self.assertIn("いつもの連絡順", saved.text)
+        self.assertNotIn("連絡順の変更履歴", saved.text)
+        self.assertEqual(self.client.post(editor, data=initial).status_code, 409)
+        self.assertIn("管理者による編集", panel(profile))
+        self.assertIn("連絡順は未登録", panel(f"/children/{self.second_child_id}"))
+        oral = dict(initial, scope="day", base_revision=1, informant="ご家族")
+        for day in (yesterday, today, tomorrow):
+            self.assertEqual(self.client.post(editor, data=dict(oral, day=day)).status_code, 200)
+        corrected = dict(initial, base_revision=1, emergency_label="父の携帯", emergency_phone="090-0000-0002")
+        self.assertEqual(self.client.post(editor, data=corrected).status_code, 200)
+        for path in (daily, f"{daily}?date={tomorrow}"):
+            html = panel(path)
+            self.assertIn("090-0000-0002", html)
+            self.assertNotIn("080-0000-0001", html)
+        old = panel(f"{daily}?date={yesterday}")
+        self.assertIn("回答時の連絡順", old)
+        self.assertIn("080-0000-0001", old)
+        self.assertNotIn("090-0000-0002", old)
+        change = dict(oral, day=today, day_revision=1, base_revision=2,
+                      emergency_label="祖母", emergency_phone="000-0000-0005")
+        self.assertEqual(self.client.post(editor, data=change).status_code, 200)
+        self.assertEqual(self.client.post(editor, data=change).status_code, 409)
+        self.assertEqual(self.client.post(editor, data=dict(initial, base_revision=2)).status_code, 200)
+        for path in (profile, daily):
+            html = panel(path)
+            self.assertIn("今日だけ変更", html)
+            self.assertLess(html.index("祖母"), html.index("いつもの連絡順を見る"))
+            self.assertIn("080-0000-0001", html)
+        undo = dict(oral, day=today, day_revision=2, base_revision=3, withdraw="1")
+        self.assertEqual(self.client.post(editor, data=undo).status_code, 200)
+        self.assertNotIn("祖母", panel(daily))
+        self.assertIn("080-0000-0001", panel(daily))
+        with Session(self.engine) as session:
+            first = session.get(ChildEmergencyOrder, (self.child_id, self.main_family_id, "usual", 1))
+            self.assertEqual((first.source, first.actor_id, first.informant),
+                             ("admin", str(DEFAULT_TEST_STAFF_ID), ""))
+            self.assertEqual(session.get(Family, self.main_family_id).shared_profile["guardians"], guardians)
+            self.assertFalse(session.exec(select(DailyContactEntry)).first())
+            self.assertFalse(session.exec(select(DailyContactReply)).first())
+
+    def test_staff_emergency_permissions_and_directory_reversion(self):
+        from routers import children
+        from time_utils import local_today
+
+        self.app.include_router(children.router)
+        SQLModel.metadata.create_all(self.engine)
+        day = local_today()
+        daily = f"/daily-contacts/{self.child_id}"
+        editor = f"/children/{self.child_id}/emergency-contacts/editor"
+        base = dict(scope="usual", family_key=self.main_family_id, base_revision=0,
+                    emergency_label="母の携帯", emergency_phone="080-0000-0001")
+        self.assertIn("連絡先未登録", self.client.get(daily).text)
+        self.assertNotIn('data-order-open="usual"', self.client.get(daily).text)
+        self.assertEqual(self.client.get(editor, params=dict(day=day, scope="usual")).status_code, 403)
+        self.assertEqual(self.client.post(editor, data=base).status_code, 403)
+        with Session(self.engine) as session:
+            family = session.get(Family, self.main_family_id)
+            family.shared_profile = {"guardians": [dict(order=1, relationship="母", phone="０８０-００００-０００１")]}
+            session.commit()
+        oral = dict(base, day=day, scope="day", panel_day=day)
+        self.assertEqual(self.client.post(editor, data=oral).status_code, 400)
+        oral.update(informant="ご家族")
+        change = self.client.post(editor, data=dict(oral, emergency_label="祖母", emergency_phone="000-0000-0005"))
+        self.assertIn("今日だけ変更", change.text)
+        form = self.client.get(editor, params=dict(day=day, scope="day"))
+        self.assertIn("台帳の順に戻す", form.text)
+        self.assertIn('value="祖母"', form.text)
+        restored = self.client.post(editor, data=dict(oral, day_revision=1))
+        self.assertIn("連絡順は未登録", restored.text)
+        self.assertNotIn("今日だけ変更", restored.text)
+        self.app.dependency_overrides[children.get_current_staff_user] = lambda: StaffUser(
+            role=Role.VIEW_ONLY, name="閲覧職員")
+        for scope in ("usual", "base", "day"):
+            self.assertEqual(self.client.get(editor, params=dict(scope=scope, day=day)).status_code, 403)
+            self.assertEqual(self.client.post(editor, data=dict(oral, scope=scope)).status_code, 403)
+        for path in (daily, f"/children/{self.child_id}"):
+            page = self.client.get(path).text
+            self.assertNotIn("data-order-open", page)
+            self.assertIn("０８０-００００-０００１", page)
+        with Session(self.engine) as session:
+            session.add(DailyContactEntry(child_id=self.child_id, target_date=day,
+                                          parent_account_id=self.parent_account_id,
+                                          contact_type=ParentContactType.present,
+                                          extra_data={"submitted_family_id": self.main_family_id + 1}))
+            session.commit()
+        history = self.client.get(daily).text
+        self.assertIn("提出時の家族登録と異なる", history)
+        self.assertNotIn("０８０-００００-０００１", history)
 
     def test_pickup_closing_and_meal_validation_preserve_existing_data(self):
         from models import GuardianHoursSetting

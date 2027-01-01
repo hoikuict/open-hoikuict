@@ -13,6 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .monthly_library import field_definitions
+from .monthly_roster import reconcile_roster, withdrawn_keys
 
 EXPORT_GATE = BoundedSemaphore(1)
 NO_CACHE = {'Cache-Control': 'no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff'}
@@ -52,6 +53,8 @@ def export_context(payload, user, repository, classroom, document, sheet):
             raise HTTPException(422, '保存済みの出力に編集内容は指定できません')
         # _scope may have appended new enrolments; saved means the saved roster.
         sheet = document.monthly_sheet
+        if document.can_edit_body:
+            sheet = reconcile_roster(repository.session, classroom, sheet, payload.target_month, include_new=False)
         owner = document.owner_name
     else:
         if not user.can_edit:
@@ -61,9 +64,14 @@ def export_context(payload, user, repository, classroom, document, sheet):
             raise HTTPException(409, '月案の状態が変わりました。入力は保持しています。別画面で最新版を確認してください')
         if payload.fields is None or payload.owner_name is None:
             raise HTTPException(422, '出力する本文と担任名を指定してください')
-        if set(payload.fields) - field_definitions(sheet, payload.target_month).keys():
+        inactive = withdrawn_keys(sheet)
+        if set(payload.fields) - field_definitions(sheet, payload.target_month).keys() - inactive:
             raise HTTPException(422, '帳票に存在しない欄または園児が指定されています')
-        sheet = sheet | {'fields': {k: {'body': v.body} for k, v in payload.fields.items()}}
+        for key in inactive & payload.fields.keys():
+            if payload.fields[key].body != ExportCell(body=sheet['fields'].get(key, {}).get('body', '')).body:
+                raise HTTPException(409, '退園日の変更により出力対象が変わりました。入力は保持しています。'
+                                    '変更した文章を控えてから、月案を開き直してください。')
+        sheet = sheet | {'fields': {k: {'body': v.body} for k, v in payload.fields.items() if k not in inactive}}
         owner = payload.owner_name
     # Apply the same bounds to saved records, which can predate current validation.
     if len(sheet['children']) > 300 or sum(len(v.get('body', '')) for v in sheet['fields'].values()) > 500000:

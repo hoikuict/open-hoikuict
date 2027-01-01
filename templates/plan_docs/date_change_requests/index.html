@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}日案の日付変更の依頼 | open-hoikuict{% endblock %}
+{% block head %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ static_asset_url('css/daily-plan-date-change.css') }}">
+{% endblock %}
+{% block content %}
+  <div class="date-change-page">
+    {% if request_detail %}
+      <a class="text-link" href="/plans/date-change-requests">‹ 日付変更の依頼一覧に戻る</a>
+    {% else %}
+      <a class="text-link" href="/plans/">‹ 指導計画に戻る</a>
+    {% endif %}
+    <header class="form-header">
+      <div>
+        <p class="eyebrow">日案</p>
+        <h1>{{ "日付変更の依頼内容" if request_detail else "日案の日付変更の依頼" }}</h1>
+      </div>
+    </header>
+    {% if notice %}<p class="date-change-feedback" role="status">{{ notice }}</p>{% endif %}
+    {% if error %}<p class="date-change-feedback date-change-feedback--error" role="alert">{{ error }}</p>{% endif %}
+    {% if daily_date_change_requests %}
+      {% include "plan_docs/documents/_date_change_requests.html" %}
+    {% else %}
+      <div class="empty-state"><strong>表示できる日付変更の依頼はありません。</strong></div>
+    {% endif %}
+  </div>
+{% endblock %}

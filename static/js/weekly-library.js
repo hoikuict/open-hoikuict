@@ -9,12 +9,52 @@
   const fromWeek=w=>{if(!/^\d{4}-W\d{2}$/.test(w))return null;const [y,n]=w.split('-W'),d=date(`${y}-01-04`);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)+(Number(n)-1)*7);return week(iso(d))===w?iso(d):null;};
   const fields=['related_monthly_summary','previous_week_reflection','current_children_snapshot','weekly_activities_note','seasonal_context','family_context','class_notes'];
   const cache=new Map();let current,selected,busy=false,navigating=false,searchSeq=0,searchTimer,sourceItems=[],checkedAction=null,recoveryItems=[];
+  const reflections=new Map();
+  const reflectionKey=(c,start)=>`${c.classroom_id}|${c.age}|${start}`;
+  const reflectionFor=start=>reflections.get(reflectionKey(current.data,start));
+  const reflectionDirty=s=>s.text!==s.saved;
+  function syncReflections(data){for(const r of data.records){
+    const key=reflectionKey(data,r.week_start),old=reflections.get(key),fresh=r.reflection;
+    if(!fresh)continue;
+    if(old&&reflectionDirty(old)){
+      old.documentId=r.document_id;old.editable=r.reflection_editable&&!fresh.locked;
+      old.review_id=fresh.review_id;old.locked=fresh.locked;old.status=fresh.status;old.label=fresh.label;old.comment=fresh.comment;
+      if(old.version!==fresh.version){old.message='他の画面で反省が更新されました。入力を保持しています。最新の内容を別画面で確認してください。';old.error=true;}
+    }else reflections.set(key,{...copy(fresh),text:fresh.values[0],saved:fresh.values[0],documentId:r.document_id,editable:r.reflection_editable&&!fresh.locked});
+  }}
+  function reflectionCell(row){const s=reflectionFor(row.week_start),start=row.week_start;
+    const message=s.message||(s.comment?`差戻し理由：${s.comment}`:s.documentId?'反省は実施後に入力できます。':'初回はこの週の計画も下書き保存します。');
+    return `<div class="reflection-cell" ${start===selected?'id="weekly-reflection-editor"':''} data-reflection-week="${start}"><span class="reflection-state">反省：${esc(s.label)}</span><textarea maxlength="20000" rows="5" aria-label="${esc(start+' 評価・反省')}" data-reflection-input="${start}" ${s.editable?'':'disabled'}>${esc(s.text)}</textarea><p class="reflection-message${s.error?' error':''}" role="${s.error?'alert':'status'}">${esc(message)}</p><div class="reflection-actions">${s.editable?`<button type="button" data-reflection-action="save" data-start="${start}">反省を保存</button><button type="button" data-reflection-action="confirm" data-start="${start}">承認確認へ</button>`:''}${s.review_id?`<button type="button" data-reflection-action="review" data-start="${start}">反省の承認状況を見る</button>`:''}</div></div>`;
+  }
+  function reflectionMessage(start,text,error=false){const s=reflectionFor(start);s.message=text;s.error=error;const box=q(`[data-reflection-week="${start}"] .reflection-message`);if(box){box.textContent=text;box.classList.toggle('error',error);box.setAttribute('role',error?'alert':'status');}}
+  async function saveReflection(start,confirm=false){
+    collect();if(busy)return;const s=reflectionFor(start);if(!s.editable)return;
+    if(confirm&&!s.text.trim()){reflectionMessage(start,'承認を依頼する反省を入力してください。',true);return;}
+    const c=current.data,r=c.records.find(r=>r.week_start===start);
+    if(!s.documentId&&WeeklyReview.ownerError(r.owner_name)){reflectionMessage(start,'初回の保存には計画の作成者を入力してください。',true);return;}
+    busy=true;q('#weekly-fields').disabled=true;
+    try{
+      if(!s.documentId){
+        const item={week_start:start,document_id:null,lock_version:0,sheet:copy(r.sheet),owner_name:r.owner_name};
+        current=applyContext(await api('/plans/weekly-library/save',{classroom_id:c.classroom_id,month:c.month,age:c.age,items:[item]}),[item]);
+      }
+      const active=reflectionFor(start),result=await api(`/plans/documents/${active.documentId}/reflections`,{entries:[{period:-2,version:active.version,values:[active.text]}]});
+      Object.assign(active,result['-2'],{saved:active.text,message:'反省を保存しました。',error:false});
+      if(confirm){
+        selected=start;
+        if(!remember(active.documentId))return;
+        navigating=true;window.location.assign(`/plans/documents/${active.documentId}/reflections/-2/confirm`);
+      }
+    }catch(error){reflectionMessage(start,error.message,true);}
+    finally{busy=false;q('#weekly-fields').disabled=false;render();}
+  }
+  function remember(documentId){try{sessionStorage.setItem(draftKey,JSON.stringify({current:scope(current.data),selected,documentId,entries:[...cache.values()],reflections:[...reflections]}));return true;}catch{notice('入力を保持して移動できません。ほかの週の入力を保存してから開いてください。',true);return false;}}
   const feedback=q('#weekly-save-feedback');
   const draftKey='weekly-working-v1:'+document.querySelector('#weekly-draft-scope').textContent.trim();
   const scope=c=>`${c.classroom_id}|${c.month}|${c.age}`;
   const record=()=>current.data.records.find(r=>r.week_start===selected);
   const changed=(r,base)=>JSON.stringify([r.sheet,r.owner_name])!==JSON.stringify([base.sheet,base.owner_name]);
-  const dirty=()=>[...cache.values()].some(c=>c.data.records.some((r,i)=>changed(r,c.saved.records[i])));
+  const dirty=()=>[...cache.values()].some(c=>c.data.records.some((r,i)=>changed(r,c.saved.records[i])))||[...reflections.values()].some(reflectionDirty);
   const pending=review=>review?[record()]:current.data.records.filter((r,i)=>r.editable&&(changed(r,current.saved.records[i])||(r.week_start===selected&&!r.document_id)));
   function clearFeedback(){checkedAction=null;feedback.hidden=true;delete feedback.dataset.signature;qa('[data-weekly-invalid]').forEach(el=>{el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');delete el.dataset.weeklyInvalid;});}
   function missing(review){
@@ -45,6 +85,7 @@
   function actionMessage(title,text,error=false){clearFeedback();WeeklyReview.message(feedback,title,text,error);focusFeedback();}
   function documentLink(){const r=record();if(!r.document_id)return;const link=document.createElement('a');link.href=`/plans/documents/${r.document_id}`;link.dataset.leave='';link.textContent='保存した文書・承認状況を確認';feedback.append(link);}
   function applyContext(remote,sent=[]){
+    syncReflections(remote);
     // Replace only clean/successfully submitted records; retain other weeks and their old locks.
     const sentByWeek=new Map(sent.map(r=>[r.week_start,r]));
     for(const entry of cache.values()){
@@ -80,24 +121,25 @@
     if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'入力内容を確認してください。保存は完了していません。');return result;
   }
   function confirmChange(text){const dialog=q('#weekly-confirm');q('#weekly-confirm-text').textContent=text;dialog.showModal();q('#weekly-confirm-no').focus();return new Promise(resolve=>{const finish=v=>{dialog.close();dialog.oncancel=null;q('#weekly-confirm-no').onclick=null;q('#weekly-confirm-yes').onclick=null;resolve(v);};q('#weekly-confirm-no').onclick=()=>finish(false);q('#weekly-confirm-yes').onclick=()=>finish(true);dialog.oncancel=e=>{e.preventDefault();finish(false);};});}
-  function install(data){const c={data:copy(data),saved:copy(data)};cache.set(scope(data),c);return c;}
+  function install(data){syncReflections(data);const c={data:copy(data),saved:copy(data)};cache.set(scope(data),c);return c;}
   function collect(){if(!current||busy)return;
-    qa('#paper-fields textarea').forEach(el=>{const r=current.data.records.find(r=>r.week_start===el.dataset.start);if(!r?.editable)return;if(el.dataset.day!==undefined)r.sheet.days[Number(el.dataset.day)][el.dataset.field]=el.value;else r.sheet[el.dataset.field]=el.value;});
+    qa('#paper-fields textarea[data-field]').forEach(el=>{const r=current.data.records.find(r=>r.week_start===el.dataset.start);if(!r?.editable)return;if(el.dataset.day!==undefined)r.sheet.days[Number(el.dataset.day)][el.dataset.field]=el.value;else r.sheet[el.dataset.field]=el.value;});
+    qa('[data-reflection-input]').forEach(el=>{const s=reflectionFor(el.dataset.reflectionInput);if(s.editable)s.text=el.value;});
     const r=record();if(r?.editable){r.owner_name=q('[name=owner_name]').value;r.sheet.include_saturday=q('[name=include_saturday]').checked;r.sheet.parent_document_id=Number(q('[name=parent_document_id]').value)||null;fields.forEach(f=>r.sheet.context[f]=q(`[name=${f}]`).value);}
   }
   function status(){const r=record();q('#weekly-status').textContent=current.data.records.some((r,i)=>r.editable&&changed(r,current.saved.records[i]))?'未保存の変更':r.status_label;
     const a=q('#weekly-document-link');a.hidden=!r.document_id;if(r.document_id)a.href=`/plans/documents/${r.document_id}`;
     const parent=q('#parent-link'),id=r.sheet.parent_document_id;parent.hidden=!id;if(id)parent.href=`/plans/monthly-library?document_id=${id}`;
-    q('#weekly-review').disabled=busy||!r.editable;q('#weekly-review').textContent=r.status==='in_review'?'レビュー依頼済み':'レビュー依頼';
-    q('#weekly-review-target').textContent=`レビュー対象：${short(selected)}〜${short(add(selected,6))}の週${r.status==='in_review'?'（レビュー待ち）':r.editable?' ／ この週だけを保存して依頼します。':'（閲覧のみ）'}`;
+    q('#weekly-review').disabled=busy||!r.editable;q('#weekly-review').textContent=r.status==='in_review'?'計画のレビュー依頼済み':'計画のレビュー依頼';
+    q('#weekly-review-target').textContent=`計画のレビュー対象：${short(selected)}〜${short(add(selected,6))}の週${r.status==='in_review'?'（レビュー待ち）':r.editable?' ／ この週だけを保存して依頼します。':'（閲覧のみ）'}`;
   }
   function paper(){const c=current.data,r=record(),infant=c.age<3;
     q('#weekly-layout').textContent=infant?'0～2歳：月内の週を一覧':'3～5歳：曜日別';q('#paper-scope').textContent=`${c.classroom_name}・${c.age}歳児 ／ ${c.month}`;
-    q('#week-range').textContent=`選択している週：${short(selected)}（月）〜${short(add(selected,6))}（日）${r.editable?'':' ／ 閲覧のみ'}`;
+    q('#week-range').textContent=`選択している週：${short(selected)}（月）〜${short(add(selected,6))}（日）${r.editable?'':' ／ 計画は閲覧のみ・反省は各週で入力'}`;
     q('#paper-format-note').textContent=infant?'期間とねらいは同じ欄、配慮・援助と準備も一つの欄に記入します。':'週のねらいと反省、曜日ごとの活動・援助配慮・準備を記入します。';
-    const area=(row,field,day)=>`<textarea maxlength="20000" rows="5" ${row.editable?'':'disabled'} aria-label="${esc(short(row.week_start)+(day!==undefined?days[day]+'曜日':'週')+' '+({aim:'ねらい',activity:'活動',support:'援助・配慮事項',preparation:'準備',support_preparation:'配慮・援助すること／準備',reflection:'評価・反省'})[field])}" data-start="${row.week_start}" data-field="${field}" ${day!==undefined?`data-day="${day}"`:''}>${esc(day!==undefined?row.sheet.days[day][field]:row.sheet[field])}</textarea>`;
-    if(infant)q('#paper-fields').innerHTML=`<div class="paper-scroll" tabindex="0" role="region" aria-label="乳児の週別計画"><table class="paper-table infant-paper"><thead><tr><th class="week-cell">週・期間／ねらい</th><th>活動</th><th class="support-cell">配慮・援助すること／準備</th><th>評価・反省</th></tr></thead><tbody>${c.records.map((row,i)=>`<tr class="${row.week_start===selected?'selected-row':''}"><th scope="row" class="week-cell"><strong>第${i+1}週</strong><br>${short(row.week_start)}〜${short(add(row.week_start,6))}<br><span>${esc(row.status_label)}</span><br>${row.week_start===selected?'選択中':`<button type="button" data-select-week="${row.week_start}">この週を選ぶ</button>`}<label class="week-aim-input">ねらい${area(row,'aim')}</label></th><td>${area(row,'activity')}</td><td>${area(row,'support_preparation')}</td><td>${area(row,'reflection')}</td></tr>`).join('')}</tbody></table></div>`;
-    else q('#paper-fields').innerHTML=`<label>今週のねらい${area(r,'aim')}</label><div class="paper-scroll" tabindex="0" role="region" aria-label="幼児の曜日別計画"><table class="paper-table"><thead><tr><th class="date-column">日付・曜日</th><th>子どもの主な活動</th><th>援助・配慮事項</th><th>準備</th></tr></thead><tbody>${r.sheet.days.slice(0,r.sheet.include_saturday?6:5).map((d,i)=>`<tr><th scope="row">${short(add(selected,i))}<br>（${days[i]}）</th>${['activity','support','preparation'].map(f=>`<td>${area(r,f,i)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><label>今週の反省${area(r,'reflection')}</label>`;
+    const area=(row,field,day)=>field==='reflection'?reflectionCell(row):`<textarea maxlength="20000" rows="5" ${row.editable?'':'disabled'} aria-label="${esc(short(row.week_start)+(day!==undefined?days[day]+'曜日':'週')+' '+({aim:'ねらい',activity:'活動',support:'援助・配慮事項',preparation:'準備',support_preparation:'配慮・援助すること／準備',reflection:'評価・反省'})[field])}" data-start="${row.week_start}" data-field="${field}" ${day!==undefined?`data-day="${day}"`:''}>${esc(day!==undefined?row.sheet.days[day][field]:row.sheet[field])}</textarea>`;
+    if(infant)q('#paper-fields').innerHTML=`<div class="paper-scroll" tabindex="0" role="region" aria-label="乳児の週別計画"><table class="paper-table infant-paper"><thead><tr><th class="week-cell">週・期間／ねらい</th><th>活動</th><th class="support-cell">配慮・援助すること／準備</th><th>評価・反省</th></tr></thead><tbody>${c.records.map((row,i)=>`<tr class="${row.week_start===selected?'selected-row':''}"><th scope="row" class="week-cell"><strong>第${i+1}週</strong><br>${short(row.week_start)}〜${short(add(row.week_start,6))}<br><span>計画：${esc(row.status_label)}</span><br>${row.week_start===selected?'選択中':`<button type="button" data-select-week="${row.week_start}">この週を選ぶ</button>`}<label class="week-aim-input">ねらい${area(row,'aim')}</label></th><td>${area(row,'activity')}</td><td>${area(row,'support_preparation')}</td><td>${area(row,'reflection')}</td></tr>`).join('')}</tbody></table></div>`;
+    else q('#paper-fields').innerHTML=`<label>今週のねらい${area(r,'aim')}</label><div class="paper-scroll" tabindex="0" role="region" aria-label="幼児の曜日別計画"><table class="paper-table"><thead><tr><th class="date-column">日付・曜日</th><th>子どもの主な活動</th><th>援助・配慮事項</th><th>準備</th></tr></thead><tbody>${r.sheet.days.slice(0,r.sheet.include_saturday?6:5).map((d,i)=>`<tr><th scope="row">${short(add(selected,i))}<br>（${days[i]}）</th>${['activity','support','preparation'].map(f=>`<td>${area(r,f,i)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><section><h3>今週の反省</h3>${area(r,'reflection')}</section>`;
   }
   function render(){const c=current.data,r=record();q('#weekly-month').value=c.month;q('[name=target_week]').value=week(selected);q('[name=classroom_ref]').value=String(c.classroom_id);q('[name=age_class]').value=String(c.age);q('[name=owner_name]').value=r.owner_name;q('[name=include_saturday]').checked=r.sheet.include_saturday;
     q('[name=parent_document_id]').innerHTML='<option value="">接続しない</option>'+c.monthly_documents.map(m=>`<option value="${m.id}">${esc(m.title)}</option>`).join('');q('[name=parent_document_id]').value=String(r.sheet.parent_document_id||'');
@@ -140,21 +182,20 @@
   async function leave(url){
     if(busy)return;collect();const isDetail=record().document_id&&new URL(url,location.href).pathname===`/plans/documents/${record().document_id}`;
     if(isDetail&&dirty()){
-      try{sessionStorage.setItem(draftKey,JSON.stringify({current:scope(current.data),selected,documentId:record().document_id,entries:[...cache.values()]}));}
-      catch{actionMessage('入力を保持して移動できません','ほかの週の入力を下書き保存してから、文書詳細を開いてください。',true);return;}
+      if(!remember(record().document_id))return;
     }else {if(dirty()&&!await confirmChange('保存していない変更があります。変更を破棄して移動しますか？'))return;try{sessionStorage.removeItem(draftKey);}catch{/* Storage may be disabled. */}}
     if(!isDetail)cache.clear();navigating=true;window.location.assign(url);
   }
   q('#weekly-form').addEventListener('submit',e=>{e.preventDefault();save();});
   q('#weekly-review').addEventListener('click',()=>save(true));
-  q('#weekly-form').addEventListener('input',e=>{if(e.target.matches('textarea,[name=owner_name]')){collect();status();}showFeedback();});
+  q('#weekly-form').addEventListener('input',e=>{if(e.target.matches('textarea,[name=owner_name]')){collect();status();if(e.target.dataset.reflectionInput){const start=e.target.dataset.reflectionInput,s=reflectionFor(start);reflectionMessage(start,reflectionDirty(s)?'反省に未保存の変更があります。':'保存済みです。');}}showFeedback();});
   for(const selector of ['#weekly-month','[name=classroom_ref]','[name=age_class]'])q(selector).addEventListener('change',()=>{if(!q('#weekly-month').value||!q('#weekly-month').validity.valid){checkedAction=checkedAction||'save';showFeedback();return;}load(Number(q('[name=classroom_ref]').value),q('#weekly-month').value,Number(q('[name=age_class]').value),selected);});
   q('[name=target_week]').addEventListener('change',()=>{const start=fromWeek(q('[name=target_week]').value);if(!start){checkedAction=checkedAction||'save';showFeedback();return;}if(current.data.records.some(r=>r.week_start===start)){collect();selected=start;render();}else load(current.data.classroom_id,add(start,3).slice(0,7),current.data.age,start);});
   q('[name=include_saturday]').addEventListener('change',()=>{collect();paper();status();});q('[name=parent_document_id]').addEventListener('change',()=>{collect();status();});
-  q('#paper-fields').addEventListener('click',e=>{const b=e.target.closest('[data-select-week]');if(b){collect();selected=b.dataset.selectWeek;render();}});
+  q('#paper-fields').addEventListener('click',async e=>{const action=e.target.closest('[data-reflection-action]');if(action){const start=action.dataset.start;if(action.dataset.reflectionAction==='review'){collect();selected=start;const s=reflectionFor(start);if(remember(s.documentId)){navigating=true;location.assign(`/plans/reflection-reviews/${s.review_id}`);}}else await saveReflection(start,action.dataset.reflectionAction==='confirm');return;}const b=e.target.closest('[data-select-week]');if(b){collect();selected=b.dataset.selectWeek;render();}});
   q('#source-list').addEventListener('click',async e=>{const b=e.target.closest('[data-copy]');if(!b||!record().editable)return;const s=sourceItems.find(x=>x.id===b.dataset.copy);if(!s)return;if((s.age<3)!==(current.data.age<3)){notice('帳票の形式が異なります。同じ形式の年齢で検索するか、詳細を参考に入力してください。',true);return;}collect();const r=record(),p=r.sheet;if([p.aim,p.activity,p.support_preparation,...p.days.flatMap(d=>Object.values(d))].some(Boolean)&&!await confirmChange('選択中の週の計画欄を参考例で置き換えます。入力した反省・期間・クラス・作成者・月案接続は保持します。続けますか？'))return;Object.assign(p,{aim:s.aim,activity:s.activity,support_preparation:s.support_preparation,days:copy(s.days),source_ids:[s.id]});paper();status();notice('選択中の週へコピーしました。内容を確認して保存してください。');});
   for(const id of ['#search-age','#search-month'])q(id).addEventListener('change',search);q('#search-keyword').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(search,250);});
-  q('#weekly-revert').addEventListener('click',async()=>{collect();if(busy||!await confirmChange('表示中の月・年齢の未保存の変更を取り消し、最新の保存内容へ戻しますか？'))return;busy=true;q('#weekly-fields').disabled=true;try{const c=current.data;current=install(await api('/plans/weekly-library/context?'+new URLSearchParams({classroom_id:c.classroom_id,month:c.month,age:c.age})));clearFeedback();notice('最新の保存内容へ戻しました。');}catch(error){actionMessage('保存内容を取得できませんでした',error.message,true);}finally{busy=false;q('#weekly-fields').disabled=false;render();}});
+  q('#weekly-revert').addEventListener('click',async()=>{collect();if(busy||!await confirmChange('表示中の月・年齢の計画の変更を取り消し、最新の保存内容へ戻しますか？ 入力中の反省は保持します。'))return;busy=true;q('#weekly-fields').disabled=true;try{const c=current.data;current=install(await api('/plans/weekly-library/context?'+new URLSearchParams({classroom_id:c.classroom_id,month:c.month,age:c.age})));clearFeedback();notice('計画を最新の保存内容へ戻しました。入力中の反省は保持しています。');}catch(error){actionMessage('保存内容を取得できませんでした',error.message,true);}finally{busy=false;q('#weekly-fields').disabled=false;render();}});
   q('#weekly-cancel').addEventListener('click',()=>leave('/plans/weekly-plans/?'+new URLSearchParams({classroom_id:current.data.classroom_id,month:current.data.month,age:current.data.age})));
   root.addEventListener('click',e=>{const a=e.target.closest('a[data-leave]');if(a){e.preventDefault();leave(a.href);}});
   window.addEventListener('beforeunload',e=>{collect();if(!navigating&&(busy||dirty())){e.preventDefault();e.returnValue='';}});
@@ -163,12 +204,14 @@
   try{
     const snapshot=JSON.parse(sessionStorage.getItem(draftKey)||'null'),allowed=new Set(qa('[name=classroom_ref] option').map(el=>Number(el.value)));
     if(snapshot&&Array.isArray(snapshot.entries)){
+      for(const [key,value] of snapshot.reflections||[])if(allowed.has(Number(key.split('|')[0])))reflections.set(key,value);
       for(const entry of snapshot.entries)if(allowed.has(entry.data.classroom_id)&&Array.isArray(entry.data.records)&&entry.data.records.length===entry.saved.records.length)cache.set(scope(entry.data),entry);
       const r=boot.records.find(r=>r.week_start===boot.selected_week);
       if(r?.document_id===snapshot.documentId&&cache.has(snapshot.current))restored={data:cache.get(snapshot.current).data,start:snapshot.selected};
       sessionStorage.removeItem(draftKey);
     }
-  }catch{cache.clear();}
+  }catch{cache.clear();reflections.clear();}
   current=applyContext(boot);selected=boot.selected_week;render();q('#search-age').value=String(boot.age);q('#search-month').value=String(Number(boot.month.slice(5)));search();
+  if(location.hash==='#weekly-reflection-editor')q('#weekly-reflection-editor')?.scrollIntoView({block:'center'});
   if(restored){notice('ほかの週の未保存の入力を保持しています。');if(scope(restored.data)!==scope(boot))load(restored.data.classroom_id,restored.data.month,restored.data.age,restored.start);}
 })();

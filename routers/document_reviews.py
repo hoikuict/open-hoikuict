@@ -257,6 +257,7 @@ def review_decision(
 @router.post("/{review_id}/dismiss-return")
 def dismiss_return_notification(
     review_id: int,
+    request: Request,
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
@@ -278,4 +279,6 @@ def dismiss_return_notification(
         .values(return_acknowledged_at=utc_now())
     )
     session.commit()
+    if request.headers.get("prefer") == "return=minimal":
+        return Response(status_code=204)
     return RedirectResponse("/#returned-documents", status_code=303)

@@ -1,0 +1,1274 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>保護者向けプッシュ通知機能仕様書 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">保護者向けプッシュ通知機能仕様書</h1>
+<ul>
+<li>対象リポジトリ: open-hoikuict</li>
+<li>ステータス: Web Push・本番構成の実装あり、OS別の実機受入は別途記録</li>
+<li>作成日: 2026-08-12</li>
+<li>現況確認: 2026-09-13。端末別の確認結果は実機記録を参照</li>
+<li>初期対象: 出欠未確認時の保護者確認依頼</li>
+<li>関連: 保護者ポータル、保護者アカウント、出欠確認、認証、セキュリティ</li>
+</ul>
+<blockquote>
+<p><code>ParentPushSubscription</code>、<code>ParentPushDeliveryTarget</code>、<code>ParentPushDeliveryAttempt</code>、capture / Web Push transport、Target展開、端末別lease・再試行ワーカー、出欠確認からのpush配送キュー作成、ブラウザ購読API、Manifest、Service Worker、通知設定画面、明示ログアウト時の現在端末無効化、Target単位の表示・クリック確認API、development確認画面、日次運用指標、保存期間処理は実装済みである。developmentのWeb Pushは、本人が設定画面から明示登録したテスト端末だけへ送信できる。この設計書だけではPC・Android・iPhone/iPadすべての実機受入完了を示さず、Phase 1の受入には端末ごとの記録が必要である。</p>
+</blockquote>
+<hr>
+<div class="admonition note">
+<p class="admonition-title">2026年9月の追加</p>
+<p>本番設定と本人の現在端末へのテスト通知に加え、出欠確認依頼の任意メール通知を追加しています。メールは既存アカウントで初期値OFFです。<a href="/manual/notifications/">通知ガイド</a>と<a href="/manual/spec-improvements-2026-09-11/">9月11日の変更</a>を参照してください。</p>
+</div>
+<h2 id="1">1. 背景と目的</h2>
+<h3 id="11">1.1 背景</h3>
+<p>保護者への確認依頼は、保護者ポータル内のアプリ内通知だけでは、保護者がポータルを開くまで気づけない。特に出欠未確認のような当日対応が必要な連絡では、ブラウザを開いていない状態でも端末へ通知できる手段が必要である。</p>
+<p>現行実装には以下の基盤がある。</p>
+<ul>
+<li><code>ParentNotification</code> に通知種別、タイトル、本文、遷移先、通知元、既読状態を保存できる</li>
+<li><code>ParentNotificationDelivery</code> に <code>in_app</code> と <code>push</code> のチャネルを保存できる</li>
+<li>出欠未確認時に、職員の明示操作で対象園児に紐づく有効な保護者へアプリ内通知を作成できる</li>
+<li>同じ通知に対してプッシュ配送を <code>pending</code> で作成する <code>queue_push_delivery()</code> がある</li>
+<li>配送を有効な購読ごとのTargetへ冪等に展開できる</li>
+<li>Target単位でclaim、lease回復、再試行、Attempt履歴を管理できる</li>
+<li>developmentでは外部送信しないcapture transportをバックグラウンド実行できる</li>
+<li>productionでは既定は<code>disabled</code>。<code>capture</code>を拒否し、<code>webpush</code>は本番認証・HTTPS・一致する鍵ペアなどを起動時に検証して明示的に有効化する</li>
+<li>保護者は通知設定画面から明示操作でブラウザ購読を登録・解除できる</li>
+<li>明示ログアウトでは現在端末だけを無効化し、セッション期限切れでは購読を維持する</li>
+<li>development確認画面で秘密情報を除いたcapture配送内容を確認できる</li>
+<li>developmentではVAPID設定が揃った場合に限り、テスト端末へ <code>pywebpush</code> で実送信できる</li>
+<li>404 / 410は購読失効、429 / 5xxは再試行可能エラーとしてTarget単位で処理する</li>
+</ul>
+<p>保護者の本番認証はlocal_passwordバックエンドを使用する。2026-09-06にTrueNAS実機向けの本番構成対応と本人の現在端末へのテスト通知を追加した。設定・制約は<a href="/manual/parent-push-production-setup/">本番構成の設定・テスト手順</a>を参照する。全OSの実機受入確認は引き続き必要。</p>
+<h3 id="12">1.2 目的</h3>
+<ul>
+<li>保護者が許可した端末へ、重要な保護者向け通知をWeb Pushで届ける</li>
+<li>アプリ内通知を正本とし、プッシュ通知を追加の配送チャネルとして扱う</li>
+<li>通知生成と外部送信を分離し、送信障害が業務処理を失敗させないようにする</li>
+<li>開発環境で外部への誤送信を防ぎながら、疑似配送と実端末配送の双方を確認できるようにする</li>
+<li>「キュー登録」「Push Service受理」「ブラウザ表示」「クリック」を区別して追跡する</li>
+<li>将来、通知種類やFCM/APNs等の配送方式を追加できる構造にする</li>
+</ul>
+<h3 id="13">1.3 基本方針</h3>
+<ul>
+<li>通知本文と既読状態は <code>ParentNotification</code> を正本とする</li>
+<li>Push Serviceの成功応答だけを「端末表示済み」と扱わない</li>
+<li>1保護者アカウントに複数端末を登録できるようにする</li>
+<li>ロック画面に園児名、病名、体温、欠席理由等の機微情報を表示しない</li>
+<li>保護者による明示的な許可操作なしにブラウザの通知権限を要求しない</li>
+<li>developmentの既定値では外部ネットワークへプッシュ送信しない</li>
+<li>通知作成トランザクションと外部送信を分離し、未送信データをDBに残す</li>
+<li>初期実装では標準のWeb PushとVAPIDを利用し、Firebase固有SDKを必須としない</li>
+</ul>
+<hr>
+<h2 id="2">2. スコープ</h2>
+<h3 id="21-phase-1">2.1 Phase 1の対象</h3>
+<p>Phase 1では、現行の出欠確認画面から作成される「本日の出欠確認のお願い」だけを実送信対象とする。</p>
+<p>Phase 1で行うこと:</p>
+<ul>
+<li>保護者ポータルへのWeb App Manifest追加</li>
+<li>保護者ポータル配下のService Worker追加</li>
+<li>保護者のブラウザ購読登録、更新、解除</li>
+<li>通知種類単位の基本設定</li>
+<li><code>ParentNotification</code> 作成時のプッシュ配送キュー登録</li>
+<li>DBを利用した配送ワーカー</li>
+<li>VAPIDによるWeb Push送信</li>
+<li>端末単位の配送対象と送信試行記録</li>
+<li>Push Service受理、ブラウザ表示、通知クリックの記録</li>
+<li>development限定のcapture配送と確認画面</li>
+<li>developmentでのテスト端末限定実送信</li>
+<li>無効購読の自動停止と一時障害の再試行</li>
+</ul>
+<h3 id="22-phase-1">2.2 Phase 1対象外</h3>
+<ul>
+<li>SMS、メール、LINE等への配送</li>
+<li>ネイティブiOS/Androidアプリ専用のAPNs/FCM実装</li>
+<li>職員向けプッシュ通知</li>
+<li>園からのお知らせ、アンケート、日次連絡返信等の自動プッシュ</li>
+<li>通知文面の園別編集画面</li>
+<li>施設横断の一斉配信</li>
+<li>配信日時の予約</li>
+<li>複雑な曜日別・時間帯別通知設定</li>
+<li>Push Serviceが提供しない「人が実際に読んだこと」の保証</li>
+</ul>
+<h3 id="23">2.3 後続候補</h3>
+<p>配送基盤の安定後、以下を通知種別ごとに追加検討する。</p>
+<table>
+<thead>
+<tr>
+<th>通知候補</th>
+<th>優先度</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>園からのお知らせ公開</td>
+<td>高</td>
+<td>公開対象と公開期間の判定が必要</td>
+</tr>
+<tr>
+<td>日次連絡への園返信</td>
+<td>高</td>
+<td>本文はプッシュに載せない</td>
+</tr>
+<tr>
+<td>アンケート開始・締切前</td>
+<td>中</td>
+<td>同一アンケートの重複抑止が必要</td>
+</tr>
+<tr>
+<td>プロフィール変更申請の結果</td>
+<td>中</td>
+<td>審査結果の詳細はポータルで表示</td>
+</tr>
+<tr>
+<td>請求確定</td>
+<td>低</td>
+<td>金額等の表示範囲を別途検討</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="3">3. 用語</h2>
+<table>
+<thead>
+<tr>
+<th>用語</th>
+<th>定義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>アプリ内通知</td>
+<td>保護者ポータル内に保存・表示される <code>ParentNotification</code></td>
+</tr>
+<tr>
+<td>プッシュ配送</td>
+<td>アプリ内通知を端末へ知らせる追加チャネル</td>
+</tr>
+<tr>
+<td>購読</td>
+<td>ブラウザが発行したPush endpointと暗号鍵を保護者アカウントへ登録した状態</td>
+</tr>
+<tr>
+<td>Push Service</td>
+<td>ブラウザが選択し、Web Pushメッセージを端末へ中継するサービス</td>
+</tr>
+<tr>
+<td>配送</td>
+<td>1件のアプリ内通知を1チャネルへ届ける処理単位</td>
+</tr>
+<tr>
+<td>配送対象</td>
+<td>1件のプッシュ配送を1つの購読端末へ届けるための端末別ジョブ</td>
+</tr>
+<tr>
+<td>配送試行</td>
+<td>1つの配送対象に対する1回の外部HTTP送信。再試行ごとに追加する</td>
+</tr>
+<tr>
+<td>capture配送</td>
+<td>外部へ送らず、送信予定内容と結果を開発用画面に記録する配送方式</td>
+</tr>
+<tr>
+<td>表示確認</td>
+<td>Service Workerが <code>showNotification()</code> を完了し、確認APIへの送信に成功した状態</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="4">4. 全体構成</h2>
+<div class="highlight"><pre><span></span><code>flowchart LR
+    A["出欠確認などの業務処理"] --&gt; B["ParentNotification"]
+    B --&gt; C["in_app配送 delivered"]
+    B --&gt; D["push配送 pending"]
+    D --&gt; E["配送ワーカー"]
+    E --&gt; F["端末別配送対象"]
+    F --&gt; G["配送試行・Push Service accepted"]
+    G --&gt; H["Service Worker shown"]
+    H --&gt; I["表示確認API"]
+    H --&gt; J["通知クリック"]
+    J --&gt; K["安全なaction_url"]
+</code></pre></div>
+<h3 id="41">4.1 通知生成と配送の分離</h3>
+<p>業務処理は次だけを同一DBトランザクションで行う。</p>
+<ol>
+<li><code>ParentNotification</code> を作成する</li>
+<li><code>in_app</code> 配送を <code>delivered</code> で作成する</li>
+<li>通知種類がプッシュ対象の場合、<code>push</code> 配送を <code>pending</code> で作成する</li>
+<li>業務データとともにコミットする</li>
+</ol>
+<p>Push ServiceへのHTTPリクエストは、このトランザクション内では行わない。外部送信に失敗しても、出欠確認履歴やアプリ内通知は正常に保存される。</p>
+<h3 id="42">4.2 冪等性</h3>
+<ul>
+<li><code>ParentNotification</code> は現行の <code>parent_account_id + source_type + source_id</code> の一意制約を維持する</li>
+<li>同一通知・同一チャネルの <code>ParentNotificationDelivery</code> は1件とする</li>
+<li>同一配送・同一購読の配送対象は1件とする</li>
+<li>同一配送対象・同一試行番号の配送試行は1件とする</li>
+<li>表示確認とクリック確認APIは、同じイベントを複数回受信しても成功を返す</li>
+</ul>
+<hr>
+<h2 id="5">5. 通知対象と通知設定</h2>
+<h3 id="51">5.1 通知対象</h3>
+<p>Phase 1では、対象園児に紐づく <code>active</code> 状態の保護者アカウントすべてにアプリ内通知を作成する。これは現行動作を維持する。</p>
+<p>各保護者について、プッシュ通知設定が有効で、かつ有効な購読端末がある場合に、その保護者の全有効端末へ配送する。</p>
+<h3 id="52">5.2 通知設定</h3>
+<p>保護者アカウント単位で次を管理する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>Phase 1既定値</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>プッシュ通知全体</td>
+<td>ON</td>
+<td>実際の配送には端末側の許可も必要</td>
+</tr>
+<tr>
+<td>出欠確認依頼</td>
+<td>ON</td>
+<td>Phase 1対象</td>
+</tr>
+</tbody>
+</table>
+<p>ブラウザの通知権限が拒否されている場合、サーバー側設定がONでも配送できない。画面では両者を区別して表示する。</p>
+<h3 id="53">5.3 有効期限</h3>
+<p>出欠確認依頼の配送有効期限は、通知対象日の当日終了時刻または通知作成から6時間後の早い方とする。期限後は再試行せず <code>expired</code> とする。</p>
+<hr>
+<h2 id="6">6. 保護者側の購読管理</h2>
+<h3 id="61">6.1 設定画面</h3>
+<p>保護者ポータルに <code>/parent-portal/push-settings</code> を追加する。</p>
+<p>表示項目:</p>
+<ul>
+<li>このブラウザがWeb Pushに対応しているか</li>
+<li>ブラウザの通知権限: 未確認 / 許可 / 拒否</li>
+<li>この端末の登録状態</li>
+<li>登録日時と最終確認日時</li>
+<li>通知種類ごとのON/OFF</li>
+<li>「この端末で通知を受け取る」ボタン</li>
+<li>「この端末の通知を解除する」ボタン</li>
+<li>テスト通知の送信ボタン</li>
+<li>iPhone/iPadで必要となるホーム画面追加の案内</li>
+</ul>
+<h3 id="62">6.2 許可取得</h3>
+<ul>
+<li>ページ表示時に自動で <code>Notification.requestPermission()</code> を呼ばない</li>
+<li>保護者が「この端末で通知を受け取る」を押したイベント内で許可を要求する</li>
+<li>拒否された場合は再要求を繰り返さず、ブラウザ設定から変更する案内を表示する</li>
+<li>許可後、Service Workerを登録し、VAPID公開鍵を使って購読を作成する</li>
+</ul>
+<h3 id="63-service-worker">6.3 Service Workerとスコープ</h3>
+<ul>
+<li>Service Worker URL案: <code>/parent-portal/push-service-worker.js</code></li>
+<li>スコープ: <code>/parent-portal/</code></li>
+<li>Web App Manifest URL案: <code>/parent-portal/manifest.webmanifest</code></li>
+<li>Service Workerレスポンスは <code>Cache-Control: no-cache</code> とする</li>
+<li>Service Workerは保護者ポータルだけを対象とし、職員画面へ影響させない</li>
+</ul>
+<h3 id="64">6.4 複数端末</h3>
+<ul>
+<li>同一保護者はスマートフォン、PC等の複数端末を登録できる</li>
+<li>同じendpointはシステム内で一意とする</li>
+<li>endpointが別の保護者に登録済みの場合、無確認で付け替えない</li>
+<li>現在の保護者が再登録を明示した場合、旧紐づけを無効化したうえで新しい紐づけを作成し、監査可能な記録を残す</li>
+</ul>
+<h3 id="65">6.5 ログアウトとアカウント無効化</h3>
+<ul>
+<li>本節の「ログアウト」は、保護者がログアウトボタン等から明示的にログアウト操作を実行した場合だけを指す</li>
+<li>明示的なログアウト時は、現在のブラウザ購読を無効化する</li>
+<li>ブラウザ側の <code>unsubscribe()</code> が失敗しても、サーバー側購読は無効化する</li>
+<li>セッションの有効期限切れ、認証Cookieの自然消失、ブラウザ終了、長期間ポータルを開いていないことだけを理由に購読を無効化しない</li>
+<li>購読の有効期間はログインセッションから独立させる。セッション失効後も、有効な保護者アカウントに紐づく有効購読には通知を配送する</li>
+<li>セッション失効中に通知がクリックされた場合は、ログイン後に安全な通知詳細URLへ戻す</li>
+<li>保護者アカウントが <code>active</code> 以外になった場合、そのアカウントの全購読を配送対象外とする</li>
+<li><code>404</code> または <code>410</code> 等で購読消失が確認された場合、その購読を自動で無効化する</li>
+</ul>
+<h3 id="66">6.6 購読更新</h3>
+<p>ブラウザによる購読変更に備え、<code>pushsubscriptionchange</code> を処理する。自動更新できない場合は旧購読を無効化し、次回ポータル表示時に再登録案内を表示する。</p>
+<hr>
+<h2 id="7">7. 通知ペイロード</h2>
+<h3 id="71-phase-1">7.1 Phase 1ペイロード</h3>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"notification_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">123</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"target_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">456</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"attendance_confirmation_request"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"保育園から確認のお願い"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"body"</span><span class="p">:</span><span class="w"> </span><span class="s2">"確認が必要な連絡があります。保護者ポータルをご確認ください。"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"action_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/parent-portal/notifications/123"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"shown_receipt_token"</span><span class="p">:</span><span class="w"> </span><span class="s2">"opaque-single-purpose-token"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"clicked_receipt_token"</span><span class="p">:</span><span class="w"> </span><span class="s2">"another-opaque-single-purpose-token"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"expires_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-08-12T15:00:00Z"</span>
+<span class="p">}</span>
+</code></pre></div>
+<h3 id="72">7.2 表示内容</h3>
+<p>ロック画面に表示するタイトルと本文は、通知種類ごとに固定された安全な文面を使用する。</p>
+<p>含めない情報:</p>
+<ul>
+<li>園児氏名</li>
+<li>生年月日、クラス名</li>
+<li>病名、症状、体温、服薬情報</li>
+<li>欠席理由</li>
+<li>保護者氏名、メールアドレス、電話番号</li>
+<li>職員氏名</li>
+<li>自由入力された連絡本文</li>
+</ul>
+<p>詳細は認証後の保護者ポータルで表示する。</p>
+<h3 id="73">7.3 遷移先</h3>
+<ul>
+<li><code>action_url</code> は <code>/parent-portal/</code> 配下の相対URLだけを許可する</li>
+<li>Service Workerは外部URL、スキーム相対URL、バックスラッシュを含むURLを開かない</li>
+<li>既存ウィンドウがある場合はフォーカスして遷移し、なければ新しいウィンドウを開く</li>
+<li>未認証の場合はログイン後に安全な内部URLへ戻す</li>
+</ul>
+<hr>
+<h2 id="8">8. 配送状態</h2>
+<h3 id="81">8.1 プッシュ配送の集約状態</h3>
+<p><code>ParentNotificationDelivery.status</code> は、端末別結果のうち確認できた最高到達度を表示するための集約値とする。ワーカーの取得条件や配送全体の完了判定には使用しない。</p>
+<table>
+<thead>
+<tr>
+<th>状態</th>
+<th>集約上の意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pending</code></td>
+<td>端末展開前、または成功到達のない未処理・再試行待ち端末がある</td>
+</tr>
+<tr>
+<td><code>processing</code></td>
+<td>成功到達はなく、少なくとも1端末を処理中</td>
+</tr>
+<tr>
+<td><code>accepted</code></td>
+<td>少なくとも1端末についてPush Serviceが受理</td>
+</tr>
+<tr>
+<td><code>shown</code></td>
+<td>少なくとも1端末で表示確認を受信</td>
+</tr>
+<tr>
+<td><code>clicked</code></td>
+<td>少なくとも1端末でクリック確認を受信</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>成功到達がなく、全対象端末が終端失敗</td>
+</tr>
+<tr>
+<td><code>suppressed</code></td>
+<td>設定OFF、対象購読なし、または全対象端末が抑止</td>
+</tr>
+<tr>
+<td><code>expired</code></td>
+<td>成功到達がなく、全対象端末が期限切れ</td>
+</tr>
+</tbody>
+</table>
+<p><code>accepted</code> は端末表示の保証ではない。画面上では「送信サービス受付」と表示し、「端末表示」と区別する。</p>
+<p>集約状態が <code>accepted / shown / clicked</code> であっても、別端末に <code>pending / processing / retry_wait</code> が残っている場合がある。そのため、これらを配送全体の終端状態とはみなさない。</p>
+<p>配送全体の外部送信処理が完了した条件は、端末展開が完了し、<code>pending / processing / retry_wait</code> の配送対象が0件になったことである。この時刻を <code>ParentNotificationDelivery.completed_at</code> に保存する。表示確認やクリック確認は外部送信完了後にも到着し得るため、<code>completed_at</code> 後も集約状態を <code>shown / clicked</code> へ進めてよい。</p>
+<h3 id="82">8.2 端末別配送対象の状態</h3>
+<p><code>ParentPushDeliveryTarget</code> には <code>pending / processing / accepted / shown / clicked / retry_wait / failed / suppressed / expired</code> を記録する。</p>
+<p>ワーカーが取得する未完了状態は <code>pending / processing / retry_wait</code> である。<code>processing</code> はlease切れの場合だけ再取得できる。<code>accepted / shown / clicked / failed / suppressed / expired</code> は、その端末に対する外部送信上の終端状態とする。</p>
+<p>集約配送状態は配送対象の状態から次の優先順で更新する。</p>
+<ol>
+<li>1端末以上が <code>clicked</code> なら <code>clicked</code></li>
+<li>1端末以上が <code>shown</code> なら <code>shown</code></li>
+<li>1端末以上が <code>accepted</code> なら <code>accepted</code></li>
+<li>1端末以上が <code>processing</code> なら <code>processing</code></li>
+<li><code>pending</code> または <code>retry_wait</code> があれば <code>pending</code></li>
+<li>配送対象が0件、または全端末が <code>suppressed</code> なら <code>suppressed</code></li>
+<li>全端末が <code>expired</code> なら <code>expired</code></li>
+<li>それ以外で全端末が終端し、成功到達がなければ <code>failed</code></li>
+</ol>
+<p>この優先順は表示用の到達度だけを決める。再試行可否は必ず各 <code>ParentPushDeliveryTarget.status</code>、<code>next_retry_at</code>、<code>lease_expires_at</code> から判定する。</p>
+<p>例として、端末1が <code>accepted</code>、端末2が <code>retry_wait</code> の場合、配送の集約状態は <code>accepted</code> だが <code>completed_at</code> は未設定である。ワーカーは配送の <code>accepted</code> を参照せず、端末2のTargetを <code>next_retry_at</code> 以降に再取得する。</p>
+<hr>
+<h2 id="9">9. データモデル案</h2>
+<h3 id="91-parentpushsubscription">9.1 <code>ParentPushSubscription</code></h3>
+<table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>型の目安</th>
+<th>必須</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>必須</td>
+<td>主キー</td>
+</tr>
+<tr>
+<td><code>parent_account_id</code></td>
+<td>integer</td>
+<td>必須</td>
+<td>保護者アカウント</td>
+</tr>
+<tr>
+<td><code>endpoint</code></td>
+<td>text</td>
+<td>必須</td>
+<td>Push endpoint。通常ログへ出力しない</td>
+</tr>
+<tr>
+<td><code>endpoint_hash</code></td>
+<td>string</td>
+<td>必須</td>
+<td>endpoint重複判定用。システム内で一意</td>
+</tr>
+<tr>
+<td><code>p256dh_key</code></td>
+<td>text</td>
+<td>必須</td>
+<td>ペイロード暗号化用公開鍵</td>
+</tr>
+<tr>
+<td><code>auth_key</code></td>
+<td>text</td>
+<td>必須</td>
+<td>購読認証secret</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>enum</td>
+<td>必須</td>
+<td><code>active / revoked / expired</code></td>
+</tr>
+<tr>
+<td><code>device_label</code></td>
+<td>string</td>
+<td>任意</td>
+<td>保護者が識別できる端末名</td>
+</tr>
+<tr>
+<td><code>user_agent</code></td>
+<td>string</td>
+<td>任意</td>
+<td>長さを制限して保存</td>
+</tr>
+<tr>
+<td><code>environment</code></td>
+<td>string</td>
+<td>必須</td>
+<td><code>development / production / test</code></td>
+</tr>
+<tr>
+<td><code>is_test_device</code></td>
+<td>boolean</td>
+<td>必須</td>
+<td>development実送信の許可対象</td>
+</tr>
+<tr>
+<td><code>failure_count</code></td>
+<td>integer</td>
+<td>必須</td>
+<td>連続失敗回数</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+<td>必須</td>
+<td>登録日時</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>datetime</td>
+<td>必須</td>
+<td>更新日時</td>
+</tr>
+<tr>
+<td><code>last_seen_at</code></td>
+<td>datetime</td>
+<td>任意</td>
+<td>ポータルまたは受信確認の最終日時</td>
+</tr>
+<tr>
+<td><code>disabled_at</code></td>
+<td>datetime</td>
+<td>任意</td>
+<td>無効化日時</td>
+</tr>
+<tr>
+<td><code>disabled_reason</code></td>
+<td>string</td>
+<td>任意</td>
+<td>機密情報を含めない理由コード</td>
+</tr>
+</tbody>
+</table>
+<p>endpoint、<code>p256dh_key</code>、<code>auth_key</code> は認証情報に準じて取り扱い、エクスポート対象外とする。</p>
+<h3 id="92-parentpushpreference">9.2 <code>ParentPushPreference</code></h3>
+<table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>型の目安</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>parent_account_id</code></td>
+<td>integer</td>
+<td>保護者アカウント</td>
+</tr>
+<tr>
+<td><code>push_enabled</code></td>
+<td>boolean</td>
+<td>全体設定</td>
+</tr>
+<tr>
+<td><code>attendance_confirmation_enabled</code></td>
+<td>boolean</td>
+<td>出欠確認通知設定</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+<td>作成日時</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>datetime</td>
+<td>更新日時</td>
+</tr>
+</tbody>
+</table>
+<p>設定行がない場合はPhase 1既定値を使用し、参照処理が勝手に <code>commit()</code> しないようにする。</p>
+<h3 id="93-parentpushdeliverytarget">9.3 <code>ParentPushDeliveryTarget</code></h3>
+<table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>型の目安</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>主キー</td>
+</tr>
+<tr>
+<td><code>delivery_id</code></td>
+<td>integer</td>
+<td><code>ParentNotificationDelivery</code></td>
+</tr>
+<tr>
+<td><code>subscription_id</code></td>
+<td>integer</td>
+<td>対象端末</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>enum</td>
+<td>端末別配送状態</td>
+</tr>
+<tr>
+<td><code>attempt_count</code></td>
+<td>integer</td>
+<td>実行済み送信試行数</td>
+</tr>
+<tr>
+<td><code>shown_receipt_token_hash</code></td>
+<td>string</td>
+<td>表示確認用tokenのハッシュ</td>
+</tr>
+<tr>
+<td><code>clicked_receipt_token_hash</code></td>
+<td>string</td>
+<td>クリック確認用tokenのハッシュ</td>
+</tr>
+<tr>
+<td><code>processing_started_at</code></td>
+<td>datetime</td>
+<td>現在の処理開始日時</td>
+</tr>
+<tr>
+<td><code>lease_expires_at</code></td>
+<td>datetime</td>
+<td>端末別ジョブのlease期限</td>
+</tr>
+<tr>
+<td><code>attempted_at</code></td>
+<td>datetime</td>
+<td>送信開始日時</td>
+</tr>
+<tr>
+<td><code>accepted_at</code></td>
+<td>datetime</td>
+<td>Push Service受理日時</td>
+</tr>
+<tr>
+<td><code>shown_at</code></td>
+<td>datetime</td>
+<td>表示確認日時</td>
+</tr>
+<tr>
+<td><code>clicked_at</code></td>
+<td>datetime</td>
+<td>クリック確認日時</td>
+</tr>
+<tr>
+<td><code>next_retry_at</code></td>
+<td>datetime</td>
+<td>次回再試行可能日時</td>
+</tr>
+<tr>
+<td><code>last_error_code</code></td>
+<td>string</td>
+<td>最新の安定した内部エラーコード</td>
+</tr>
+<tr>
+<td><code>last_error_message</code></td>
+<td>string</td>
+<td>endpoint等を除去した最新エラー要約</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+<td>作成日時</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>datetime</td>
+<td>更新日時</td>
+</tr>
+</tbody>
+</table>
+<p><code>delivery_id + subscription_id</code> を一意とする。ワーカーの取得、再試行、leaseはこの行を単位とする。</p>
+<h3 id="94-parentpushdeliveryattempt">9.4 <code>ParentPushDeliveryAttempt</code></h3>
+<p>配送対象に対する実際の外部HTTP送信を、再試行ごとに追記する。</p>
+<table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>型の目安</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>主キー</td>
+</tr>
+<tr>
+<td><code>target_id</code></td>
+<td>integer</td>
+<td><code>ParentPushDeliveryTarget</code></td>
+</tr>
+<tr>
+<td><code>attempt_no</code></td>
+<td>integer</td>
+<td>対象内の送信試行番号</td>
+</tr>
+<tr>
+<td><code>transport</code></td>
+<td>enum</td>
+<td><code>capture / webpush</code></td>
+</tr>
+<tr>
+<td><code>result</code></td>
+<td>enum</td>
+<td><code>accepted / retryable_failed / terminal_failed</code></td>
+</tr>
+<tr>
+<td><code>provider_status_code</code></td>
+<td>integer</td>
+<td>Push ServiceのHTTPステータス</td>
+</tr>
+<tr>
+<td><code>provider_request_id</code></td>
+<td>string</td>
+<td>取得できる場合だけ保存</td>
+</tr>
+<tr>
+<td><code>started_at</code></td>
+<td>datetime</td>
+<td>外部送信開始日時</td>
+</tr>
+<tr>
+<td><code>completed_at</code></td>
+<td>datetime</td>
+<td>外部送信終了日時</td>
+</tr>
+<tr>
+<td><code>error_code</code></td>
+<td>string</td>
+<td>安定した内部エラーコード</td>
+</tr>
+<tr>
+<td><code>error_message</code></td>
+<td>string</td>
+<td>endpoint等を除去した要約</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+<td>作成日時</td>
+</tr>
+</tbody>
+</table>
+<p><code>target_id + attempt_no</code> を一意とする。配送試行は履歴であり、再試行スケジューリングには使用しない。</p>
+<h3 id="95">9.5 既存モデルの変更</h3>
+<p><code>NotificationDeliveryStatus</code> に <code>processing / accepted / shown / clicked / suppressed / expired</code> を追加する。</p>
+<p><code>ParentNotificationDelivery</code> に以下を追加する。</p>
+<ul>
+<li><code>expires_at</code></li>
+<li><code>targets_resolved_at</code></li>
+<li><code>planning_lease_expires_at</code></li>
+<li><code>completed_at</code></li>
+<li><code>accepted_at</code></li>
+<li><code>shown_at</code></li>
+<li><code>clicked_at</code></li>
+</ul>
+<p><code>in_app</code> 配送では現行どおり <code>delivered</code> を利用する。<code>push</code> 配送の「Push Service受理」には <code>accepted</code> を利用し、意味を混在させない。</p>
+<hr>
+<h2 id="10-api">10. API仕様案</h2>
+<p>すべての保護者向け管理APIは、現在ログイン中の有効な保護者アカウントだけを対象とする。他の保護者IDをリクエスト本文から指定させない。</p>
+<table>
+<thead>
+<tr>
+<th>メソッド</th>
+<th>URL案</th>
+<th>用途</th>
+<th>CSRF</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/parent-portal/push-settings</code></td>
+<td>設定画面</td>
+<td>不要</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/parent-portal/push/public-key</code></td>
+<td>VAPID公開鍵取得</td>
+<td>不要</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/parent-portal/push/subscriptions</code></td>
+<td>現在の端末を登録・更新</td>
+<td>必要</td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/parent-portal/push/subscriptions/current</code></td>
+<td>現在の端末を解除</td>
+<td>必要</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/parent-portal/push/preferences</code></td>
+<td>通知設定更新</td>
+<td>必要</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/parent-portal/push/test</code></td>
+<td>現在の保護者へのテスト通知</td>
+<td>必要</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/parent-portal/push/receipts/{target_id}/shown</code></td>
+<td>表示確認</td>
+<td>専用token</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/parent-portal/push/receipts/{target_id}/clicked</code></td>
+<td>クリック確認</td>
+<td>専用token</td>
+</tr>
+</tbody>
+</table>
+<h3 id="101">10.1 購読登録</h3>
+<p>登録リクエストはPush APIの購読JSONを受け取り、形式、長さ、endpointのHTTPS、鍵の存在を検証する。保存する保護者IDはセッションから決定する。</p>
+<p>レスポンスにendpointや鍵を返さない。成功時は端末表示用の識別子と登録状態だけを返す。</p>
+<h3 id="102">10.2 表示・クリック確認</h3>
+<ul>
+<li>payloadに含めるイベント別の単用途opaque tokenで認証する</li>
+<li>DBにはtokenそのものではなくハッシュを保存する</li>
+<li>それぞれのtokenは対象Targetとイベント種類に結びつける</li>
+<li><code>expires_at</code> 後は受け付けない</li>
+<li>CSRF Cookieや保護者ログイン状態には依存しない</li>
+<li>同一イベントの再送は冪等に成功させる</li>
+<li>リクエスト・アクセスログにtokenを残さない形式を選ぶ</li>
+</ul>
+<hr>
+<h2 id="11-service-worker">11. Service Worker仕様</h2>
+<h3 id="111-push">11.1 pushイベント</h3>
+<ol>
+<li>payloadのJSON解析と <code>schema_version</code> 検証を行う</li>
+<li>不正または期限切れのpayloadを表示しない</li>
+<li>title、body、tag、data.action_urlを使って <code>showNotification()</code> を呼ぶ</li>
+<li>表示完了後に <code>shown</code> 確認APIを呼ぶ</li>
+<li>すべてを <code>event.waitUntil()</code> 内で待機する</li>
+</ol>
+<p>通知の <code>tag</code> は通知IDまたは通知種類と業務日を基にし、同じ通知の再試行で通知バナーが重複しないようにする。</p>
+<h3 id="112-notificationclick">11.2 notificationclickイベント</h3>
+<ol>
+<li>通知を閉じる</li>
+<li><code>clicked</code> 確認APIを呼ぶ</li>
+<li><code>/parent-portal/</code> スコープの既存ウィンドウを検索する</li>
+<li>安全な <code>action_url</code> へ遷移してフォーカスする</li>
+<li>既存ウィンドウがなければ新しく開く</li>
+</ol>
+<h3 id="113">11.3 エラー時</h3>
+<ul>
+<li>表示確認APIへの通信失敗を通知表示の失敗とは扱わない</li>
+<li>Service Worker内でendpoint、鍵、tokenをconsoleへ出力しない</li>
+<li>payload不正は画面へ詳細を出さず、安全に破棄する</li>
+</ul>
+<hr>
+<h2 id="12_1">12. 配送ワーカー</h2>
+<h3 id="121">12.1 実行方式</h3>
+<p>Phase 1では追加の外部キュー製品を必須にせず、DBをoutboxとして利用する。処理を「配送対象の展開」と「端末別送信」の2段階に分ける。</p>
+<p>配送対象の展開処理は、<code>targets_resolved_at</code> が未設定の <code>push</code> 配送を取得し、その時点で有効な購読ごとに <code>ParentPushDeliveryTarget</code> を1件作成する。展開完了後に <code>targets_resolved_at</code> を設定する。購読が後から追加されても、過去の配送へ遡ってTargetを追加しない。</p>
+<p>端末別送信ワーカーは、次のいずれかを満たす <code>ParentPushDeliveryTarget</code> を取得する。</p>
+<ul>
+<li><code>status == pending</code></li>
+<li><code>status == retry_wait</code> かつ <code>next_retry_at &lt;= now</code></li>
+<li><code>status == processing</code> かつ <code>lease_expires_at &lt; now</code></li>
+</ul>
+<p>取得時には親の配送と通知をJOINし、有効期限内であることも確認する。<code>ParentNotificationDelivery.status</code> は取得条件に使用しない。</p>
+<p>本番の初期構成が単一アプリプロセスである間はFastAPI lifespanからワーカーループを起動できる。ただし配送ロジックは独立サービスとして実装し、将来別プロセスへ移動できるようにする。</p>
+<h3 id="122">12.2 処理権の取得</h3>
+<ul>
+<li>配送対象の展開時だけ、配送行の <code>planning_lease_expires_at</code> を短時間使用する</li>
+<li><code>delivery_id + subscription_id</code> の一意制約により、並行展開でも同じ端末のTargetを重複作成しない</li>
+<li>外部送信の取得時はTargetを <code>processing</code> とし、Targetの <code>lease_expires_at</code> を設定する</li>
+<li>Targetのlease期限内は他ワーカーが同じ端末へ送信しない</li>
+<li>プロセス停止後、Targetのlease期限を過ぎた場合だけ再取得できる</li>
+<li>1回の外部送信開始時に <code>ParentPushDeliveryAttempt</code> を追加し、Targetの <code>attempt_count</code> を増やす</li>
+<li>外部送信中にDBトランザクションを長時間保持しない</li>
+<li>Target更新後に配送の集約状態と <code>completed_at</code> を再計算する</li>
+</ul>
+<h3 id="123">12.3 対象端末決定</h3>
+<p>Target展開時と各送信試行前に以下を確認する。</p>
+<ol>
+<li>保護者アカウントが <code>active</code></li>
+<li>通知設定が有効</li>
+<li>通知が有効期限内</li>
+<li>現在の環境と購読の <code>environment</code> が一致</li>
+<li>有効な購読が1件以上ある</li>
+</ol>
+<p>Target展開時に対象がなければ、配送を理由コード付きで <code>suppressed</code> または <code>expired</code> にし、<code>targets_resolved_at</code> と <code>completed_at</code> を設定する。</p>
+<p>送信試行前の再確認で対象外になった場合は、そのTargetを <code>suppressed</code> または <code>expired</code> にする。他のTargetの処理は継続する。</p>
+<hr>
+<h2 id="13_1">13. 再試行とエラー処理</h2>
+<table>
+<thead>
+<tr>
+<th>エラー</th>
+<th>処理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HTTP 404 / 410</td>
+<td>購読を無効化し、その端末は終端失敗</td>
+</tr>
+<tr>
+<td>HTTP 429</td>
+<td><code>Retry-After</code> を優先して再試行</td>
+</tr>
+<tr>
+<td>HTTP 500系</td>
+<td>指数バックオフで再試行</td>
+</tr>
+<tr>
+<td>タイムアウト・一時ネットワーク障害</td>
+<td>指数バックオフで再試行</td>
+</tr>
+<tr>
+<td>HTTP 400</td>
+<td>payloadまたは購読不正として終端失敗</td>
+</tr>
+<tr>
+<td>HTTP 401 / 403</td>
+<td><code>vapid_auth_failed</code> として終端失敗し、ERRORログと運用警告の対象。他の4xxへ集約しない</td>
+</tr>
+<tr>
+<td>有効期限切れ</td>
+<td><code>expired</code>、再試行なし</td>
+</tr>
+</tbody>
+</table>
+<p>Phase 1の最大送信試行回数は5回とする。待機時間の目安は <code>30秒、2分、10分、30分</code> とし、通知の有効期限を超えない範囲で適用する。実際の待機には小さなランダム揺らぎを加える。</p>
+<p>エラー情報にはendpoint、認証鍵、receipt token、VAPID秘密鍵を含めない。</p>
+<hr>
+<h2 id="14">14. 開発・テスト環境</h2>
+<h3 id="141">14.1 配送方式</h3>
+<p>環境変数 <code>HOIKUICT_PUSH_TRANSPORT</code> で配送方式を選択する。</p>
+<table>
+<thead>
+<tr>
+<th>値</th>
+<th>外部送信</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>disabled</code></td>
+<td>しない</td>
+<td>機能停止。配送は理由付きで抑止</td>
+</tr>
+<tr>
+<td><code>capture</code></td>
+<td>しない</td>
+<td>payloadと状態を開発確認画面へ記録</td>
+</tr>
+<tr>
+<td><code>webpush</code></td>
+<td>する</td>
+<td>実際のPush Serviceへ送信</td>
+</tr>
+</tbody>
+</table>
+<p>既定値:</p>
+<ul>
+<li><code>development</code>: <code>capture</code></li>
+<li><code>test</code>: <code>capture</code>。テスト内ではインメモリtransportへ差し替え可能</li>
+<li><code>production</code>: 既定は<code>disabled</code>。<code>capture</code>は禁止。<code>webpush</code>はlocal_password認証・HTTPS・VAPID鍵ペアを検証して有効化</li>
+</ul>
+<p>現行実装ではWeb Push送信に <code>pywebpush==2.3.0</code> を利用し、<code>aes128gcm</code>、10秒タイムアウト、配送期限に基づく最大6時間のTTLを指定する。</p>
+<h3 id="142-vapid">14.2 VAPID設定</h3>
+<p>実送信には以下を必須とする。</p>
+<div class="highlight"><pre><span></span><code>HOIKUICT_PUSH_VAPID_PUBLIC_KEY=
+HOIKUICT_PUSH_VAPID_PRIVATE_KEY=
+HOIKUICT_PUSH_VAPID_SUBJECT=
+HOIKUICT_PUBLIC_ORIGIN=
+</code></pre></div>
+<ul>
+<li>developmentとproductionでVAPID鍵を共用しない</li>
+<li>秘密鍵をリポジトリ、DB、画面、通常ログへ保存しない</li>
+<li><code>HOIKUICT_PUBLIC_ORIGIN</code> は購読を作成する実際のHTTPS originと一致させる</li>
+<li>productionで <code>webpush</code> の場合、不足設定があれば起動を拒否する</li>
+</ul>
+<h3 id="143-development">14.3 development実送信の安全策</h3>
+<p>developmentで <code>webpush</code> を使う場合、以下をすべて満たす購読だけへ送信する。</p>
+<ul>
+<li><code>environment == development</code></li>
+<li><code>is_test_device == true</code></li>
+<li>開発用画面から現在ログイン中の保護者自身がテスト端末登録を行っている</li>
+<li>テスト通知または明示的に許可された開発用通知である</li>
+</ul>
+<p>developmentの実送信では全保護者一括送信機能を設けない。画面には常時「実プッシュ送信モード」の警告を表示する。</p>
+<h3 id="144">14.4 開発用確認画面</h3>
+<p>development限定で <code>/dev/push-notifications</code> を追加する。productionではrouter自体を登録せず404とする。</p>
+<p>表示項目:</p>
+<ul>
+<li>通知ID、通知種類、作成時刻</li>
+<li>個人情報を最小化した対象保護者表示</li>
+<li>capture / webpushの区別</li>
+<li>対象端末のテスト端末名</li>
+<li><code>pending / accepted / shown / clicked / failed</code> の各時刻</li>
+<li>Push ServiceのHTTPステータス</li>
+<li>試行回数、次回再試行時刻、秘匿済みエラー理由</li>
+<li>payloadプレビュー。endpoint、鍵、tokenは表示しない</li>
+</ul>
+<p>操作:</p>
+<ul>
+<li>現在ログイン中のテスト保護者端末への一意なテスト通知作成</li>
+<li>capture通知の内容確認</li>
+<li>失敗理由の確認</li>
+<li>無効購読の確認</li>
+</ul>
+<h3 id="145">14.5 実送信確認手順</h3>
+<p>詳細な端末別手順、異常系、証跡項目は<a href="/manual/parent-push-real-device-test/">保護者向けプッシュ通知 実機確認ガイド</a>に従う。</p>
+<ol>
+<li><code>HOIKUICT_ENV=development</code> と開発用VAPID鍵を設定する</li>
+<li>HTTPSの安定した開発origin、または対応ブラウザのlocalhostでアプリを開く</li>
+<li>モック保護者としてログインする</li>
+<li>通知設定画面から現在の端末をテスト端末として登録する</li>
+<li><code>HOIKUICT_PUSH_TRANSPORT=webpush</code> でテスト通知を送る</li>
+<li>開発用確認画面で <code>accepted</code> を確認する</li>
+<li>端末に通知が表示され、<code>shown</code> が記録されることを確認する</li>
+<li>通知をクリックし、<code>clicked</code> と正しい保護者ポータル画面への遷移を確認する</li>
+</ol>
+<p>テスト通知のタイトルには一意な短い確認コードを付け、目視した通知とDB上の配送を照合できるようにする。</p>
+<hr>
+<h2 id="15">15. セキュリティとプライバシー</h2>
+<h3 id="151">15.1 認証前提</h3>
+<ul>
+<li>購読登録・解除・通知設定変更には有効な保護者ログインを必須とする</li>
+<li>productionのWeb Pushは本番用<code>LocalPasswordParentPortalAuthBackend</code>と有効な保護者資格情報を使用する</li>
+<li>他の保護者のアカウントIDや購読IDを指定して操作できないようにする</li>
+</ul>
+<h3 id="152">15.2 機密情報</h3>
+<p>次をsecretとして扱う。</p>
+<ul>
+<li>VAPID秘密鍵</li>
+<li>Push endpoint</li>
+<li><code>p256dh</code> と <code>auth</code> の購読鍵</li>
+<li>表示・クリック確認token</li>
+</ul>
+<p>これらは通常ログ、監査画面、エラーメッセージ、capture payloadプレビューへ出力しない。</p>
+<h3 id="153-https">15.3 HTTPS</h3>
+<p>productionはHTTPSを必須とする。<code>HOIKUICT_PUBLIC_ORIGIN</code> がHTTPSでない場合、productionのWeb Pushを有効化しない。</p>
+<h3 id="154-csrfapi">15.4 CSRFと確認API</h3>
+<p>購読管理と通知設定変更は既存のCSRF保護対象とする。Service Workerからの表示・クリック確認はCookie認証やCSRF tokenに依存させず、短命な単用途tokenを使用する。</p>
+<h3 id="155">15.5 監査</h3>
+<p>保護者の通知設定変更、購読の登録・解除・別アカウントからの付け替え、職員による業務通知作成は、誰がいつ行ったか追跡できるようにする。</p>
+<hr>
+<h2 id="16">16. 運用・可観測性</h2>
+<h3 id="161">16.1 管理指標</h3>
+<p>少なくとも以下を日単位で確認できるようにする。</p>
+<ul>
+<li>通知作成件数</li>
+<li>プッシュ対象件数</li>
+<li>対象購読なし件数</li>
+<li>Push Service受理件数</li>
+<li>表示確認件数</li>
+<li>クリック件数</li>
+<li>終端失敗件数</li>
+<li>HTTP 404 / 410による購読無効化件数</li>
+<li>再試行待ち件数と最古の待機時間</li>
+</ul>
+<h3 id="162">16.2 ログ</h3>
+<p>構造化ログには通知ID、配送ID、Target ID、試行ID、通知種類、状態、内部エラーコードを含める。保護者氏名、メールアドレス、園児情報、endpoint、鍵、tokenは含めない。</p>
+<h3 id="163">16.3 保存期間</h3>
+<ul>
+<li><code>ParentNotification</code> と既読情報は既存の通知保存方針に従う</li>
+<li>端末別配送試行の詳細は原則90日保持する</li>
+<li>90日経過後は集計に必要な非個人情報だけを残して削除できる</li>
+<li>無効購読は監査上必要な最小情報を残し、endpointと鍵を削除または復元不能にする</li>
+</ul>
+<p>現行の保存期間処理は <code>initialize_application()</code> によるアプリ起動時にだけ実行されるため、長期間再起動しないプロセスでは次回起動までpurgeされない。Phase 2でproduction運用を開始する前に、ワーカーループで最終実行日を記録し、日付が変わった後に1回実行する日次フックを追加する。</p>
+<hr>
+<h2 id="17">17. 画面表示</h2>
+<h3 id="171">17.1 保護者向け表示文言</h3>
+<table>
+<thead>
+<tr>
+<th>状態</th>
+<th>表示例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未登録</td>
+<td>この端末ではプッシュ通知を受け取っていません</td>
+</tr>
+<tr>
+<td>許可済み・登録済み</td>
+<td>この端末で通知を受け取ります</td>
+</tr>
+<tr>
+<td>ブラウザ拒否</td>
+<td>ブラウザの通知設定で許可してください</td>
+</tr>
+<tr>
+<td>非対応</td>
+<td>このブラウザではプッシュ通知を利用できません</td>
+</tr>
+<tr>
+<td>再登録必要</td>
+<td>通知の登録を更新してください</td>
+</tr>
+</tbody>
+</table>
+<h3 id="172">17.2 職員向け表示</h3>
+<p>出欠確認画面の職員操作では、Phase 1において「保護者へ連絡」の操作を維持する。完了表示は次のように区別する。</p>
+<ul>
+<li>アプリ内通知作成成功: 「保護者ポータルへ通知しました」</li>
+<li>プッシュキュー登録済み: 「端末通知はバックグラウンドで送信されます」</li>
+<li>対象保護者なし: 現行どおり対象がないことを表示</li>
+</ul>
+<p>外部送信完了を同期レスポンスで保証する表現は使用しない。</p>
+<hr>
+<h2 id="18">18. テスト仕様</h2>
+<h3 id="181">18.1 単体テスト</h3>
+<ul>
+<li>通知種類と設定からプッシュ対象を正しく判定する</li>
+<li>同じ通知へプッシュ配送を重複作成しない</li>
+<li>同じendpointを重複登録しない</li>
+<li>別保護者のendpointを無確認で付け替えない</li>
+<li>payloadに禁止情報を含めない</li>
+<li><code>action_url</code> の外部URLや不正形式を拒否する</li>
+<li>配送対象から集約状態と <code>completed_at</code> を正しく計算する</li>
+<li>1端末が <code>accepted</code>、別端末が <code>retry_wait</code> の場合も、集約状態にかかわらず後者を再試行する</li>
+<li>404 / 410、429、500系、タイムアウトの処理が仕様どおりである</li>
+<li>有効期限後に送信・再試行しない</li>
+<li>receipt tokenのハッシュ照合、期限、イベント種別を検証する</li>
+</ul>
+<h3 id="182">18.2 統合テスト</h3>
+<ul>
+<li>出欠確認更新と同一トランザクションでアプリ内通知・プッシュ配送を作成する</li>
+<li>業務トランザクションのロールバック時に配送だけ残らない</li>
+<li>capture transportで外部通信せず配送内容を確認できる</li>
+<li>fake transportの成功で <code>accepted</code> になる</li>
+<li>一時失敗後に再試行される</li>
+<li>lease期限前の二重処理を防止する</li>
+<li>lease期限後に処理を回復できる</li>
+<li>無効購読が配送対象外になる</li>
+<li>保護者アカウント無効化後に送信されない</li>
+<li>明示的なログアウト操作で現在端末の購読が無効化される</li>
+<li>セッション有効期限切れだけでは購読が無効化されない</li>
+</ul>
+<h3 id="183">18.3 ブラウザ実機確認</h3>
+<ul>
+<li>対応PCブラウザで購読、受信、表示、クリック、解除ができる</li>
+<li>Androidの対応ブラウザで同じ確認ができる</li>
+<li>iPhone/iPadのホーム画面Webアプリで同じ確認ができる</li>
+<li>ブラウザを閉じた状態でも通知を受信できる</li>
+<li>通知クリック後、認証状態に応じて安全に遷移する</li>
+<li>通知権限拒否時に適切な案内が出る</li>
+<li>明示的なログアウト後の端末へ新規通知が送られない</li>
+<li>セッション有効期限切れ後も購読が維持され、通知を受信できる</li>
+<li>セッション有効期限切れ後に通知をクリックすると、再ログイン後に通知詳細へ戻る</li>
+</ul>
+<hr>
+<h2 id="19">19. 受入条件</h2>
+<p>Phase 1は以下をすべて満たしたとき完了とする。</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> developmentの既定状態では外部へプッシュ送信しない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> capture画面で送信予定payloadと状態遷移を確認できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 開発用テスト端末に実送信できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> <code>pending / accepted / shown / clicked</code> の各段階を区別して確認できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 1保護者の複数端末を個別に追跡できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 同一業務イベントから通知と配送が重複作成されない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> Push Service障害が出欠確認の保存を失敗させない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 無効な購読を自動停止できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 一時障害を有効期限内で再試行できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> プッシュ本文、画面、ログに禁止された個人情報を含めない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 他の保護者の購読を登録・解除・閲覧できない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> productionで鍵、HTTPS、本番保護者認証が不足している場合はWeb Pushを有効化できない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 明示的なログアウトでは現在端末の購読を無効化し、セッション有効期限切れでは無効化しない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled checked><span class="task-list-indicator"></span></label> 自動テストとPC・Android・iPhone/iPadの実機確認手順が整備されている</li>
+</ul>
+<hr>
+<h2 id="20">20. 実装順序</h2>
+<h3 id="step-1-capture2026-08-12">Step 1: 配送基盤とcapture（2026-08-12実装済み）</h3>
+<ul>
+<li>状態enumとデータモデル追加</li>
+<li>transportインターフェース追加</li>
+<li>capture transport追加</li>
+<li>出欠確認通知からプッシュ配送をキュー登録</li>
+<li>単体・統合テスト追加</li>
+</ul>
+<h3 id="step-2-2026-08-12">Step 2: ブラウザ購読（2026-08-12実装済み）</h3>
+<ul>
+<li>Manifest、アイコン、Service Worker追加</li>
+<li>保護者向け通知設定画面追加</li>
+<li>購読登録・解除API追加</li>
+<li>複数端末とログアウト処理追加</li>
+</ul>
+<h3 id="step-3-web-push2026-08-12">Step 3: 実Web Push（2026-08-12実装済み・実機確認未実施）</h3>
+<ul>
+<li>VAPID設定と起動時検証追加</li>
+<li>Web Push transport追加</li>
+<li>配送ワーカー、lease、再試行追加</li>
+<li>無効購読の自動停止追加</li>
+</ul>
+<h3 id="step-4-2026-08-12">Step 4: 配送確認と運用（2026-08-12実装済み・実機確認未実施）</h3>
+<ul>
+<li>Target単位の表示・クリック確認API追加（2026-08-12実装済み）</li>
+<li>development確認画面追加（2026-08-12実装済み）</li>
+<li><a href="/manual/parent-push-real-device-test/">実端末確認手順</a>整備（2026-08-12整備済み）</li>
+<li>日次運用指標と90日保存期間処理追加（2026-08-12実装済み）</li>
+</ul>
+<hr>
+<h2 id="21">21. 実装前に確定する事項</h2>
+<p>以下は本書の推奨初期値であり、実装着手時にプロジェクト判断として確定する。</p>
+<table>
+<thead>
+<tr>
+<th>論点</th>
+<th>推奨初期値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Phase 1通知種類</td>
+<td>出欠確認依頼のみ</td>
+</tr>
+<tr>
+<td>通知対象</td>
+<td>紐づく有効保護者全員の有効端末</td>
+</tr>
+<tr>
+<td>ロック画面の園児名</td>
+<td>表示しない</td>
+</tr>
+<tr>
+<td>development既定transport</td>
+<td><code>capture</code></td>
+</tr>
+<tr>
+<td>production既定transport</td>
+<td><code>disabled</code></td>
+</tr>
+<tr>
+<td>最大送信試行回数</td>
+<td>5回</td>
+</tr>
+<tr>
+<td>出欠確認通知の有効期限</td>
+<td>当日終了または6時間後の早い方</td>
+</tr>
+<tr>
+<td>配送試行詳細の保存期間</td>
+<td>90日</td>
+</tr>
+<tr>
+<td>明示的なログアウト時</td>
+<td>現在端末の購読を無効化</td>
+</tr>
+<tr>
+<td>セッション有効期限切れ時</td>
+<td>購読を維持</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="22">22. 参照</h2>
+<ul>
+<li>W3C Push API</li>
+<li>Apple: Sending web push notifications in web apps and browsers</li>
+<li><code>models.py</code>: <code>ParentNotificationKind</code>、<code>NotificationDeliveryChannel</code>、<code>NotificationDeliveryStatus</code>、<code>ParentNotification</code>、<code>ParentNotificationDelivery</code></li>
+<li><code>parent_notification_service.py</code>: アプリ内通知作成とプッシュ配送キュー作成ヘルパ</li>
+<li><code>routers/attendance_checks.py</code>: 出欠確認時の保護者通知作成</li>
+<li><code>routers/parent_portal.py</code>: 保護者ポータルとアプリ内通知表示</li>
+<li><code>auth.py</code>: 保護者ポータル認証バックエンド</li>
+<li><code>security_config.py</code>: 環境別セキュリティ設定とproduction起動時検証</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

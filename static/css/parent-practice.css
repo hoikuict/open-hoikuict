@@ -1,0 +1,87 @@
+/* Keep the separate registration exercise distinct from normal account actions. */
+.practice {
+  padding: clamp(16px, 2vw, 24px);
+  border: 1px solid #8fcac0;
+  border-left: 5px solid #087669;
+  border-radius: 12px;
+  background: white;
+  color: #192b40;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.practice-tag {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #c9f5ec;
+  color: #005a54;
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 750;
+}
+.practice h2 { margin: 8px 0 4px; font: 750 19px/1.5 system-ui, sans-serif; }
+.practice p { margin: 6px 0 14px; font-size: 15px; }
+.practice small { color: #43566c; font-size: 14px; }
+.practice .practice-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 13px 16px;
+  border-radius: 9px;
+  background: #f0f8f6;
+}
+.practice-pair dt { font-size: 13px; color: #486361; }
+.practice-pair dd { margin: 2px 0 0; font-size: 15px; font-weight: 700; }
+.practice-status {
+  display: block;
+  margin: 6px 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: #10584f;
+  background: #e4f3f0;
+  font-size: 14px;
+}
+.practice [role=alert] {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: #963126;
+  background: #fff2ed;
+}
+.practice-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.practice-action {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 11px 18px;
+  border: 1px solid #a6bccc;
+  border-radius: 8px;
+  background: white;
+  color: #164563;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+.practice-action:hover { background: #e9f2f5; }
+.practice-primary { background: #096b65; border-color: #065d56; color: white; }
+.practice-primary:hover { background: #00584e; }
+.practice-action:focus-visible { outline: 3px solid #e29631; outline-offset: 3px; }
+.practice-review { max-width: 56rem; margin: 0 auto; padding: 1rem; overflow-wrap: anywhere; background: white; }
+.practice-review input[type=checkbox] { flex: none; width: 18px; height: 18px; }
+.practice-review [hidden] { display: none !important; }
+.card > .practice-tag { margin-bottom: 8px; }
+.card:has(.practice-tag) { overflow-wrap: anywhere; }
+[data-trial-code] [name=code] { font-size: 1.5rem; letter-spacing: .2em; }
+[data-trial-code] button:disabled { opacity: .5; cursor: default; }
+.nqr-practice .rt-mark { display: block; margin: 10px 0; font-size: 14px; color: #155c55; }
+.nqr-practice .nqr-choices [aria-disabled][aria-current] { color: #304d60; border-color: #8ea9c3; }
+.nqr-practice .sheet-title { font-size: calc(7.4 * var(--mm)); }
+@media (max-width: 660px) {
+  .practice .practice-pair { grid-template-columns: 1fr; gap: 5px; }
+  .practice-pair dt { display: inline-block; width: 66px; }
+  .practice-pair dd { display: inline; }
+  .practice-actions > form, .practice-action { width: 100%; }
+}

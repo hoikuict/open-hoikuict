@@ -1,0 +1,204 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>β版の導入：Windows 11 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="windows-11">β版の導入：Windows 11</h1>
+<p>Windows 11（x64）へ、新しいローカルβ環境を作ります。最初に<a href="/manual/beta-installation/">対象・設定・確認項目</a>を確認してください。使用するのはPython 3.12、SQLite、PowerShellです。</p>
+<p><strong>到達点：このPCのブラウザーから、パスワード認証でログインし、架空データを保存・再表示できること。</strong> 園内の別端末からの利用には<a href="/manual/beta-installation/#facility-use">追加の構築</a>が必要です。</p>
+<h2 id="1">1. 準備する</h2>
+<ul>
+<li>Windowsを更新し、ソフトウェアを導入できるユーザーでサインインします。</li>
+<li>インストール用のインターネット接続、ブラウザー、退避用の空き容量を用意します。容量・性能の正式な最小要件は未測定です。</li>
+<li>スタートメニューから「PowerShell」を開きます。以下は通常権限のPowerShellで行います。</li>
+</ul>
+<p>Git for Windows公式ページからx64版をインストールします。Pythonが未導入なら、Python公式のWindows導入方法に従ってPython Install Managerを入れます。</p>
+<p>インストール後はPowerShellを開き直します。既に <code>py -3.12 --version</code> が成功する場合、Pythonの追加導入は不要です。未導入ならInstall Managerから次を実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="n">pymanager</span> <span class="n">install</span> <span class="n">3</span><span class="p">.</span><span class="n">12</span>
+</code></pre></div>
+<p>次の両方が成功することを確認します。</p>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="p">-</span><span class="n">-version</span>
+<span class="n">py</span> <span class="p">-</span><span class="n">3</span><span class="p">.</span><span class="n">12</span> <span class="p">-</span><span class="n">-version</span>
+</code></pre></div>
+<p>Pythonは <code>Python 3.12.x</code> と表示されれば次へ進めます。<code>pymanager</code> は旧Python Launcherの <code>py</code> と衝突しにくい管理コマンドです。見つからない場合はInstall Managerの導入とPowerShellの開き直しを確認します。</p>
+<h2 id="2">2. β専用フォルダーへ取得する</h2>
+<p>ユーザーフォルダー直下の <code>hoikuict-beta</code> を使用します。同名フォルダーが既にある場合は初回導入を続行せず、既存の試用環境か確認します。OneDrive等の同期フォルダーは選びません。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">Set-Location</span> <span class="nv">$env:USERPROFILE</span>
+<span class="k">if</span> <span class="p">(</span><span class="nb">Test-Path</span> <span class="n">-LiteralPath</span> <span class="p">.\</span><span class="n">hoikuict-beta</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s1">'hoikuict-beta already exists'</span> <span class="p">}</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">hoikuict</span><span class="p">/</span><span class="nb">open-hoikuict</span><span class="p">.</span><span class="n">git</span> <span class="n">hoikuict-beta</span>
+</code></pre></div>
+<p>cloneが成功したら、基準コミットへ切り替えます。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">Set-Location</span> <span class="p">.\</span><span class="n">hoikuict-beta</span>
+<span class="n">git</span> <span class="n">checkout</span> <span class="p">-</span><span class="n">-detach</span> <span class="n">7cafb09cad1f1eee972883f2c3fac14673873b35</span>
+<span class="n">git</span> <span class="n">rev-parse</span> <span class="n">HEAD</span>
+</code></pre></div>
+<p>最後の表示が指定した40桁と一致することを確認し、<a href="/manual/beta-installation/">導入記録</a>へ転記します。<code>detached HEAD</code> は版を固定した状態を示す案内で、ここでは正常です。この手順書の作成基準であり、正式βタグではありません。</p>
+<p>以降はこのフォルダー内で実行します。新しくPowerShellを開いた場合は、まず次を実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">Set-Location</span> <span class="p">(</span><span class="nb">Join-Path</span> <span class="nv">$env:USERPROFILE</span> <span class="s1">'hoikuict-beta'</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="3-python">3. Python環境を作る</h2>
+<div class="highlight"><pre><span></span><code><span class="n">py</span> <span class="p">-</span><span class="n">3</span><span class="p">.</span><span class="n">12</span> <span class="n">-m</span> <span class="n">venv</span> <span class="n">venv</span>
+<span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">pip</span> <span class="n">install</span> <span class="p">-</span><span class="n">-upgrade</span> <span class="n">pip</span>
+<span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">pip</span> <span class="n">install</span> <span class="n">-r</span> <span class="n">requirements</span><span class="p">.</span><span class="n">txt</span>
+<span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">pip</span> <span class="n">check</span>
+</code></pre></div>
+<p>各コマンドのエラーがないことを確認します。最後に <code>No broken requirements found.</code> と表示されます。試用の実行に <code>requirements-dev.txt</code> は不要です。</p>
+<p>この手順は仮想環境のPythonを直接指定するので、<code>Activate.ps1</code> やPowerShellの実行ポリシー変更は不要です。</p>
+<h2 id="4">4. β設定と秘密鍵を作る</h2>
+<p>まず、別環境の設定がPowerShellに残っていないか、<strong>変数名だけ</strong>を確認します。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">Get-ChildItem</span> <span class="n">Env</span><span class="p">:</span> <span class="p">|</span>
+    <span class="nb">Where-Object</span> <span class="p">{</span> <span class="nv">$_</span><span class="p">.</span><span class="n">Name</span> <span class="o">-match</span> <span class="s1">'^(HOIKUICT_|HOIKU_|FORWARDED_ALLOW_IPS$)'</span> <span class="p">}</span> <span class="p">|</span>
+    <span class="nb">Select-Object</span> <span class="n">-ExpandProperty</span> <span class="n">Name</span>
+</code></pre></div>
+<p>何も表示されなければ続行します。表示された場合は環境設定の担当者とその用途を確認し、β用のシェルへ他環境の値が継承されない状態にします。設定ファイルよりプロセスの環境変数が優先されます。</p>
+<p>次のブロックを、<code>@'</code> から最後の行までまとめて実行します。秘密鍵を画面に表示せず、UTF-8の <code>.env.beta.local</code> へ保存します。既存ファイルは上書きしません。</p>
+<div class="highlight"><pre><span></span><code><span class="sh">@'</span>
+<span class="sh">from pathlib import Path</span>
+<span class="sh">import secrets</span>
+
+<span class="sh">source = Path('.env.beta.example').read_text(encoding='utf-8')</span>
+<span class="sh">keys = {</span>
+<span class="sh">    'HOIKUICT_SECRET_KEY': secrets.token_urlsafe(32),</span>
+<span class="sh">    'HOIKUICT_LOGIN_THROTTLE_HMAC_KEY': secrets.token_urlsafe(32),</span>
+<span class="sh">}</span>
+<span class="sh">lines = []</span>
+<span class="sh">for line in source.splitlines():</span>
+<span class="sh">    name = line.partition('=')[0]</span>
+<span class="sh">    lines.append(name + '=' + keys[name] if name in keys else line)</span>
+<span class="sh">with Path('.env.beta.local').open('x', encoding='utf-8') as output:</span>
+<span class="sh">    output.write('\n'.join(lines) + '\n')</span>
+<span class="sh">print('Created .env.beta.local')</span>
+<span class="sh">'@</span> <span class="p">|</span> <span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="p">-</span>
+</code></pre></div>
+<p><code>Created .env.beta.local</code> が表示されたら、初回だけ次の設定検査を実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-c</span> <span class="s2">"from dotenv import load_dotenv; load_dotenv('.env.beta.local', override=True); from security_config import validate_runtime_security; validate_runtime_security(); print('Settings OK')"</span>
+</code></pre></div>
+<p><code>Settings OK</code> を確認します。初期値と保存先は<a href="/manual/beta-installation/#configuration">共通の設定表</a>を参照します。<code>.env.beta.local</code> は秘密情報です。チャットやIssueに内容を貼らず、起動のたびに再作成しません。</p>
+<h2 id="5">5. 初期管理者を作る</h2>
+<p>空のβ専用DBに対して、初回だけ実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-c</span> <span class="s2">"from dotenv import load_dotenv; load_dotenv('.env.beta.local', override=True); from scripts.auth_user import main; raise SystemExit(main(['bootstrap-admin']))"</span>
+</code></pre></div>
+<p><a href="/manual/beta-installation/#administrator">入力する6項目の例</a>に沿って回答し、内容を確認して <code>yes</code> と入力します。CLIを読み込む前にβ設定を読み込むことが必要なので、上のコマンドを省略せず使います。</p>
+<p>「初期管理者を作成しました」と有効化コードが表示されたら、30分以内に次の章へ進みます。コードは一度だけ表示されます。</p>
+<h2 id="6">6. 起動してログインする</h2>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">uvicorn</span> <span class="n">main</span><span class="p">:</span><span class="n">app</span> <span class="p">-</span><span class="n">-env</span><span class="o">-file</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">beta</span><span class="p">.</span><span class="n">local</span> <span class="p">-</span><span class="n">-host</span> <span class="n">127</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">1</span> <span class="p">-</span><span class="n">-port</span> <span class="n">8001</span>
+</code></pre></div>
+<p><code>Application startup complete.</code> が表示されたら、PowerShellを開いたままブラウザーで操作します。</p>
+<ol>
+<li>起動確認で <code>{"status":"ok"}</code> を確認します。</li>
+<li>職員の有効化で有効化コードを入力します。続く画面で対象職員・ログインIDを確認し、自分で決めた8文字以上のパスワードを確認欄にも入力して設定します。</li>
+<li>職員ログインで、同じログインID・パスワードを使います。</li>
+<li><a href="/manual/beta-installation/#acceptance">初回の動作確認表</a>に沿って、架空データの登録・再表示を確認します。</li>
+</ol>
+<p>アクセス先は <code>127.0.0.1:8001</code> に揃えます。PC名や <code>localhost</code> と混ぜて操作しません。<code>--reload</code> は付けません。</p>
+<h2 id="7">7. 停止・翌日の起動</h2>
+<p>停止するときは、アプリを起動したPowerShellで <code>Ctrl+C</code> を押します。<code>Application shutdown complete.</code> が表示され、入力待ちに戻るまで待ちます。</p>
+<p>次回はPowerShellを開き、以下だけを実行します。</p>
+<div class="highlight"><pre><span></span><code><span class="nb">Set-Location</span> <span class="p">(</span><span class="nb">Join-Path</span> <span class="nv">$env:USERPROFILE</span> <span class="s1">'hoikuict-beta'</span><span class="p">)</span>
+<span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-m</span> <span class="n">uvicorn</span> <span class="n">main</span><span class="p">:</span><span class="n">app</span> <span class="p">-</span><span class="n">-env</span><span class="o">-file</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">beta</span><span class="p">.</span><span class="n">local</span> <span class="p">-</span><span class="n">-host</span> <span class="n">127</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">1</span> <span class="p">-</span><span class="n">-port</span> <span class="n">8001</span>
+</code></pre></div>
+<p>管理者や設定を再作成する必要はありません。Windowsの再起動後は手動で起動します。PCがスリープすると利用できなくなります。</p>
+<p>既存の <code>scripts/start_beta.ps1</code> も同じ <code>venv</code>・設定ファイルを使います。上の直接起動なら、そのスクリプトの実行可否に依存しません。</p>
+<h2 id="backup">8. 停止して退避する</h2>
+<p>この標準構成の架空データを保存する方法です。第7章で停止し、同じフォルダーを使うCLI等も終了してから実行します。保存先を変更している場合は<a href="/manual/beta-installation/#maintenance">共通の退避条件</a>を先に確認します。</p>
+<div class="highlight"><pre><span></span><code><span class="nv">$betaRoot</span> <span class="p">=</span> <span class="nb">Join-Path</span> <span class="nv">$env:USERPROFILE</span> <span class="s1">'hoikuict-beta'</span>
+<span class="nv">$betaBackupRoot</span> <span class="p">=</span> <span class="nb">Join-Path</span> <span class="nv">$env:USERPROFILE</span> <span class="s1">'hoikuict-beta-backups'</span>
+<span class="nb">New-Item</span> <span class="n">-ItemType</span> <span class="n">Directory</span> <span class="n">-Force</span> <span class="n">-Path</span> <span class="nv">$betaBackupRoot</span> <span class="p">|</span> <span class="nb">Out-Null</span>
+<span class="nv">$betaBackupPath</span> <span class="p">=</span> <span class="nb">Join-Path</span> <span class="nv">$betaBackupRoot</span> <span class="p">(</span><span class="nb">Get-Date</span> <span class="n">-Format</span> <span class="s1">'yyyyMMdd-HHmmss-fff'</span><span class="p">)</span>
+<span class="k">if</span> <span class="p">(</span><span class="nb">Test-Path</span> <span class="n">-LiteralPath</span> <span class="nv">$betaBackupPath</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s1">'Backup destination already exists'</span> <span class="p">}</span>
+<span class="nb">Copy-Item</span> <span class="n">-LiteralPath</span> <span class="nv">$betaRoot</span> <span class="n">-Destination</span> <span class="nv">$betaBackupPath</span> <span class="n">-Recurse</span> <span class="n">-Force</span> <span class="n">-ErrorAction</span> <span class="n">Stop</span>
+<span class="nb">Get-Item</span> <span class="n">-Force</span> <span class="n">-LiteralPath</span> <span class="p">(</span><span class="nb">Join-Path</span> <span class="nv">$betaBackupPath</span> <span class="s1">'.env.beta.local'</span><span class="p">),</span> <span class="p">(</span><span class="nb">Join-Path</span> <span class="nv">$betaBackupPath</span> <span class="s1">'hoikuict-beta-auth.db'</span><span class="p">)</span>
+</code></pre></div>
+<p>最後に退避先の設定ファイルとDBが表示されること、エクスプローラーで <code>data</code>・<code>storage</code> 内の使用済みファイルも含まれることを確認します。日時・導入コミットを記録します。フォルダー全体なので、仮想環境も含めた容量が必要です。</p>
+<p>同じディスク上の退避だけではPC故障に備えられません。必要な世代は、アクセスを管理した別媒体にもコピーします。稼働中の <code>.db</code> だけをコピーする方法には置き換えません。</p>
+<h3 id="_1">復旧を試す</h3>
+<ol>
+<li>アプリと、このDBへ書き込む処理をすべて停止します。</li>
+<li>エクスプローラーで現在の <code>hoikuict-beta</code> を、重複しない <code>hoikuict-beta-before-restore-日時</code> 等へ名前変更して残します。</li>
+<li>退避した日時フォルダーをユーザーフォルダー直下へ<strong>コピー</strong>し、コピー側を <code>hoikuict-beta</code> に名前変更します。直下に <code>main.py</code> と <code>.env.beta.local</code> がある階層へ戻します。</li>
+<li>元と同じPC・同じパスで第7章の起動コマンドを実行します。仮想環境を再利用できない場合は、復旧した側の <code>venv</code> を別名に退避し、第3章で作り直します。</li>
+<li>退避時のログイン、架空データ、添付を確認して結果を記録します。初期管理者・秘密鍵は再作成しません。</li>
+</ol>
+<p>これは停止したローカル試用環境を戻す手順です。別PCへの移行や稼働施設の復旧は<a href="/manual/backup-verification-guide/">バックアップ検証手順</a>に従います。</p>
+<h2 id="9">9. つまずいたとき</h2>
+<table>
+<thead>
+<tr>
+<th>症状</th>
+<th>確認・対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>git</code> / <code>py</code> が見つからない</td>
+<td>導入後にPowerShellを開き直し、第1章の版確認をする</td>
+</tr>
+<tr>
+<td>Pythonが3.12でない</td>
+<td><code>py -3.12</code> を指定して <code>venv</code> を作ったか確認する</td>
+</tr>
+<tr>
+<td><code>No module named ...</code></td>
+<td>第3章のインストールが成功したか確認し、<code>venv\Scripts\python.exe</code> を使う</td>
+</tr>
+<tr>
+<td><code>.env.beta.local</code> が既にある</td>
+<td>作り直さず、既存設定と第4章の検査結果を確認する</td>
+</tr>
+<tr>
+<td><code>productionセキュリティ設定が不正</code></td>
+<td>第2章のフォルダーと <code>--env-file</code>、継承された環境変数を確認する</td>
+</tr>
+<tr>
+<td>職員を選ぶモック画面になる</td>
+<td>第4章の環境変数と、起動コマンド・ポートを確認する</td>
+</tr>
+<tr>
+<td><code>WinError 10048</code> / ポート使用中</td>
+<td>以前起動したβが残っていないか確認して停止する。別のアプリを無断終了しない</td>
+</tr>
+<tr>
+<td>ブラウザーが接続できない</td>
+<td>起動完了ログ、<code>http</code>、<code>127.0.0.1</code>、<code>8001</code>、PCのスリープを確認する</td>
+</tr>
+<tr>
+<td>ログインが維持されない・CSRFエラー</td>
+<td>URLを統一し、ローカル設定のCookie Secureが <code>0</code> か確認。再ログインしてフォームを開き直す</td>
+</tr>
+<tr>
+<td>有効化コードが期限切れ</td>
+<td>アプリを停止し、下の再発行コマンドを使う</td>
+</tr>
+<tr>
+<td>招待・復旧メールが届かない</td>
+<td>初期の <code>capture</code> は実メールを送らない。<a href="/manual/beta-installation/#facility-use">SMTP等の追加準備</a>を確認する</td>
+</tr>
+<tr>
+<td>バックアップ画面の依頼が進まない</td>
+<td>この構成ではworkerを起動していない。第8章の停止退避を使う</td>
+</tr>
+</tbody>
+</table>
+<p>既存職員の有効化コードの再発行は、対象を確認して次を使います。</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-c</span> <span class="s2">"from dotenv import load_dotenv; load_dotenv('.env.beta.local', override=True); from scripts.auth_user import main; raise SystemExit(main(['activate-staff']))"</span>
+</code></pre></div>
+<p>その後、第6章の起動・有効化へ戻ります。DBを削除して解決しないでください。更新は<a href="/manual/beta-installation/#maintenance">共通の更新手順</a>を使います。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

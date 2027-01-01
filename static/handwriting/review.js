@@ -106,10 +106,11 @@
       </div>
       <div class="dr-error" role="alert" hidden></div>
       <div class="kg-dfoot">
-        ${compose?'<p class="dr-help">提出時に自分の下書きも保存します。提出済みの文書は変更できません。修正後は新しい依頼として提出してください。</p>':''}
+        ${compose?'<p class="dr-help" role="status">提出時に自分の下書きも保存します。提出済みの文書は変更できません。修正後は新しい依頼として提出してください。</p>':''}
         <button type="button" class="kg-btn" data-review="cancel">${cancel}</button>
         ${canEdit?'<button type="button" class="kg-btn" data-review="edit">自分の下書きを開く</button>':''}
-        ${compose?'<button type="submit" class="kg-btn primary">管理者に確認を依頼する</button>':''}
+        ${compose?`<button type="button" data-review="save-copy" class="kg-btn primary" hidden>別の原稿として保存</button>
+          <button type="submit" class="kg-btn primary">管理者に確認を依頼する</button>`:''}
         ${canDecide?`<button type="submit" class="kg-btn primary" name="decision" value="approved">確認済みにする</button>
           <button type="submit" class="kg-btn dr-return" name="decision" value="returned">差し戻す</button>`:''}
       </div>
@@ -117,6 +118,8 @@
     const form = $('form');
     const error = $('.dr-error');
     const img = $('[data-review="proof"]');
+    const copyButton = $('[data-review="save-copy"]');
+    const submitButton = $('[type="submit"]');
     function warn(message='', target) {
       error.hidden = !message;
       error.textContent = message;
@@ -126,9 +129,31 @@
         target.focus();
       }
     }
+    function changed() {
+      return compose ? form.elements.title.value !== title || !!form.elements.body.value || files.length > 0
+        : canDecide && !!form.elements.note.value;
+    }
+    function guardNavigation(event) {
+      if (!busy && !changed()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
     function close() {
+      window.removeEventListener('beforeunload',guardNavigation);
       dialog.close();
       dialog.remove();
+    }
+    function cancelReview() {
+      if (busy) return;
+      if (changed() && !window.confirm(compose ?
+        '入力した件名・確認内容と追加の添付を破棄して閉じますか？' : '入力した確認コメントを破棄して閉じますか？')) return;
+      close();
+    }
+    function setBusy(value) {
+      busy = value;
+      if (busy) form.setAttribute('aria-busy','true');
+      else form.removeAttribute('aria-busy');
+      for (const el of form.elements) el.disabled = busy;
     }
     function renderFiles() {
       const extra = $('#dr-extra');
@@ -164,6 +189,25 @@
     }
     if (compose) {
       form.elements.title.value = title;
+      // Keep the same fields and File objects in this dialog only. Saving a copy never submits it.
+      copyButton.onclick = async () => {
+        if (busy || copyButton.hidden) return;
+        setBusy(true);
+        try {
+          const copyTitle = await options.onSaveCopy();
+          const link = $('[data-review="download"]');
+          link.download = copyTitle + '.png';
+          link.querySelector('span').textContent = link.download;
+          copyButton.hidden = true;
+          submitButton.hidden = false;
+          warn();
+          $('.dr-help').textContent = '別の原稿として下書きに保存しました。まだ提出していません。内容を確認してから依頼してください。';
+        } catch (err) {
+          warn(err.message || '別の原稿として保存できませんでした。もう一度お試しください。');
+        } finally {
+          setBusy(false);
+        }
+      };
       form.elements.attachments.onchange = event => {
         const more = [...event.target.files];
         event.target.value = '';
@@ -196,11 +240,9 @@
     };
     dialog.addEventListener('cancel',event=>{
       event.preventDefault();
-      if (!busy) close();
+      cancelReview();
     });
-    $('[data-review="close"]').onclick = $('[data-review="cancel"]').onclick = () => {
-      if (!busy) close();
-    };
+    $('[data-review="close"]').onclick = $('[data-review="cancel"]').onclick = cancelReview;
     if (canEdit) $('[data-review="edit"]').onclick = () => {
       if (busy) return;
       close();
@@ -208,7 +250,7 @@
     };
     form.onsubmit = async event => {
       event.preventDefault();
-      if (busy || (!compose && !canDecide)) return;
+      if (busy || (compose ? !copyButton.hidden : !canDecide)) return;
       const {title,body,note} = form.elements;
       const status = event.submitter?.value;
       if (compose) {
@@ -222,10 +264,8 @@
         if ([...note.value].length > 5000) return warn('確認コメントは5000文字以内で入力してください。',note);
         if (status==='returned' && !note.value.trim()) return warn('差し戻す場合は確認コメントを入力してください。',note);
       }
-      busy = true;
+      setBusy(true);
       warn();
-      form.setAttribute('aria-busy','true');
-      for (const el of form.elements) el.disabled = true;
       try {
         if (compose) {
           try { await img.decode(); }
@@ -236,14 +276,19 @@
         }
         close();
       } catch (err) {
-        busy = false;
-        form.removeAttribute('aria-busy');
-        for (const el of form.elements) el.disabled = false;
+        setBusy(false);
+        if (compose && err.status === 409 && options.onSaveCopy) {
+          submitButton.hidden = true;
+          copyButton.hidden = false;
+          $('.dr-help').textContent = '件名・確認内容・追加の添付をこの画面に残したまま、原稿をコピーできます。';
+          return warn('別の画面で更新されました。「別の原稿として保存」を選んでから、もう一度依頼してください。');
+        }
         warn(err.message || '保存できませんでした。もう一度お試しください。');
       }
     };
     document.body.append(dialog);
     dialog.showModal();
+    window.addEventListener('beforeunload',guardNavigation);
   }
   window.DrawingReview = {
     compose: options => openReview(options,true),

@@ -4,6 +4,7 @@
   const form = document.getElementById('billing-reopen-form');
   const dirty = new Set();
   document.querySelectorAll('form[data-billing-edit]').forEach(edit => {
+    if (edit.hasAttribute('data-billing-unsaved')) dirty.add(edit);
     edit.addEventListener('input', () => dirty.add(edit));
     edit.addEventListener('change', () => dirty.add(edit));
   });

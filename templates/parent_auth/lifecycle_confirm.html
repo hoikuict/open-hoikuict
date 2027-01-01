@@ -9,7 +9,8 @@
     <div><dt class="font-semibold">理由</dt><dd class="whitespace-pre-wrap break-words">{{ reason }}</dd></div>
   </dl>
   <div class="mt-5 rounded bg-slate-50 p-4 text-sm leading-7">
-    {% if action == 'resume' %}現在のパスワードを維持し、利用を再開します。本人の再ログインが必要です。メールは送信しません。
+    {% if action == 'resume' and lifecycle.test_initial %}テスト登録を再開します。新しい用紙は認証管理でテスト登録をリセットしてから発行してください。メールは送信しません。
+    {% elif action == 'resume' %}現在のパスワードを維持し、利用を再開します。本人の再ログインが必要です。メールは送信しません。
     {% elif action == 'stop' %}利用を停止し、ログイン中の端末、通知登録、未完了の招待・再設定コードを失効させます。パスワードは保持します。
     {% elif action == 'reset_resume' %}{{ account.contact_email }} へ再開案内を送信します。本人のパスワード設定が完了するまで、ログインできません。
     {% else %}再開の手続きを取り消し、停止中に戻します。案内のコードも失効させます。{% endif %}

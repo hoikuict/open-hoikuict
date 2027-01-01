@@ -3,6 +3,7 @@
 {% block title %}カレンダー{% endblock %}
 
 {% block head %}
+<link rel="stylesheet" href="{{ static_asset_url('css/calendar-birthdays.css') }}">
 {% include "calendar/_display_styles.html" %}
 {% include "calendar/_display_preferences.html" %}
 {% endblock %}
@@ -15,6 +16,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ static_asset_url('js/calendar-birthdays.js') }}"></script>
 <script>
   (() => {
     const getModal = () => document.getElementById("event-modal");

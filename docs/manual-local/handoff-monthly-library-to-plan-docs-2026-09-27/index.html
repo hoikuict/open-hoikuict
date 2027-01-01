@@ -1,0 +1,71 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>月案ライブラリを hoiku-plan-docs で開発するための引き継ぎ | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="hoiku-plan-docs">月案ライブラリを hoiku-plan-docs で開発するための引き継ぎ</h1>
+<p>2026-09-27。まだチャットの移動・新規作成・本実装・配備は行っていない。</p>
+<h2 id="_1">ユーザーが決めたこと</h2>
+<ul>
+<li>Google Driveの月案から年齢・カテゴリ・月で候補を探したい。</li>
+<li>「過去の原文を出典付きで選ぶ」と「資料を参考にAIが文章を提案する」を切り替えたい。</li>
+<li>まず <code>hoiku-plan-docs</code> で作り込み・試用し、その後に <code>open-hoikuict</code> へ統合して実機へ反映する方向を了承。</li>
+<li>現在のモックの画面詳細は未承認。仕様確認 → 架空データのモック試用 → 合意後の実装、という手順を守る。モック依頼や開発方針の了承を本番配備の依頼と扱わない。</li>
+</ul>
+<h2 id="_2">作業場所</h2>
+<ul>
+<li>開発先：<code>C:\python\hoiku-plan-docs</code>。Codexに <code>hoiku-plan-docs</code> として登録済み。</li>
+<li>今回の調査・モック：<code>C:\python\open-hoikuict</code>。</li>
+<li>本体には多数の既存の未コミット変更がある。今回作成した下記ファイル以外に触れない。</li>
+<li>単独版の <code>README.md</code> と <code>app/hoiku_plan_docs/store.py</code> を確認済み。帳票保存はメモリ上。本体はDB保存と本体認証に統合されている。</li>
+<li>単独版の作業を始める前に、そのプロジェクトの指示・Gitの状態を改めて確認する。前チャットのGit状態確認は所有者チェックにより取得できなかった。グローバル設定は変更していない。</li>
+</ul>
+<h2 id="_3">必ず読む資料</h2>
+<ol>
+<li><code>C:\python\open-hoikuict\docs\monthly-library-proposal-2026-09-27.md</code>：設計案、既存機能、未確定事項。</li>
+<li><code>C:\python\open-hoikuict\tools\monthly-library-preview\README.md</code>：モックの動作仕様と検証結果。</li>
+<li><code>C:\python\hoiku-plan-docs\README.md</code> と両プロジェクトの <code>docs/integration-contract.md</code>：単独版の構成、本体とのデータ形式。</li>
+</ol>
+<h2 id="_4">モック</h2>
+<ul>
+<li><code>C:\python\open-hoikuict\tools\monthly-library-preview\</code>。</li>
+<li>起動中なら <code>http://127.0.0.1:8893/</code>。HTTPサーバーが終了していればREADMEのコマンドで再開する。</li>
+<li>現行配備版の月案選択・編集テンプレートを基準に、基本情報と10セクションの本文・編集メモ等を保持。</li>
+<li>年齢・月・カテゴリ検索、原文／AI提案切替、出典、選択、編集・保存・取消、未入力／一部入力／入力済み／エラー／候補なしを試せる。</li>
+<li>全て架空データ。AI出力も固定見本。Drive・AI・本番DB・送信処理には接続せず、保存はタブのメモリのみ。</li>
+<li>基本操作はブラウザーで確認済み。本番アプリの実装テストではない。</li>
+</ul>
+<h2 id="drive">Drive資料</h2>
+<p>対象： https://drive.google.com/drive/u/0/folders/1yQ3laimrU35715AbzvoBef3HvBsH0Tbb</p>
+<p>調査時はGoogleのログイン画面となり、Google Driveプラグインも未接続。追加・接続を案内済み。
+ファイル数、形式、本文、カテゴリ、子フォルダの内容は<strong>未確認</strong>。
+接続状態を次の作業で確認し、接続済みなら案内を繰り返さず、一覧と代表的な資料から調査を再開する。
+Codexで資料を読むための接続と、完成するアプリの継続同期用認証は別の設計課題。</p>
+<h2 id="_5">次に進める範囲</h2>
+<ol>
+<li>単独版の作業状態と本体とのデータ形式を確認する。</li>
+<li>Driveにアクセス可能なら形式・年齢／月の表記・見出しを調査し、少数の資料で抽出結果と出典位置を確認する。</li>
+<li>実資料に合わせた分類案を整理し、モックを試用してユーザーと画面・操作を合わせる。</li>
+<li>合意後、読み込み・検索・AI提案を本体へ移しやすい部品として実装する。</li>
+<li>本体への統合・配備は後段。最新の本番更新記録を読み、本体の認証・保存・既存機能を保持して追加機能を取り込む。</li>
+</ol>
+<p>AI利用先・送信範囲・更新頻度・子フォルダの扱いは未確定。勝手に外部AIに実資料を送信したり、本番へ配備したりしない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

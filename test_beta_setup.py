@@ -138,12 +138,28 @@ class SetupTests(unittest.TestCase):
                      "assets/.env", "class_kiosk/.env", "class_kiosk/test_router.py", "class_kiosk/notes.txt",
                      "docs/manual-guide-preview/draft.pdf", "docs/manual-guide-preview/.private/photo.jpg",
                      "docs/manual-guide-preview/export.db", "docs/other/manual.html", "private_extensions/plugin.py",
-                     ".local-dev/secret.py", "test_staff_auth.py", "tests/test_other.py"):
+                     "private_extensions/templates/index.html", "private_extensions/backup_contracts/example.json",
+                     ".local-dev/secret.py", "test_staff_auth.py", "tests/test_other.py",
+                     "reference_data/local.json", "docs/manual-local/.env", "docs/manual-local/private.db",
+                     "docs/manual-guide-preview/archive.zip", "docs/private/index.html",
+                     "class_kiosk/test_service.py", "class_kiosk/credentials.json"):
             with self.subTest(name=name):
                 self.assertFalse(selected(name))
         self.assertTrue(selected("main.py"))
         self.assertTrue(selected("templates/staff_auth/login_password.html"))
         self.assertTrue(selected("gen_bunnrei/bunrei.sqlite"))
+
+    def test_payload_includes_startup_modules_and_runtime_assets(self):
+        for name in (
+            "class_kiosk/__init__.py", "class_kiosk/models.py", "class_kiosk/router.py", "class_kiosk/push.py",
+            "class_kiosk/index.html", "class_kiosk/admin.html", "class_kiosk/sw.js",
+            "docs/manual-guide-preview/index.html", "docs/manual-guide-preview/style.css",
+            "docs/manual-guide-preview/catalog.js", "docs/manual-guide-preview/assets/r2-billing-home.jpg",
+            "docs/manual-local/manual-index/index.html", "docs/manual-local/assets/images/example.png",
+            "reference_data/growth-reference-r5.json",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(selected(name))
 
     def test_payload_includes_class_kiosk_and_staff_manual_assets(self):
         for name in ("class_kiosk/__init__.py", "class_kiosk/router.py", "class_kiosk/admin.html",

@@ -93,6 +93,42 @@ class DailyExampleSearchTests(unittest.TestCase):
         self.assertEqual(response.context["form_values"]["age_class"], "1歳児")
         self.assertEqual(response.context["form_values"]["daily_aims"], "編集中のねらい")
 
+    def test_calendar_return_keeps_original_day_and_class_after_search_or_invalid_save(self):
+        calendar = self.client.get("/plans/daily-plans/", params={
+            "year": 2026, "month": 8, "classroom_ref": "うさぎ組",
+        })
+        entry = next(a for a in re.findall(r'href="([^"]+)"', calendar.text)
+                     if "target_date=2026-08-25" in a)
+        params = parse_qs(urlsplit(unescape(entry)).query, keep_blank_values=True)
+        self.assertEqual(params["calendar_date"], ["2026-08-25"])
+        self.assertEqual(params["calendar_filter"], ["うさぎ組"])
+        self.assertIn('id="daily-2026-08-25"', calendar.text)
+        origin = {"calendar_date": "2026-08-25", "calendar_filter": "うさぎ組"}
+        edited = dict(origin, target_date="2026-09-02", classroom_ref="ひよこ組")
+        new = self.client.get(unescape(entry))
+        searched = self.search(**edited, age_class="", month="8", q="粘土")
+        copy_link = re.search(r'class="button button--secondary daily-example-copy" href="([^"]+)"', searched.text)
+        copied = self.client.get(unescape(copy_link[1]))
+        invalid = self.client.post("/plans/daily-plans", data=edited)
+        self.assertTrue(invalid.context["field_errors"])
+        for result in (new, searched, copied, invalid):
+            back = urlsplit(result.context["daily_back_url"])
+            self.assertEqual(back.path, "/plans/daily-plans/")
+            self.assertEqual(back.fragment, "daily-2026-08-25")
+            self.assertEqual(parse_qs(back.query), {
+                "year": ["2026"], "month": ["8"], "classroom_ref": ["うさぎ組"],
+            })
+            self.assertIn('data-daily-back', result.text)
+            self.assertEqual(result.text.count('name="calendar_date" value="2026-08-25"'), 2)
+
+    def test_calendar_return_supports_all_classes_and_does_not_accept_urls(self):
+        for room in ("", "//example.invalid/"):
+            result = self.search(calendar_date="2026-08", calendar_filter=room)
+            self.assertEqual(result.context["daily_back_url"], "/plans/daily-plans/?year=2026&month=8")
+        for invalid in ("", "2026-02-30", "//example.invalid/", "2200-01"):
+            result = self.search(calendar_date=invalid, calendar_filter="うさぎ組")
+            self.assertEqual(result.context["daily_back_url"], "/plans/")
+
     def test_invalid_month_still_returns_validation_error(self):
         self.assertEqual(self.client.get("/plans/daily-plans/new?month=invalid").status_code, 422)
 

@@ -1,8 +1,17 @@
 {% extends "parent_auth/base.html" %}
-{% block title %}初回入力を受け付けました{% endblock %}
+{% set heading = 'パスワードを設定してください' if named_qr and auto_approved else '初回入力を受け付けました' %}
+{% block title %}{{ heading }}{% endblock %}
 {% block content %}
-<h1>初回入力を受け付けました</h1>
+<h1>{{ heading }}</h1>
+{% if named_qr and auto_approved %}
+<p class="success">登録メールアドレスに届く案内から、パスワードを設定してください。</p>
+{% if contact_pending and not test_mode %}<p>変更した連絡先は利用開始後に園が確認します。承認までは現在の連絡先が使われます。</p>{% endif %}
+{% elif named_qr %}
+<p>氏名・カナ・続柄などの登録内容を園で確認します。承認後にパスワード設定のメールが届きます。</p>
+{% else %}
 <p class="success">入力内容を園へ提出しました。</p>
 <p>園が内容を確認し、承認後にパスワード設定の案内を招待先のメールアドレスへ送ります。登録のために同じ情報を入力し直す必要はありません。</p>
+{% endif %}
+{% if test_mode %}<p>テスト登録です。台帳は変わりません。</p>{% endif %}
 <p class="muted">内容の訂正が必要な場合は園へご連絡ください。この画面は閉じて構いません。</p>
 {% endblock %}

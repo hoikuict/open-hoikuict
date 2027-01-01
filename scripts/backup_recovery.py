@@ -15,7 +15,8 @@ from scripts.backup_validation import identifier, portable_schedule, read_json, 
 
 def _invalidate(connection: sqlite3.Connection, incident_ref: str) -> dict:
     """Single transaction: preserve credentials/audit history, retire all old bearer grants."""
-    now = _iso_utc(_utc_now())
+    timestamp = _utc_now()
+    now = _iso_utc(timestamp)
     counts = {}
     updates = {
         "sessions": ("UPDATE auth_sessions SET revoked_at=?, revoke_reason='backup_restore' WHERE revoked_at IS NULL", (now,)),
@@ -33,6 +34,34 @@ def _invalidate(connection: sqlite3.Connection, incident_ref: str) -> dict:
     connection.execute("PRAGMA foreign_keys=ON")
     connection.execute("BEGIN IMMEDIATE")
     try:
+        if connection.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='parent_named_qrs'").fetchone():
+            updates["named_qr_invitations"] = (
+                "UPDATE parent_registration_requests SET status='cancelled', updated_at=? "
+                "WHERE status='invited' AND id IN (SELECT registration_id FROM parent_named_qrs)", (now,),
+            )
+            updates["named_qr_secrets"] = (
+                "UPDATE parent_named_qrs SET protected_token=NULL, protected_code=NULL "
+                "WHERE protected_code IS NOT NULL OR protected_token IS NOT NULL", (),
+            )
+        # Pre-kiosk backups have none of these tables. Missing grant tables
+        # on a kiosk-enabled copy must abort the transaction.
+        if connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name GLOB 'class_kiosk_*' LIMIT 1"
+        ).fetchone():
+            # Expire outstanding codes without recording a fictitious enrollment.
+            # SQLModel stores UTC as naive SQLite DATETIME for this column.
+            expiry = timestamp.replace(tzinfo=None).isoformat(sep=" ", timespec="microseconds")
+            updates.update({
+                "kiosk_devices": ("UPDATE class_kiosk_devices SET active=0 WHERE active<>0", ()),
+                "kiosk_enrollments": (
+                    "UPDATE class_kiosk_enrollments SET expires_at=? "
+                    "WHERE used_at IS NULL AND expires_at>?", (expiry, expiry),
+                ),
+                "kiosk_subscriptions": ("UPDATE class_kiosk_subscriptions SET active=0 WHERE active<>0", ()),
+                "kiosk_deliveries": (
+                    "UPDATE class_kiosk_deliveries SET state='cancelled' WHERE state='queued'", (),
+                ),
+            })
         for key, (statement, values) in updates.items():
             counts[key] = connection.execute(statement, values).rowcount
         connection.execute(

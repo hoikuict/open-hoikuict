@@ -1,0 +1,28 @@
+{% set paths = {
+  'check': 'M5 3H3v6a5 5 0 0 0 10 0V3h-2M5 2v2m6-2v2M8 14v2a6 6 0 0 0 12 0v-3 M22 10.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
+  'vax': 'M2 22l5-5m-2-2 10-10 4 4L9 19H5v-4ZM13 3l8 8m-4-4 4-4m-2-2 4 4M9 11l2 2m1-5 2 2',
+  'plus': 'M12 5v14M5 12h14',
+  'arrow': 'm9 6 6 6-6 6',
+  'back': 'm10 6-6 6 6 6M4 12h16',
+  'lock': 'M7 10V7a5 5 0 0 1 10 0v3 M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 14v3',
+  'child': 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM8 11v1m8-1v1m-7 3q3 3 6 0M12 2c-3 3-1 6 2 4',
+  'swap': 'M3 7h17l-4-4M21 17H4l4 4',
+  'school': 'M2 9 12 2l10 7M4 9v12h16V9M9 21v-7h6v7M12 7v3m-1.5-1.5h3',
+  'edit': 'M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5ZM14 6l4 4M13 21h8',
+  'info': 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v5m0-9v.5'
+} %}
+{% macro icon(key) -%}
+  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="{{ paths[key] }}"/></svg>
+{%- endmacro %}
+{% macro disc(key) -%}
+  <span class="disc {{ key }}">{{ icon(key) }}</span>
+{%- endmacro %}
+{% macro badge(shared) -%}
+  <span class="badge{% if shared %} shared{% endif %}">{{ icon('school' if shared else 'lock') }}{{ '園と共有中' if shared else '自分のみ' }}</span>
+{%- endmacro %}
+{% macro day(iso) -%}
+  {% set y, m, d = iso.split('-') %}{{ y }}年{{ m|int }}月{{ d|int }}日
+{%- endmacro %}
+{% macro name(item) -%}
+  {{ item.other if item.kind == 'other' else item.kind }}
+{%- endmacro %}

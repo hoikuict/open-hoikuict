@@ -1,0 +1,75 @@
+{% from "plan_docs/documents/_date_change_components.html" import csrf, dates %}
+{% if daily_date_change_requests %}
+  <section class="section-block date-change-requests no-print" aria-labelledby="date-change-requests-heading">
+    {% if not request_detail %}<h2 id="date-change-requests-heading">日付変更の依頼</h2>{% else %}<h2 id="date-change-requests-heading">依頼の内容</h2>{% endif %}
+    {% for change_request in daily_date_change_requests %}
+      {% set request_url = '/plans/date-change-requests/' ~ change_request.id %}
+      <article class="date-change-request-card" id="date-change-request-{{ change_request.id }}">
+        <h3>{{ change_request.kind_label }}{% if change_request.resolution_label %} ／ {{ change_request.resolution_label }}{% endif %}</h3>
+        <p class="status {% if change_request.status == 'pending' %}status--in_review{% elif change_request.status in ['ready', 'applied', 'completed'] %}status--approved{% elif change_request.status in ['declined', 'stale'] %}status--rejected{% else %}status--archived{% endif %}">{{ change_request.status_label }}</p>
+        {% if change_request.requester_name or change_request.created_at %}
+          <p class="field-note">{{ change_request.requester_name }}{% if change_request.requester_name and change_request.created_at %} ／ {% endif %}{% if change_request.created_at %}{{ change_request.created_at|jst_datetime("%Y年%m月%d日 %H:%M") }}{% endif %}</p>
+        {% endif %}
+        {% if change_request.reason %}<p class="date-change-reason"><strong>依頼理由</strong>　{{ change_request.reason }}</p>{% endif %}
+        {% if change_request.cancel_reason %}<p class="date-change-reason"><strong>下書きの取消理由</strong>　{{ change_request.cancel_reason }}</p>{% endif %}
+        {% if change_request.decision_reason %}<p class="date-change-reason"><strong>却下理由</strong>　{{ change_request.decision_reason }}</p>{% endif %}
+        {% if change_request.decided_by_name or change_request.decided_at %}
+          <p class="field-note date-change-confirmed-by">
+            {% if change_request.decided_by_name %}確認した職員　{{ change_request.decided_by_name }}{% endif %}
+            {% if change_request.decided_by_name and change_request.decided_at %} ／ {% endif %}
+            {% if change_request.decided_at %}{{ change_request.decided_at|jst_datetime("%Y年%m月%d日 %H:%M") }}{% endif %}
+          </p>
+        {% endif %}
+        {% set changed = change_request.status in ['applied', 'completed'] %}
+        {% set plan_label = ("日案と変更時の状態" if changed else "日案と変更後の状態") if change_request.show_plan_statuses else "日案" %}
+        {{ dates(change_request.changes, "元の日付", "確定後" if changed else "変更案", plan_label) }}
+        {% if change_request.status == 'pending' %}
+          <p class="field-note">承認すると、表示した内容で日付が変わります。日付が変わる日案は、現在の承認状態を引き継ぎます。</p>
+          <p class="field-note">承認待ちの間、振り返りは下書きだけ保存できます。日付が変わる日案の下書きは、その日案に残ります。</p>
+        {% elif change_request.status == 'ready' %}
+          <p class="field-note">以前の手順で承認された依頼です。依頼者が確定すると日付が変わります。</p>
+        {% elif change_request.status == 'stale' %}
+          <p class="field-note">日案の最新の内容を確認し、必要に応じて日付変更を依頼し直してください。</p>
+        {% endif %}
+        <div class="form-actions">
+          {% if change_request.can_approve %}
+            <form method="post" action="{{ request_url }}/approve">
+              {{ csrf(request) }}
+              <button class="button button--primary" type="submit">承認して日付を変更</button>
+            </form>
+          {% endif %}
+          {% if change_request.can_withdraw %}
+            <form method="post" action="{{ request_url }}/withdraw">
+              {{ csrf(request) }}
+              <button class="button button--secondary" type="submit">承認前の依頼を取り下げる</button>
+            </form>
+          {% endif %}
+          {% if change_request.can_apply %}
+            {% if request_detail %}
+              <form method="post" action="{{ request_url }}/apply">
+                {{ csrf(request) }}
+                <button class="button button--primary" type="submit">変更を確定</button>
+              </form>
+            {% else %}
+              <a class="button button--primary" href="{{ request_url }}">承認された日付変更を確認</a>
+            {% endif %}
+          {% elif not request_detail %}
+            <a class="button button--ghost" href="{{ request_url }}">依頼の詳細を見る</a>
+          {% endif %}
+        </div>
+        {% if change_request.can_decline %}
+          <details class="date-change-decline"{% if decision_reason %} open{% endif %}>
+            <summary class="button button--secondary">理由を添えて却下</summary>
+            <form method="post" action="{{ request_url }}/decline">
+              {{ csrf(request) }}
+              <label for="date-change-decline-{{ change_request.id }}">却下理由（必須）
+                <textarea id="date-change-decline-{{ change_request.id }}" name="reason" rows="2" maxlength="400" required>{{ decision_reason|default('') }}</textarea>
+              </label>
+              <button class="button button--danger" type="submit">依頼を却下する</button>
+            </form>
+          </details>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </section>
+{% endif %}

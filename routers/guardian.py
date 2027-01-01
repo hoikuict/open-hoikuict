@@ -16,6 +16,7 @@ from security_config import kiosk_access_mode
 from extended_care_fee_service import recalculate_attendance_charge
 from models import AttendanceRecord, AttendanceVerification, AttendanceVerificationStatus, Child, ChildStatus, Classroom
 from time_utils import local_naive_now, local_today, utc_now
+from terminal_monitor_service import record_terminal_contact
 from pickup_plan_service import pickup_revision, save_pickup_plan
 from guardian_terminal import GuardianRoute, TERMINAL_START, is_terminal, remember_terminal, render_guardian
 from guardian_hours import closing_time, kiosk_is_closed
@@ -498,25 +499,13 @@ def guardian_terminal(request: Request, session: Session = Depends(get_session))
 
 @router.get("/terminal/status", dependencies=[Depends(require_kiosk_access)])
 def guardian_terminal_status(request: Request, session: Session = Depends(get_session)):
-    from kiosk_security import KIOSK_DEVICE_COOKIE, kiosk_device_cookie_is_valid
-    from models import GuardianTerminalStatus
-    from sqlalchemy.exc import IntegrityError
-    from time_utils import utc_now
     cookie = request.cookies.get(KIOSK_DEVICE_COOKIE)
-    if kiosk_device_cookie_is_valid(cookie):
-        device_id = cookie.split(".", 1)[0]
-        terminal = session.get(GuardianTerminalStatus, device_id)
-        if terminal is None:
-            terminal = GuardianTerminalStatus(device_id=device_id, label="保護者端末 " + device_id[:6])
-        terminal.last_seen_at = utc_now()
-        session.add(terminal)
-        try:
-            session.commit()
-        except IntegrityError:
-            session.rollback()
+    terminal = None
+    if cookie and kiosk_device_cookie_is_valid(cookie):
+        terminal = record_terminal_contact(session, cookie.split(".", 1)[0])
     result = {"kiosk": True, "today": local_today().isoformat(), "server_time": utc_now().isoformat(), "closing_time": closing_time(session),
               "closed": kiosk_is_closed(session, local_naive_now())}
-    if kiosk_device_cookie_is_valid(cookie):
+    if terminal is not None:
         result.update(registration_number=terminal.registration_number, label=terminal.label)
     return result
 

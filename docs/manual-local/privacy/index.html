@@ -1,0 +1,57 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>個人情報・ダミーデータ方針 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">個人情報・ダミーデータ方針</h1>
+<h2 id="_2">公式サイトの利用状況の集計</h2>
+<p>公式サイトでは、訪問の目安とWindows版の<a href="/manual/download/">導入案内</a>の利用状況を調べています。日本時間で同じ日の再訪を重複して数えないため、最後に数えた日付をブラウザーのローカルストレージに保存します。この計測用に個人を識別するIDを作成することはありません。サイトデータを消去すると日付も消えます。</p>
+<p>訪問と案内クリックの計測には、氏名、園名、入力内容、検索語を送信しません。ブラウザーから追跡拒否（DNT または GPC）の指定を受け取った場合、この2つの計測リクエストを送りません。配信にはCloudflareを利用しています。ダウンロードのリクエストは自動取得を制限するために確認し、配布先への転送と拒否を別々に集計します。ファイルの取得完了やアプリの利用状況は、この集計では分かりません。</p>
+<h2 id="_3">個人情報を入れない開発</h2>
+<p>開発、Issue、Pull Request、スクリーンショット、デモ環境では、実在する園児・保護者・職員の情報を扱わないでください。</p>
+<p>避けるべき情報:</p>
+<ul>
+<li>氏名、住所、電話番号、メールアドレス</li>
+<li>生年月日、健康情報、アレルギー、診断名</li>
+<li>家庭状況、勤務先、緊急連絡先</li>
+<li>登降園時刻、欠席理由、連絡帳の実内容</li>
+<li>顔写真、園を特定できる画像</li>
+</ul>
+<h2 id="_4">このバンドルのダミーデータ</h2>
+<p>同梱データはすべて架空です。</p>
+<ul>
+<li>メールアドレス: <code>demo.open-hoikuict.example</code></li>
+<li>住所: 東京都サンプル区などの架空表記</li>
+<li>電話番号: <code>03-0000-xxxx</code>, <code>090-000x-xxxx</code> 形式の架空番号</li>
+<li>園児・保護者名: デモ用に生成した組み合わせ</li>
+<li>医療・アレルギー情報: デモ機能確認用の架空内容</li>
+</ul>
+<h2 id="_5">実運用時に決めること</h2>
+<ul>
+<li>利用目的</li>
+<li>保護者への説明文</li>
+<li>保存期間</li>
+<li>訂正・削除依頼への対応</li>
+<li>職員の閲覧範囲</li>
+<li>外部委託先・サーバー管理者の範囲</li>
+<li>漏えい疑い時の報告手順</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

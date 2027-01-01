@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from auth import get_current_staff_user, require_admin, require_can_edit
@@ -23,6 +25,7 @@ from extended_care_fee_service import (
     adjust_charge,
     build_monthly_csv,
     build_monthly_overview,
+    charge_revision,
     confirm_charge,
     exclude_charge,
     parse_month,
@@ -35,6 +38,7 @@ from models import (
     Classroom,
     ExtendedCareCalculationSetting,
     ExtendedCareCharge,
+    ExtendedCareChargeStatus,
     ExtendedCareFeeRule,
 )
 from time_utils import local_today, utc_now
@@ -80,6 +84,7 @@ def extended_care_fees_index(
             "filters": filters,
             "current_query_string": urlencode(_query_params(filters)),
             "review_query_string": urlencode(_query_params(review_filters)),
+            "monthly_query_string": urlencode(_query_params({**filters, "unconfirmed_only": False})),
             "current_url": _current_url(request),
             "recalculated": recalculated,
             "message": message,
@@ -270,75 +275,104 @@ def remove_extended_care_manual_conflict_route(
     )
 
 
+_CHANGED = "この明細は別の画面で変更されています。最新の金額と状態を確認してください。"
+
+
+def _reserve_charge(session: Session, charge_id: int, revision: str) -> ExtendedCareCharge:
+    charge = _load_charge(session, charge_id)
+    if not revision or revision != charge_revision(charge):
+        raise HTTPException(status_code=409, detail=_CHANGED)
+    if charge.billing_charge_line_id is not None:
+        raise HTTPException(status_code=409, detail="請求へ転送済みです。先に対象月の請求転送を解除してください。")
+    if charge.status == ExtendedCareChargeStatus.excluded:
+        raise HTTPException(status_code=409, detail="請求対象外の明細は変更できません。")
+
+    # Check again in the write itself. The row stays reserved until the same
+    # transaction commits the domain operation or rolls back.
+    result = session.execute(
+        update(ExtendedCareCharge)
+        .where(
+            ExtendedCareCharge.id == charge_id,
+            ExtendedCareCharge.updated_at == charge.updated_at,
+            ExtendedCareCharge.status == charge.status,
+            ExtendedCareCharge.final_amount == charge.final_amount,
+            ExtendedCareCharge.billing_charge_line_id.is_(None),
+        )
+        .values(updated_at=utc_now())
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=_CHANGED)
+    return charge
+
+
+def _finish_charge(session: Session, charge: ExtendedCareCharge, return_url: str) -> RedirectResponse:
+    target = _return_url_with_open_child(return_url, charge.child_id)
+    session.commit()
+    return RedirectResponse(url=target, status_code=303)
+
+
 @router.post("/{charge_id}/confirm")
 def confirm_extended_care_charge(
     charge_id: int,
+    revision: str = Form(default=""),
     return_url: str = Form(default="/extended-care-fees/"),
-    open_child_id: Optional[int] = Form(default=None),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    charge = _load_charge(session, charge_id)
-    try:
-        confirm_charge(charge, current_user.name)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    session.add(charge)
-    session.commit()
-    return RedirectResponse(
-        url=_return_url_with_open_child(return_url, open_child_id),
-        status_code=303,
-    )
+    charge = _reserve_charge(session, charge_id, revision)
+    if charge.status != ExtendedCareChargeStatus.draft or charge.final_amount <= 0:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="確認が必要な明細だけを確認できます。")
+    confirm_charge(charge, current_user.name)
+    return _finish_charge(session, charge, return_url)
 
 
 @router.post("/{charge_id}/adjust")
 def adjust_extended_care_charge(
     charge_id: int,
+    revision: str = Form(default=""),
     adjustment_amount: str = Form(default="0"),
     adjustment_reason: str = Form(default=""),
     return_url: str = Form(default="/extended-care-fees/"),
-    open_child_id: Optional[int] = Form(default=None),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    charge = _load_charge(session, charge_id)
+    raw = adjustment_amount.strip() or "0"
+    if not re.fullmatch(r"[+-]?[0-9]+", raw):
+        raise HTTPException(status_code=400, detail="調整額は整数で入力してください。")
     try:
-        amount = int(adjustment_amount or "0")
+        amount = int(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="調整額は整数で入力してください。") from exc
+    charge = _reserve_charge(session, charge_id, revision)
+    if abs(amount) > 2_147_483_647 or charge.auto_amount + amount > 2_147_483_647:
+        session.rollback()
+        raise HTTPException(status_code=400, detail="調整額と確定額は2,147,483,647円以内で入力してください。")
+    try:
         adjust_charge(charge, amount, adjustment_reason, current_user.name)
     except ValueError as exc:
-        status_code = 409 if charge.billing_charge_line_id is not None else 400
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
-    session.add(charge)
-    session.commit()
-    return RedirectResponse(
-        url=_return_url_with_open_child(return_url, open_child_id),
-        status_code=303,
-    )
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _finish_charge(session, charge, return_url)
 
 
 @router.post("/{charge_id}/exclude")
 def exclude_extended_care_charge(
     charge_id: int,
+    revision: str = Form(default=""),
     exclusion_reason: str = Form(default=""),
     return_url: str = Form(default="/extended-care-fees/"),
-    open_child_id: Optional[int] = Form(default=None),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    charge = _load_charge(session, charge_id)
-    try:
-        exclude_charge(charge, exclusion_reason, current_user.name)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    session.add(charge)
-    session.commit()
-    return RedirectResponse(
-        url=_return_url_with_open_child(return_url, open_child_id),
-        status_code=303,
-    )
+    charge = _reserve_charge(session, charge_id, revision)
+    exclude_charge(charge, exclusion_reason, current_user.name)
+    return _finish_charge(session, charge, return_url)
 
 
 @router.get("/settings", response_class=HTMLResponse)

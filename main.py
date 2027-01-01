@@ -50,11 +50,15 @@ from routers.institutional_records import event_series_router
 from routers.institutional_records import highlights_router
 from routers.institutional_records import router as institutional_records_router
 from routers.meeting_notes import router as meeting_notes_router
+from routers.garden_diary import router as garden_diary_router
 from routers.notices import router as notices_router
 from routers.parent_accounts import router as parent_accounts_router
 from routers.parent_portal import mock_login_router as parent_portal_mock_login_router
 from routers.parent_portal import router as parent_portal_router
 from routers.parent_medical import router as parent_medical_router
+from routers.parent_health_records import router as parent_health_records_router
+from routers.parent_growth import router as parent_growth_router
+from routers.shared_parent_health import router as shared_parent_health_router
 from routers.parent_auth import router as parent_local_auth_router
 from routers.parent_push import router as parent_push_router
 from routers.parent_push import settings_router as parent_push_settings_router
@@ -62,6 +66,8 @@ from routers.staff_auth import mock_login_router as staff_mock_login_router
 from routers.staff_auth import local_login_router as staff_local_login_router
 from routers.staff_auth import router as staff_auth_router
 from routers.staff_portal import router as staff_portal_router
+from routers.sidebar_preferences import router as sidebar_preferences_router
+from routers.manual import router as manual_router
 from routers.staff_rooms import router as staff_rooms_router
 from routers.document_reviews import router as document_reviews_router
 from routers.handwriting import router as handwriting_router
@@ -92,6 +98,7 @@ from auth import (
     staff_auth_http_exception_handler,
 )
 from csrf import CsrfTokenMiddleware, verify_csrf
+from response_security_headers import SecurityHeadersFastAPI
 from class_kiosk.router import router as class_kiosk_router, admin_router as class_kiosk_admin_router, KioskResponseHeaders
 from class_kiosk.push import enabled as class_kiosk_worker_enabled, worker_loop as class_kiosk_worker_loop
 from class_kiosk.push import validate_configuration as validate_class_kiosk_push_configuration
@@ -148,7 +155,7 @@ async def _preview_cleanup_loop() -> None:
         await asyncio.to_thread(_cleanup_stale_previews)
 
 
-app = FastAPI(
+app = SecurityHeadersFastAPI(
     title="open-hoikuict",
     version="0.1.0",
     lifespan=lifespan,
@@ -166,6 +173,8 @@ app.add_middleware(KioskResponseHeaders)
 app.include_router(class_kiosk_router)
 app.include_router(class_kiosk_admin_router)
 app.include_router(staff_portal_router)
+app.include_router(sidebar_preferences_router)
+app.include_router(manual_router)
 app.include_router(classrooms_router)
 app.include_router(data_transfers_router)
 app.include_router(initial_ledger_router)
@@ -186,6 +195,9 @@ app.include_router(guardian_router)
 app.include_router(parent_accounts_router)
 app.include_router(parent_portal_router)
 app.include_router(parent_medical_router)
+app.include_router(parent_health_records_router)
+app.include_router(parent_growth_router)
+app.include_router(shared_parent_health_router)
 app.include_router(parent_push_router)
 app.include_router(parent_push_settings_router)
 app.include_router(calendar_router)
@@ -197,6 +209,7 @@ if deployment_environment() == "development":
 app.include_router(highlights_router)
 app.include_router(event_series_router)
 app.include_router(meeting_notes_router)
+app.include_router(garden_diary_router)
 app.include_router(notices_router)
 app.include_router(daily_contacts_router)
 app.include_router(staff_rooms_router)
@@ -224,6 +237,14 @@ app.include_router(plan_docs_documents_router, prefix="/plans")
 app.include_router(plan_docs_bunrei_router, prefix="/plans")
 app.include_router(monthly_library_router, prefix="/plans")
 app.include_router(annual_library_router, prefix="/plans")
+
+# The standard distribution does not ship a facility's private package.
+if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") == "1":
+    if not (Path(__file__).parent / "private_extensions" / "__init__.py").is_file():
+        raise RuntimeError("園専用拡張を有効にするには、園用パッケージを配置してください。")
+    from private_extensions import register
+
+    register(app)
 
 @app.get("/switch-role", dependencies=[Depends(require_mock_staff_auth)])
 def switch_role(redirect: str = "/"):

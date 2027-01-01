@@ -6,12 +6,12 @@
   {% if child_records_denied %}
   <div role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">{% if can_view_progress_records %}この園児の日々の記録は、担当クラスまたは園児台帳管理権限のある職員だけが確認できます。児童票は閲覧できます。{% else %}この園児の記録・児童票は、担当クラスまたは園児台帳管理権限のある職員だけが確認できます。{% endif %}</div>
   {% endif %}
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 class="text-2xl font-bold text-slate-800">{{ child.full_name }}</h1>
       <p class="text-sm text-slate-500">園児情報と家族構成を閲覧できます。</p>
     </div>
-    <div class="flex gap-3">
+    <div class="flex flex-wrap gap-3">
       {% if can_access_observation_records %}
       <a href="/children/{{ child.id }}/records" class="rounded border border-violet-300 px-4 py-2 text-sm text-violet-700 hover:bg-violet-50">子どもの記録</a>
       {% endif %}
@@ -82,14 +82,7 @@
       <h2 class="text-lg font-semibold text-slate-800">家族プロフィール</h2>
       <p class="text-sm text-slate-500">家族で共有している連絡先と保護者情報です。</p>
     </div>
-    {% if emergency %}{% from 'shared/_emergency_order.html' import summary %}{{ summary(emergency, emergency_day, true) }}{% endif %}
-    {% if current_user.can_edit %}<a class="mb-3 inline-block rounded border px-4 py-2 text-indigo-700" href="/children/{{ child.id }}/emergency-contacts/oral">口頭の連絡を記録</a>{% endif %}
-    {% if emergency_history %}{% from 'shared/_emergency_order.html' import numbers %}
-    <details class="mb-4"><summary>連絡順の変更履歴</summary>
-      {% for record in emergency_history %}<div class="mt-2 border-t p-2"><b>{{ 'いつもの連絡順' if record.scope == 'usual' else record.scope ~ 'の連絡順' }}</b>
-      <p>{{ record.updated_at|jst_datetime('%Y/%m/%d %H:%M') }}　{% if record.source == 'oral' %}口頭・{{ record.informant }}から／受付：{% else %}保護者アプリ・{% endif %}{{ record.updated_by }}</p>
-      {% if record.mode == 'withdraw' %}この日の回答を取り消しました。{% else %}{{ numbers(record.contacts) }}{% endif %}</div>{% endfor %}
-    </details>{% endif %}
+    {% include 'shared/_staff_emergency_section.html' %}
 
     <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
       <div><div class="text-xs font-medium text-slate-500">家族名</div><div class="mt-1 text-sm text-slate-800">{{ child.family.family_name if child.family else "-" }}</div></div>

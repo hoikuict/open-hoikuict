@@ -23,12 +23,23 @@ from models import (
     NoticeWorkflowAction,
 )
 import notice_content
+from notice_targets import notice_revision
 import routers.notices as notices_module
 from testing_helpers import authenticate_mock_staff
 from time_utils import utc_now
 
 
 class NoticeRouterTests(unittest.TestCase):
+    def post_notice(self, url, *, data=None, **kwargs):
+        """Existing positive fixtures explicitly choose all and use the shown revision."""
+        data = dict(data or {})
+        if url == "/notices/" or url.endswith("/edit"):
+            data.setdefault("target_type", "all")
+        if url != "/notices/":
+            with Session(self.engine) as session:
+                data.setdefault("expected_revision", notice_revision(notices_module._load_notice(session, int(url.split('/')[2]))))
+        return self.client.post(url, data=data, **kwargs)
+
     def setUp(self):
         self.engine = create_engine(
             "sqlite://",
@@ -85,7 +96,7 @@ class NoticeRouterTests(unittest.TestCase):
         self.assertIn("クラス指定", response.text)
 
     def test_publish_end_must_not_be_before_start(self):
-        response = self.client.post(
+        response = self.post_notice(
             "/notices/",
             data={
                 "title": "期間エラー",
@@ -99,7 +110,7 @@ class NoticeRouterTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_publish_window_is_entered_in_jst_and_saved_as_utc(self):
-        response = self.client.post(
+        response = self.post_notice(
             "/notices/",
             data={
                 "title": "JST確認",
@@ -179,7 +190,7 @@ class NoticeRouterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             upload_root = Path(directory) / "notice-attachments"
             with patch.object(notice_content, "NOTICE_UPLOAD_ROOT", upload_root):
-                response = self.client.post(
+                response = self.post_notice(
                     "/notices/",
                     data={
                         "title": "装飾付きのお知らせ",
@@ -241,7 +252,7 @@ class NoticeRouterTests(unittest.TestCase):
                 self.assertEqual(image_response.headers["content-type"], "image/png")
                 self.assertIn("attachment", pdf_response.headers["content-disposition"])
 
-                updated = self.client.post(
+                updated = self.post_notice(
                     f"/notices/{notice_id}/edit",
                     data={
                         "title": "装飾付きのお知らせ",
@@ -271,7 +282,7 @@ class NoticeRouterTests(unittest.TestCase):
                 "NOTICE_UPLOAD_ROOT",
                 Path(directory) / "notice-attachments",
             ):
-                response = self.client.post(
+                response = self.post_notice(
                     "/notices/",
                     data={"title": "不正添付", "body": "本文", "body_html": "<p>本文</p>"},
                     files={"attachments": ("malware.pdf", b"not-a-real-pdf", "application/pdf")},
@@ -281,7 +292,7 @@ class NoticeRouterTests(unittest.TestCase):
         self.assertIn("PDF・JPEG・PNG・WebP", response.text)
 
     def test_notice_requires_admin_approval_before_publishing(self):
-        created = self.client.post(
+        created = self.post_notice(
             "/notices/",
             data={
                 "title": "承認対象のお知らせ",
@@ -301,7 +312,7 @@ class NoticeRouterTests(unittest.TestCase):
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertIn("承認申請する", preview.text)
 
-        submitted = self.client.post(
+        submitted = self.post_notice(
             f"/notices/{notice_id}/submit",
             follow_redirects=False,
         )
@@ -310,12 +321,12 @@ class NoticeRouterTests(unittest.TestCase):
             notice = session.get(Notice, notice_id)
             self.assertEqual(notice.status, NoticeStatus.pending_approval)
 
-        editor_approval = self.client.post(
+        editor_approval = self.post_notice(
             f"/notices/{notice_id}/approve",
             follow_redirects=False,
         )
         editor_edit = self.client.get(f"/notices/{notice_id}/edit")
-        editor_direct_update = self.client.post(
+        editor_direct_update = self.post_notice(
             f"/notices/{notice_id}/edit",
             data={"title": "迂回更新", "body": "本文"},
             follow_redirects=False,
@@ -331,7 +342,7 @@ class NoticeRouterTests(unittest.TestCase):
         )
         admin_preview = self.client.get(f"/notices/{notice_id}/preview")
         self.assertIn("承認して公開", admin_preview.text)
-        approved = self.client.post(
+        approved = self.post_notice(
             f"/notices/{notice_id}/approve",
             data={"comment": "内容を確認しました。"},
             follow_redirects=False,
@@ -357,7 +368,7 @@ class NoticeRouterTests(unittest.TestCase):
         self.assertIn("内容を確認しました。", approved_preview.text)
         self.assertEqual(self.client.get(f"/notices/{notice_id}/edit").status_code, 409)
 
-        unpublished = self.client.post(
+        unpublished = self.post_notice(
             f"/notices/{notice_id}/unpublish",
             data={"reason": "内容を更新するため"},
             follow_redirects=False,
@@ -375,20 +386,20 @@ class NoticeRouterTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/notices/{notice_id}/edit").status_code, 200)
 
     def test_admin_rejection_requires_reason_and_returns_notice_to_draft(self):
-        created = self.client.post(
+        created = self.post_notice(
             "/notices/",
             data={"title": "差戻し対象", "body": "確認本文"},
             follow_redirects=False,
         )
         notice_id = int(created.headers["location"].split("/")[2])
-        self.client.post(f"/notices/{notice_id}/submit", follow_redirects=False)
+        self.post_notice(f"/notices/{notice_id}/submit", follow_redirects=False)
         authenticate_mock_staff(self.client, role=Role.ADMIN, name="主任")
 
-        missing_reason = self.client.post(
+        missing_reason = self.post_notice(
             f"/notices/{notice_id}/reject",
             follow_redirects=False,
         )
-        rejected = self.client.post(
+        rejected = self.post_notice(
             f"/notices/{notice_id}/reject",
             data={"reason": "公開対象クラスを確認してください。"},
             follow_redirects=False,

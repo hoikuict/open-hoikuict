@@ -1,9 +1,23 @@
 {% extends "base.html" %}
 {% block title %}保護者認証管理{% endblock %}
+{% set show_test_panel = test_panel and current_user.is_admin %}
+{% set test_tagged = show_test_panel and test_panel.tagged %}
+{% set test_cycle = show_test_panel and test_panel.in_cycle %}
+{% block head %}
+{% if trial and current_user.is_admin %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-practice.css') }}">
+  <script defer src="{{ static_asset_url('js/parent-named-qr.js') }}"></script>
+{% endif %}
+{% if show_test_panel %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-test-registration.css') }}">
+  <script defer src="{{ static_asset_url('js/parent-test-registration.js') }}"></script>
+{% endif %}
+{% endblock %}
 {% block content %}
 {% if form_error %}<p role="alert" class="mb-5 rounded-xl bg-rose-50 p-5 font-semibold text-rose-800">{{ form_error }}</p>{% endif %}
 {% set authentication_status = lifecycle.label %}
 {% set authentication_status_class = 'bg-emerald-50 text-emerald-700' if lifecycle.code == 'active' else 'bg-slate-100 text-slate-700' %}
+{% set latest_named_qr = enrollment_pending and latest_enrollment.registration_request_id|string in named_qr_registrations|default([]) %}
 
 <div class="space-y-6">
   {% if notice == 'lifecycle_changed' %}<p role="status" class="rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">利用状態を更新しました。現在：{{ lifecycle.label }}。</p>{% endif %}
@@ -38,9 +52,12 @@
     </div>
   </section>
 
+  {% if trial and current_user.is_admin %}{% include 'parent_auth/_trial_panel.html' %}{% endif %}
+  {% if test_error %}<p role="alert" class="rounded-xl bg-rose-50 p-4 font-semibold text-rose-800">{{ test_error }}</p>{% endif %}
+  {% if show_test_panel %}{% include "parent_auth/_test_registration.html" %}{% endif %}
   {% include "parent_auth/lifecycle.html" %}
 
-  {% if credential and credential.password_hash %}
+  {% if not test_tagged and credential and credential.password_hash %}
   <section class="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
     <h2 class="text-lg font-bold text-amber-950">登録メール・ログインIDの変更</h2>
     <p class="mt-1 text-sm leading-6 text-amber-900">管理者が本人確認した場合だけ実行してください。パスワードは維持されますが、ログイン中の端末、再設定コード、通知登録は安全のため失効します。</p>
@@ -65,6 +82,23 @@
   <section class="grid gap-4 lg:grid-cols-2">
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 class="text-lg font-bold text-slate-900">初回登録の案内</h2>
+      {% if test_panel and test_panel.blocked %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">テスト登録を保留しています。登録内容と利用状態を確認してください。</p>
+      {% elif test_tagged and not test_cycle %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">テスト用に指定しました。個別QR用紙の発行から試すには、上の「テスト登録をリセット」を選んでください。</p>
+      {% elif test_cycle %}
+      {% if credential and credential.password_hash %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">テスト登録のパスワード設定が完了しました。再度試すときは、上の「テスト登録をリセット」を選んでください。</p>
+      {% elif test_panel.ready or latest_named_qr %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">テスト登録では個別QR用紙を使います。提出後は下の「登録申請の履歴」で内容を確認してください。</p>
+      <a class="mt-3 inline-block rounded border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-700" href="{{ test_panel.issue_url }}">個別QR用紙と確認コードの管理</a>
+      {% else %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">テスト登録の状況は下の「登録申請の履歴」で確認できます。案内メールからパスワードを設定してください。</p>
+      {% endif %}
+      {% elif latest_named_qr %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">お名前入りの用紙でご案内した保護者です。氏名・カナ・続柄に変更がなければ登録は自動承認されます。確認待ちの申請は下の「登録申請の履歴」で確認してください。</p>
+      <a class="mt-3 inline-block rounded border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-700" href="/parent-accounts/enrollment/new?child_id={{ latest_enrollment.child_id }}&amp;guardian_order={{ latest_enrollment.guardian_order }}">個別QR用紙と確認コードの管理</a>
+      {% else %}
       {% if invitation_issues and not (credential and credential.password_hash) %}
       <div class="mt-3 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
         <p class="font-semibold">招待前に登録情報を確認してください</p>
@@ -76,6 +110,8 @@
       <p class="mt-2 text-sm leading-6 text-slate-600">初回パスワード設定は完了しています。利用再開は上の「利用停止・再開」から操作してください。</p>
       {% elif enrollment_pending %}
       <p class="mt-2 text-sm leading-6 text-slate-600">初回入力の招待です。保護者が子ども・保護者・連絡先をまとめて入力し、園が下の申請内容を確認して承認すると台帳に反映され、パスワード設定の案内が届きます。再送すると以前のリンクと未承認の提出内容は取り消されます。</p>
+      {% elif latest_enrollment and latest_enrollment.submitted_data and latest_enrollment.submitted_data.get('_qr_auto') %}
+      <p class="mt-2 text-sm leading-6 text-slate-600">個別QRからの登録は自動承認されました。保護者は案内メールからパスワードを設定できます。再招待は通常の本人情報照合で行います。</p>
       {% elif latest_enrollment and latest_enrollment.applied_at %}
       <p class="mt-2 text-sm leading-6 text-slate-600">初回入力は台帳へ反映済みです。保護者はパスワード設定の案内メールから利用を開始できます。初期情報を入力し直す必要はありません。再招待は通常の本人情報照合で行います。</p>
       {% else %}
@@ -90,9 +126,10 @@
         </label>
         <button {% if invitation_issues %}disabled{% endif %} class="mt-3 rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">招待を送信・再送</button>
       </form>
+      {% endif %}
     </div>
 
-    {% if not enrollment_pending and not account.email_removed and (not credential or not credential.password_hash) and lifecycle.code != 'review' %}
+    {% if not test_tagged and not enrollment_pending and not account.email_removed and (not credential or not credential.password_hash) and lifecycle.code != 'review' %}
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 class="text-lg font-bold text-slate-900">初回パスワード設定</h2>
       <p class="mt-1 text-sm text-slate-600">本人確認後にコードを発行し、登録メールアドレス {{ account.contact_email }} へコード入力URL・認証コード・ログインの案内を送信します。コードは24時間有効です。</p>
@@ -113,7 +150,7 @@
     <div class="mt-4 space-y-3">
       {% for delivery in mail_deliveries %}
       <div class="rounded-lg border border-slate-200 p-3 text-sm">
-        <div class="flex flex-wrap justify-between gap-2"><span class="font-semibold">{{ {'invitation': '初回登録の招待', 'completion': 'パスワード設定の案内', 'parent_activate': '初回設定コード', 'parent_resume': '利用再開コード', 'parent_reset': 'パスワード再設定コード', 'login_id_change': 'ログインID変更の通知'}.get(delivery.message_type, '保護者への案内') }}</span>
+        <div class="flex flex-wrap justify-between gap-2"><span class="font-semibold">{{ {'invitation': '初回登録の招待', 'named_qr_code': '個別QRの確認コード', 'completion': 'パスワード設定の案内', 'parent_activate': '初回設定コード', 'parent_resume': '利用再開コード', 'parent_reset': 'パスワード再設定コード', 'login_id_change': 'ログインID変更の通知'}.get(delivery.message_type, '保護者への案内') }}</span>
           <span>{{ {'pending': '送信待ち・再試行待ち', 'processing': '送信処理中', 'sent': 'メールサーバー受付済み', 'captured': 'テスト保存済み（外部送信なし）', 'failed': '送信失敗', 'cancelled': '送信取消'}.get(delivery.status, '状態確認中') }}</span></div>
         <p class="mt-1 break-all text-slate-600">宛先: {{ delivery.recipient }}</p>
         <p class="mt-1 text-xs text-slate-500">受付: {{ delivery.created_at|jst_datetime('%Y-%m-%d %H:%M') }} JST{% if delivery.sent_at %} / 処理完了: {{ delivery.sent_at|jst_datetime('%Y-%m-%d %H:%M') }} JST{% endif %}</p>
@@ -137,9 +174,12 @@
       {% set enrollment = enrollments.get(registration.id|string) %}
       {% set public_application = registration.id|string in public_registrations|default([]) %}
       {% set guardian_only = is_guardian_only_submission(enrollment) %}
+      {% set named_qr = registration.id|string in named_qr_registrations|default([]) %}
+      {% set test_registration = registration.id|string in test_registration_ids|default([]) %}
+      {% set qr_auto = named_qr and enrollment and enrollment.submitted_data and enrollment.submitted_data.get('_qr_auto') %}
       <article id="registration-{{ registration.id }}" class="scroll-mt-6 rounded-lg border border-slate-200 p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="font-semibold text-slate-900">申請 {{ loop.revindex }}</p>
+          <p class="font-semibold text-slate-900">申請 {{ loop.revindex }}{% if named_qr %}　個別QR{% if qr_auto %}・自動承認{% endif %}{% endif %}{% if test_registration %}　テスト登録{% endif %}</p>
           <span class="rounded-full px-3 py-1 text-xs font-semibold {% if registration.status == 'completed' %}bg-emerald-50 text-emerald-700{% elif registration.status == 'pending_review' %}bg-amber-50 text-amber-700{% elif registration.status in ['rejected', 'expired', 'cancelled'] %}bg-rose-50 text-rose-700{% else %}bg-slate-100 text-slate-600{% endif %}">
             {{ registration_status_labels.get(registration.status, registration.status) }}
           </span>
@@ -149,7 +189,23 @@
         <p class="mt-3 text-sm font-semibold">{{ '在園児の保護者登録' if guardian_only else ('共通QRからの初回申請' if public_application else '初回入力の依頼') }}：{{ enrollment.child_name }}さん</p>
         {% if enrollment.child_id %}<a href="/children/{{ enrollment.child_id }}" class="mt-2 inline-block text-sm text-indigo-700 underline">現在の園児・家族情報を確認</a>{% endif %}
         {% if enrollment.submitted_data %}
-        {% if guardian_only %}
+        {% set original = guardian_prefill_values(enrollment) if named_qr and guardian_only else {} %}
+        {% if named_qr and guardian_only %}
+        {% if qr_auto %}
+        {% if registration.status == 'approved' %}<p class="mt-3 rounded bg-emerald-50 p-3 text-sm text-emerald-800" role="status">パスワード設定の案内メールの送信を受け付けました。園での登録承認は不要です。</p>{% endif %}
+        {% if not test_registration and enrollment.submitted_data.get('_qr_contact_changes') %}
+        <p class="mt-2 text-sm text-slate-600">連絡先の変更は自動では台帳に反映されません。{% if registration.status == 'completed' %}「プロフィール変更申請」で変更内容をご確認ください。{% elif registration.status == 'approved' %}パスワード設定後に「プロフィール変更申請」で確認できます。{% endif %}</p>
+        {% endif %}
+        {% elif registration.status == 'approved' %}
+        <p class="mt-3 rounded bg-emerald-50 p-3 text-sm text-emerald-800" role="status">承認しました。{% if not test_registration %}対象園児の閲覧を許可し、{% endif %}パスワード設定の案内メールの送信を受け付けました。</p>
+        {% elif registration.status == 'rejected' %}
+        <p class="mt-3 rounded bg-slate-50 p-3 text-sm text-slate-700" role="status">申請を却下しました。提出内容は台帳に反映されません。</p>
+        {% endif %}
+        <h3 class="mt-3 font-semibold text-slate-900">提出内容の確認</h3>
+        <p class="mt-2 break-words text-sm">招待先　{{ original.get('g1_last_name', '') }} {{ original.get('g1_first_name', '') }}（{{ original.get('g1_relationship', '') }}）　{{ registration.email_normalized_snapshot }}</p>
+        {% if test_registration %}<p class="mt-2 rounded bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">テスト登録です。提出した変更は園児台帳に反映されません。</p>{% endif %}
+        <p class="mt-2 text-sm text-slate-600">招待時の台帳からの変更箇所は黄色で示します。{% if not test_tagged and not test_registration and registration.status == 'pending_review' %}承認すると保護者本人の情報を台帳に反映し、対象園児の情報を閲覧できるようにします。園児情報やご家庭の共通情報は変わりません。{% endif %}</p>
+        {% elif guardian_only %}
         <p class="mt-2 text-sm text-slate-600">招待先と保護者本人・園児の対応、入力内容を確認してください。承認すると保護者本人の情報だけを反映します。園児情報・家族共通の住所や電話は変更しません。</p>
         {% else %}
         {% if enrollment.child_id and enrollment.source_snapshot is not none and not public_application %}<p class="mt-2 text-sm text-amber-800">旧形式の提出内容です。提出時の項目を表示し、従来の対象範囲で承認します。園児・家族共通情報も含めて確認してください。</p>{% endif %}
@@ -157,11 +213,18 @@
         {% endif %}
         <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
           {% for key, label in (guardian_enrollment_field_labels if guardian_only else enrollment_field_labels).items() %}
-          <div class="min-w-0 rounded bg-slate-50 px-3 py-2"><dt class="text-slate-500">{{ label }}</dt><dd class="mt-1 whitespace-pre-wrap break-words">{{ enrollment.submitted_data.get(key) or '未入力' }}</dd></div>
+          {% set value = enrollment.submitted_data.get(key) %}
+          {% set changed = original and value and original.get(key, '')|trim != value %}
+          <div class="min-w-0 rounded {{ 'bg-amber-50' if changed else 'bg-slate-50' }} px-3 py-2">
+            <dt class="text-slate-500">{{ label.removeprefix('保護者・') if named_qr else label }}</dt>
+            <dd class="mt-1 whitespace-pre-wrap break-words">{{ value or '未入力' }}</dd>
+            {% if changed %}<dd class="mt-1 break-words text-xs text-amber-900">台帳　{{ original.get(key) or '未入力' }}</dd>
+            {% elif not value and original.get(key) %}<dd class="mt-1 break-words text-xs text-slate-600">台帳の値を維持します</dd>{% endif %}
+          </div>
           {% endfor %}
         </dl>
-        {% if enrollment.applied_at %}<p class="mt-3 text-sm text-emerald-700">園児・家族・保護者アカウントに反映済みです。<a class="underline" href="/children/{{ enrollment.child_id }}">園児情報を見る</a></p>{% endif %}
-        {% else %}<p class="mt-2 text-sm text-slate-500">保護者の初回入力を待っています。</p>{% endif %}
+        {% if enrollment.applied_at and not test_registration and not qr_auto %}<p class="mt-3 text-sm text-emerald-700">{{ '保護者本人の情報を反映済みです。' if named_qr else '園児・家族・保護者アカウントに反映済みです。' }}<a class="underline" href="/children/{{ enrollment.child_id }}">園児情報を見る</a></p>{% endif %}
+        {% elif registration.status not in ['cancelled', 'rejected', 'expired'] %}<p class="mt-2 text-sm text-slate-500">保護者の初回入力を待っています。</p>{% endif %}
         {% else %}
         <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
           <div class="rounded bg-slate-50 px-3 py-2"><dt class="text-slate-500">保護者氏名</dt><dd class="mt-1 font-semibold">{{ '未確認' if not registration.submitted_at else ('一致' if registration.guardian_name_matched else '不一致') }}</dd></div>
@@ -169,8 +232,41 @@
           <div class="rounded bg-slate-50 px-3 py-2"><dt class="text-slate-500">生年月日</dt><dd class="mt-1 font-semibold">{{ '未確認' if not registration.submitted_at else ('一致' if registration.child_birth_date_matched else '不一致') }}</dd></div>
         </dl>
         {% endif %}
-        {% if registration.status == 'pending_review' %}
+        {% if registration.status == 'pending_review' and test_tagged and not test_registration %}
+        <p class="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">テスト指定前の申請です。テスト用に指定している間は承認できません。<a href="#test-registration" class="underline">テスト登録の設定へ</a></p>
+        {% elif registration.status == 'pending_review' %}
         {% set saved_review = review_values|default({}) if (review_values|default({})).get("registration_id") == registration.id|string else {} %}
+        {% if named_qr %}
+        {% set rejecting = saved_review.get('decision') == 'reject' %}
+        {% set review_path = '/parent-accounts/' ~ account.id ~ '/authentication/registrations/' ~ registration.id ~ '/review' %}
+        <div class="mt-4 border-t border-slate-200 pt-4" data-named-qr-review>
+          <form method="post" action="{{ review_path }}" autocomplete="off" {% if rejecting %}hidden{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <input type="hidden" name="decision" value="approve">
+            <label class="flex items-start gap-2 text-sm font-semibold text-slate-800">
+              <input type="checkbox" name="enrollment_confirmed" value="yes" class="mt-1" required>
+              招待先のメールアドレス、園児と保護者の関係、提出内容を確認しました。
+            </label>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button type="submit" disabled class="rounded bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">承認</button>
+              <button type="button" data-open-rejection class="rounded border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">却下</button>
+              <a href="/parent-accounts/" class="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">確認を保留</a>
+            </div>
+          </form>
+          <form method="post" action="{{ review_path }}" autocomplete="off" {% if not rejecting %}hidden{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <input type="hidden" name="decision" value="reject">
+            <label class="block text-sm font-semibold text-slate-700">却下理由（必須）
+              <textarea name="reason" required maxlength="500" rows="2" class="mt-2 w-full rounded border border-slate-300 px-3 py-2">{{ saved_review.get('reason', '') if rejecting else '' }}</textarea>
+            </label>
+            <p class="mt-2 text-sm text-slate-600">却下すると、提出内容は台帳に反映されません。</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="submit" class="rounded border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">却下を確定</button>
+              <button type="button" data-cancel-rejection class="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">確認に戻る</button>
+            </div>
+          </form>
+        </div>
+        {% else %}
         <form class="mt-4 border-t border-slate-200 pt-4" method="post" action="/parent-accounts/{{ account.id }}/authentication/registrations/{{ registration.id }}/review">
           <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
           {% if public_application %}
@@ -193,6 +289,7 @@
           </div>
         </form>
         {% endif %}
+        {% endif %}
       </article>
       {% endfor %}
     </div>
@@ -201,7 +298,7 @@
     {% endif %}
   </section>
 
-  {% if lifecycle.code == 'active' %}
+  {% if lifecycle.code == 'active' and not test_cycle %}
   <section class="grid gap-4 lg:grid-cols-2">
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 class="text-lg font-bold text-slate-900">パスワード再設定</h2>
@@ -224,4 +321,7 @@
     {% else %}<li class="text-slate-500">まだ記録はありません。</li>{% endfor %}</ul>
   </section>
 </div>
+{% endblock %}
+{% block body_end %}
+{% if named_qr_registrations %}<script src="{{ static_asset_url('js/parent-named-qr-review.js') }}" defer></script>{% endif %}
 {% endblock %}

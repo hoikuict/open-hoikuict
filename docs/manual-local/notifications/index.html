@@ -1,0 +1,100 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>保護者通知 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">保護者通知</h1>
+<p>現在の業務通知は、職員が出欠確認から送る <strong>「出欠確認のお願い」</strong> が対象です。アプリ内通知に加え、保護者本人が選んだWeb Push・メールで知らせます。お知らせ・アンケート・日次連絡の更新を一律に自動配信する機能ではありません。</p>
+<p>保護者向けの平易な手順は、<a href="/manual-guide-preview/#article/parent-app-notifications-android">Androidで通知を受け取る</a>・<a href="/manual-guide-preview/#article/parent-app-notifications-iphone">iPhoneで通知を受け取る</a>を参照してください。<a href="/manual/spec-decisions/#sd-024">作成・確認範囲</a>。</p>
+<h2 id="_2">受け取り方を選ぶ</h2>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>利用条件</th>
+<th>確認する場所</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>アプリ内通知</td>
+<td>対象園児に紐付いた有効な保護者アカウント</td>
+<td>保護者ポータル</td>
+</tr>
+<tr>
+<td>Web Push</td>
+<td>サーバーのWeb Push設定、本人の端末登録、ブラウザー許可、プッシュ利用設定</td>
+<td>保護者の「通知設定」 <code>/parent-portal/push-settings</code></td>
+</tr>
+<tr>
+<td>メール</td>
+<td>メール配送設定、登録メールアドレス、本人がメール通知を有効化</td>
+<td>同じ通知設定画面</td>
+</tr>
+</tbody>
+</table>
+<p>メールだけの受信、プッシュとの併用もできます。既存アカウントのメール通知設定は初期値OFFです。業務メール通知の受信設定と、登録・パスワード設定に必要な認証メールは別です。</p>
+<h2 id="_3">保護者が端末を登録する</h2>
+<ol>
+<li>施設URLで保護者ポータルへログインし、「通知設定」を開きます。</li>
+<li>「この端末で通知を受け取る」を押し、ブラウザーの通知を許可します。</li>
+<li>「この端末は登録済み」を確認します。</li>
+<li>「プッシュ通知を利用する」をオンにして保存します。</li>
+<li>「この端末へテスト通知を送る」で表示とタップ後の遷移を確認します。</li>
+</ol>
+<p>テスト通知は操作中の本人端末1台だけが対象で、出欠記録を変更しません。送信は60秒に1回・1日10回まで、期限は5分です。端末側の準備は<a href="/manual/parent-push-production-setup/">本番設定・テスト手順</a>、端末ごとの記録は<a href="/manual/parent-push-real-device-test/">実機確認手順</a>を使います。</p>
+<h2 id="_4">園が確認依頼を送る</h2>
+<p>出欠確認で対象児を確認し、確認依頼の操作を行います。通知先は有効なアカウントと現在の園児リンクから決まります。送信前にも受信設定・宛先・認可・期限を確認し、取り消された権限や期限切れ通知を配送しない仕組みです。</p>
+<p>配送はキューを介して行い、再試行と履歴を保存します。メール配送は既存のメールworkerを使います。通知サービスの受付、端末への表示、通知のクリック、園児の出欠確認はそれぞれ別の状態です。</p>
+<h2 id="_5">届かない場合</h2>
+<table>
+<thead>
+<tr>
+<th>症状</th>
+<th>最初に確認すること</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>端末登録できない</td>
+<td>HTTPSの施設URL、ブラウザーの許可、対応する端末の利用方法</td>
+</tr>
+<tr>
+<td>登録済みなのに届かない</td>
+<td>プッシュ利用設定、現在端末の購読、アカウントの有効状態、明示的なログアウトの有無</td>
+</tr>
+<tr>
+<td>メールだけ届かない</td>
+<td>メール受信設定、登録アドレス、迷惑メール、SMTP配送履歴</td>
+</tr>
+<tr>
+<td>通知をタップするとログインが必要</td>
+<td>アプリまたは前段のCloudflare Accessの認証期限</td>
+</tr>
+<tr>
+<td>サービス受付済みなのに表示がない</td>
+<td>OSの通知設定と実際の表示。受付済みは表示保証ではない</td>
+</tr>
+</tbody>
+</table>
+<p>明示的なログアウトは現在端末の購読を無効化します。セッションの期限切れだけでは購読を無効化しません。届かないことが業務判断へ影響する場合は電話などの代替連絡を使います。</p>
+<p>サーバー担当者は<a href="/manual/parent-push-production-setup/">Web Push本番設定</a>、配送モデルや保持条件は<a href="/manual/parent-push-notification-spec/">プッシュ通知仕様</a>、メール追加の範囲は<a href="/manual/spec-improvements-2026-09-11/">9月11日の変更</a>を参照してください。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

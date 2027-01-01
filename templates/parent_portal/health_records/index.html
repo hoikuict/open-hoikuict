@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% from "parent_portal/health_records/_components.html" import icon, disc, badge, day, name %}
+{% block title %}健診・予防接種 | 保護者アプリ{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-health-records.css') }}">
+  <script src="{{ static_asset_url('js/parent-health-records.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="parent-health stack" data-step="{{ step }}" data-filter="{{ filter_type }}"
+     data-list="{{ base_url }}" data-owner="{{ current_parent_user.id }}">
+  {% if errors.form %}
+    <p class="notice error" tabindex="-1" role="alert">{{ errors.form }}</p>
+  {% endif %}
+  {% if step == 'choose' %}
+    <section class="panel stack">
+      <h1>健診・予防接種</h1>
+      {% if children %}
+        <p>記録を見たいお子さまを選んでください。</p>
+        {% for item in children %}
+          <a class="pick between" href="/parent-portal/children/{{ item.id }}/health-records">{{ item.full_name }}{{ icon('arrow') }}</a>
+        {% endfor %}
+      {% else %}
+        <p>このアカウントに登録されているお子さまがいません。園にご確認ください。</p>
+      {% endif %}
+      <a class="link" href="/parent-portal/">保護者ホームへ</a>
+    </section>
+  {% else %}
+    {% set query = '?filter=' ~ filter_type %}
+    {% set list_url = base_url ~ query %}
+    {% if step == 'list' %}
+      {% include "parent_portal/health_records/_list.html" %}
+    {% else %}
+      {% set check = r.type == 'check' %}
+      {% set type_label = '健診' if check else '予防接種' %}
+      {% set kind_label = '健診の種類' if check else 'ワクチンの種類' %}
+      {% set day_label = '受診日' if check else '接種日' %}
+      {% set place_label = '受診した場所' if check else '接種した場所' %}
+      {% set record_url = base_url ~ '/' ~ r.id if r.id else '' %}
+      {% set return_url = record_url ~ query if r.id else list_url %}
+      {% if step in ('edit', 'review') %}
+        {% set form_url = (record_url ~ '/edit' if r.id else base_url ~ '/new/' ~ r.type) ~ query %}
+        <form method="post" action="{{ form_url }}" class="stack" id="record-form" novalidate autocomplete="off">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+          <input type="hidden" name="revision" value="{{ revision }}">
+          <div class="pagehead">
+            {% if step == 'edit' %}
+              <a class="link" href="{{ return_url }}">{{ icon('back') }}{{ '詳細へ' if r.id else '一覧へ' }}</a>
+            {% endif %}
+            <div class="row">
+              {{ disc(r.type) }}
+              <h1>{{ type_label }}{{ 'の記録を確認' if step == 'review' else 'の記録を修正' if r.id else 'を記録' }}</h1>
+            </div>
+            <p class="sub">{{ child.full_name }} さん</p>
+          </div>
+          {% if step == 'edit' %}
+            {% include "parent_portal/health_records/_edit.html" %}
+          {% else %}
+            {% include "parent_portal/health_records/_review.html" %}
+          {% endif %}
+        </form>
+        <dialog aria-labelledby="discard-title" aria-describedby="discard-description" id="discard">
+          <h2 id="discard-title">入力をやめますか？</h2>
+          <p id="discard-description">保存していない内容は消えます。保存済みの記録は変わりません。</p>
+          <div class="actions">
+            <button type="button" class="btn" autofocus>入力を続ける</button>
+            <a class="btn danger" href="{{ return_url }}">破棄して戻る</a>
+          </div>
+        </dialog>
+      {% elif step == 'detail' %}
+        <div class="pagehead">
+          <a class="link" href="{{ list_url }}">{{ icon('back') }}一覧へ</a>
+          <div class="between"><h1>{{ type_label }}の記録詳細</h1>{{ badge(r.share) }}</div>
+        </div>
+        {% if notice %}<p class="notice success" role="status">{{ notice }}</p>{% endif %}
+        {% include "parent_portal/health_records/_summary.html" %}
+        <div class="actions">
+          <a href="{{ record_url }}/edit{{ query }}" class="btn primary">{{ icon('edit') }}記録を修正</a>
+          <a href="{{ record_url }}/cancel{{ query }}" class="btn danger">記録を取り消す</a>
+        </div>
+        {% if not check %}
+          <a class="btn" href="{{ base_url }}/new/vax?same_day={{ r.id }}&amp;filter={{ filter_type }}">{{ icon('plus') }}同じ日の接種を追加</a>
+        {% endif %}
+      {% elif step == 'cancel' %}
+        <section class="panel stack">
+          <h1>記録を取り消しますか？</h1>
+          <p>{{ child.full_name }} さん<br>{{ day(r.date) }}　{{ name(r) }}{% if not check and r.dose %}　{{ r.dose }}{% endif %}</p>
+          <p>一覧からこの記録が消えます。{% if r.share %}園での共有も終了します。すでに読まれた内容は取り戻せません。{% endif %}</p>
+          <form method="post" action="{{ record_url }}/cancel{{ query }}" class="actions">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <input type="hidden" name="revision" value="{{ revision }}">
+            <input type="hidden" name="confirmation" value="{{ confirmation }}">
+            <a class="btn" href="{{ return_url }}">取り消さず戻る</a>
+            <button class="btn danger" name="action" value="cancel">記録を取り消す</button>
+          </form>
+        </section>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

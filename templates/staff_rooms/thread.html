@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}スレッド詳細 | open-hoikuict{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static_asset_url('css/timeline-layout.css') }}"><link rel="stylesheet" href="{{ static_asset_url('css/timeline-photos.css') }}"><script src="{{ static_asset_url('js/timeline-photos.js') }}" defer></script><link rel="stylesheet" href="{{ static_asset_url('css/timeline-search.css') }}"><script src="{{ static_asset_url('js/timeline-search.js') }}" defer></script><script src="{{ static_asset_url('js/staff-timeline.js') }}" defer></script><script src="{{ static_asset_url('js/staff-timeline-search.js') }}" defer></script>{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-4xl space-y-4">
-  <a href="/staff-rooms/" class="inline-block font-semibold text-indigo-700 underline">連絡タイムラインに戻る</a>
+<div id="timeline-root" data-timeline-standalone class="mx-auto max-w-4xl space-y-4">
+  <a href="/staff-rooms/?q={{ search_query|urlencode }}" class="inline-block font-semibold text-indigo-700 underline">連絡タイムラインに戻る</a>
   <div id="thread-panel">{% include "staff_rooms/_thread_panel.html" %}</div>
 </div>
 {% endblock %}

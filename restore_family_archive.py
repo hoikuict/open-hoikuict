@@ -1,6 +1,7 @@
-"""Recognize the approved additive archive, plan, fee and billing migrations."""
+"""Recognize approved additive migrations on isolated restore copies."""
 
 from contextlib import closing
+import os
 import re
 import sqlite3
 
@@ -15,7 +16,10 @@ SPEC_COLUMNS = {
         "reason": "VARCHAR", "previous_status": "VARCHAR", "actor_user_id": "CHAR(32)",
     },
 }
-SHARING_COLUMNS = {"child_observation_logs": {"visibility": "VARCHAR", "shared_staff_ids": "JSON"}}
+NULLABLE_ADDITIONS = {
+    "spec25": ("child_observation_logs", {"visibility": "VARCHAR", "shared_staff_ids": "JSON"}),
+    "guardian_monitor": ("guardian_terminal_status", {"hidden_at": "DATETIME"}),
+}
 WEEKLY_COLUMNS = {"weekly_sheet": "JSON", "weekly_sheet_key": "VARCHAR"}
 WEEKLY_INDEXES = {
     "uq_weekly_sheet_key": "CREATE UNIQUE INDEX uq_weekly_sheet_key ON plan_documents(weekly_sheet_key) WHERE weekly_sheet_key IS NOT NULL",
@@ -36,11 +40,11 @@ FEE_COLUMNS = {
     "extended_care_charges": {"fee_breakdown_json": "TEXT"},
 }
 BANK_COLUMNS = {
-    "billing_settings": {
-        "verified_at": "DATETIME", "verified_by": "VARCHAR",
-        "verification_digest": "VARCHAR(64)", "contract_config": "JSON",
-    },
+    "billing_settings": {"verified_at": "DATETIME", "verified_by": "VARCHAR", "verification_digest": "VARCHAR(64)"},
     "billing_cycles": {"bank_review_required": "BOOLEAN NOT NULL DEFAULT 0"},
+}
+DEBIT_CONTRACT_COLUMNS = {
+    "billing_settings": {"contract_config": "JSON"},
     "family_billing_profiles": {"debit_contracts": "JSON"},
     "billing_claims": {"bank_review_required": "BOOLEAN DEFAULT 0 NOT NULL"},
     "zengin_exports": {"contract_id": "INTEGER REFERENCES billing_settings(id)", "result_file_hash": "VARCHAR(64)"},
@@ -50,6 +54,41 @@ BANK_COLUMNS = {
 def _tokens(sql):
     # Whitespace outside literals is immaterial. Preserve literal contents and constraints.
     return re.findall(r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|\w+|[^\s]", sql or "")
+
+
+# November's SQLite ALTER statements produce different DDL than create_all.
+# Match complete, known definitions only. Missing columns, modified defaults
+# or foreign keys, and additional constraints must not become interchangeable.
+_MEETING_BASE = """CREATE TABLE meeting_notes (
+    id INTEGER NOT NULL, title VARCHAR NOT NULL, content BLOB, search_text VARCHAR,
+    created_by VARCHAR, updated_by VARCHAR, created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL, """
+_ACTION_BASE = """CREATE TABLE plan_document_actions (
+    id INTEGER NOT NULL, document_id INTEGER NOT NULL, document_type VARCHAR NOT NULL,
+    action VARCHAR NOT NULL, comment VARCHAR, actor_ref VARCHAR NOT NULL, actor_name VARCHAR, """
+_WORKFLOW_DDL = {
+    "meeting_notes": (
+        _MEETING_BASE + "lifecycle_status VARCHAR NOT NULL, lifecycle_version INTEGER NOT NULL, PRIMARY KEY (id))",
+        _MEETING_BASE + "lifecycle_status VARCHAR NOT NULL DEFAULT 'active', "
+        "lifecycle_version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id))",
+    ),
+    "plan_document_actions": (
+        _ACTION_BASE + "revision_id INTEGER, created_at DATETIME NOT NULL, PRIMARY KEY (id), "
+        "FOREIGN KEY(document_id) REFERENCES plan_documents (id), "
+        "FOREIGN KEY(revision_id) REFERENCES plan_revisions (id))",
+        _ACTION_BASE + "created_at DATETIME NOT NULL, revision_id INTEGER REFERENCES plan_revisions(id), "
+        "PRIMARY KEY (id), FOREIGN KEY(document_id) REFERENCES plan_documents (id))",
+    ),
+}
+
+
+def _workflow_layout(row):
+    kind, name, table, sql = row
+    if kind == "table" and name == table and name in _WORKFLOW_DDL:
+        fresh, upgraded = _WORKFLOW_DDL[name]
+        if _tokens(sql) in (_tokens(fresh), _tokens(upgraded)):
+            return kind, name, table, fresh
+    return row
 
 
 def _archive_schema():
@@ -119,14 +158,15 @@ def _spec_schema():
         }
 
 
-def _sharing_project(rows):
+def _nullable_columns_project(rows, table, columns):
+    """Accept a complete set of nullable columns without defaults or constraints."""
     normalized, found = [], set()
     for row in rows:
-        if row[0] != "table" or row[1] not in SHARING_COLUMNS:
+        if row[:3] != ("table", table, table):
             normalized.append(row)
             continue
         tokens = _tokens(row[3])
-        for name, kind in SHARING_COLUMNS[row[1]].items():
+        for name, kind in columns.items():
             if name not in tokens:
                 continue
             index = tokens.index(name)
@@ -141,7 +181,7 @@ def _sharing_project(rows):
                 return None
             found.add(name)
         normalized.append((*row[:3], " ".join(tokens)))
-    if found and found != set(SHARING_COLUMNS["child_observation_logs"]):
+    if found and found != set(columns):
         return None
     return normalized, bool(found)
 
@@ -225,20 +265,19 @@ def _bank_log_schema():
     return _indexed_schema((BillingSettingChangeLog,))
 
 
-def _bank_project(rows):
-    """The public upgrade adds all nine billing fields and the complete audit table together."""
-    logs = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "billing_setting_change_logs"}
+def _bank_project(rows, columns, logs=None):
+    """Recognize each complete billing migration, preserving all unrelated constraints."""
     if logs and logs != _bank_log_schema():
         return None
     normalized, found = [], set()
     for row in rows:
-        if row[:3] in logs:
+        if logs and row[:3] in logs:
             continue
-        if row[0] != "table" or row[1] not in BANK_COLUMNS:
+        if row[0] != "table" or row[1] not in columns:
             normalized.append(row)
             continue
         tokens = _tokens(row[3])
-        for name, kind in BANK_COLUMNS[row[1]].items():
+        for name, kind in columns[row[1]].items():
             if name not in tokens:
                 continue
             # create_all emits a table-level FK; SQLite ADD COLUMN uses an inline FK.
@@ -269,10 +308,10 @@ def _bank_project(rows):
                 return None
             found.add((row[1], name))
         normalized.append((*row[:3], " ".join(tokens)))
-    expected = {(table, name) for table, fields in BANK_COLUMNS.items() for name in fields}
+    expected = {(table, name) for table, fields in columns.items() for name in fields}
     if found and found != expected:
         return None
-    if bool(logs) != bool(found):
+    if logs is not None and bool(logs) != bool(found):
         return None
     return normalized, bool(found)
 
@@ -309,14 +348,43 @@ def _parent_contact_schema():
 
 
 def _project(rows):
-    bank = _bank_project(rows)
+    private = private_features(rows)
+    if private is None:
+        return None
+    rows = [row for row in rows if not row[2].startswith("ext_")]
+    rows = [_workflow_layout(row) for row in rows]
+    logs = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "billing_setting_change_logs"}
+    bank = _bank_project(rows, BANK_COLUMNS, logs)
     if bank is None:
         return None
     rows, has_bank = bank
+    contracts = _bank_project(rows, DEBIT_CONTRACT_COLUMNS)
+    if contracts is None:
+        return None
+    rows, has_contracts = contracts
+    if has_contracts and not has_bank:
+        # A database with contract routing cannot predate the verification tables.
+        return None
     retries = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "billing_retries"}
-    if retries and (not has_bank or retries != _billing_retry_schema()):
+    if retries and (not has_contracts or retries != _billing_retry_schema()):
         return None
     rows = [row for row in rows if row[2] != "billing_retries"]
+    # Both records and their history were introduced together. Never turn a
+    # missing history table (or a missing index) into an empty legacy upgrade.
+    health_tables = {"parent_health_records", "parent_health_record_events"}
+    health = {row[:3]: _tokens(row[3]) for row in rows if row[2] in health_tables}
+    if health and health != _parent_health_schema():
+        return None
+    rows = [row for row in rows if row[2] not in health_tables]
+    rehearsal_rows = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "parent_test_registrations"}
+    if rehearsal_rows and rehearsal_rows != _parent_test_registration_schema():
+        return None
+    rows = [row for row in rows if row[2] != "parent_test_registrations"]
+    qr_schema = _named_qr_schema()
+    qr_rows = {row[:3]: _tokens(row[3]) for row in rows if row[2] == "parent_named_qrs"}
+    if qr_rows and qr_rows != qr_schema:
+        return None
+    rows = [row for row in rows if row[2] != "parent_named_qrs"]
     expected_handwriting = _handwriting_schema()
     tables = {key[2] for key in expected_handwriting}
     handwriting = {row[:3]: _tokens(row[3]) for row in rows if row[2] in tables}
@@ -353,10 +421,14 @@ def _project(rows):
     if monthly is None:
         return None
     rows, has_monthly = monthly
-    sharing = _sharing_project(rows)
-    if sharing is None:
-        return None
-    rows, has_sharing = sharing
+    nullable_features = set()
+    for feature, (table, columns) in NULLABLE_ADDITIONS.items():
+        projected = _nullable_columns_project(rows, table, columns)
+        if projected is None:
+            return None
+        rows, present = projected
+        if present:
+            nullable_features.add(feature)
     expected = _spec_schema()
     additions = {row[:3]: _tokens(row[3]) for row in rows if row[:3] in expected}
     found = set()
@@ -392,13 +464,53 @@ def _project(rows):
     archive = _archive_project(normalized)
     if archive is None:
         return None
-    return archive[0], {key for key, present in (
+    return archive[0], private | nullable_features | {feature for feature, present in (
         ("parent_contact_fields", contact_rows), ("weekly11", has_weekly),
         ("reflections", reflection_rows), ("family_care", has_care), ("archive", archive[1]),
-        ("spec24", has_spec), ("spec25", has_sharing), ("monthly27", has_monthly),
+        ("spec24", has_spec), ("monthly27", has_monthly),
         ("annual28", has_annual), ("fee_bands", has_fee), ("handwriting", handwriting),
-        ("billing_bank", has_bank), ("billing_retries", retries),
+        ("named_qr", qr_rows), ("parent_test_registration", rehearsal_rows),
+        ("billing_bank", has_bank), ("debit_contracts", has_contracts),
+        ("billing_retries", retries), ("parent_health", health),
     ) if present}
+
+
+def private_features(rows):
+    """Allow only complete generations in order, independently for each option."""
+    supplied = {row[:3]: _tokens(row[3]) for row in rows if row[2].startswith("ext_")}
+    found = set()
+    if not supplied:
+        return found
+    if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") != "1":
+        return None
+    from private_extensions.schema import model_groups
+
+    for name, generations in model_groups():
+        for generation, group in enumerate(generations):
+            expected = _indexed_schema(group)
+            if not supplied.keys() & expected.keys():
+                break
+            for key, tokens in expected.items():
+                if supplied.pop(key, None) != tokens:
+                    return None
+            found.add(f"private:{name}:{generation}")
+    # Also reject unconfigured extensions, extra indexes and skipped generations.
+    return None if supplied else found
+
+
+def _parent_health_schema():
+    from models import ParentHealthRecord, ParentHealthRecordEvent
+    return _indexed_schema((ParentHealthRecord, ParentHealthRecordEvent))
+
+
+def _parent_test_registration_schema():
+    from models import ParentTestRegistration
+    return _indexed_schema((ParentTestRegistration,))
+
+
+def _named_qr_schema():
+    from models import ParentNamedQR
+    return _indexed_schema((ParentNamedQR,))
 
 
 def _handwriting_schema():
@@ -435,7 +547,7 @@ def upgrade_copy(database, current_rows):
         rows = connection.execute(
             "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
         ).fetchall()
-        if rows == current_rows:
+        if rows == current_rows and private_features(rows) is not None:
             return
         if not compatible(rows, current_rows):
             raise ValueError("Unsupported restore schema")
@@ -450,6 +562,20 @@ def upgrade_copy(database, current_rows):
                     for name, kind in fields.items():
                         connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                 expected.update(_bank_log_schema())
+            if "debit_contracts" in missing:
+                for table, fields in DEBIT_CONTRACT_COLUMNS.items():
+                    for name, kind in fields.items():
+                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            if any(feature.startswith("private:") for feature in missing):
+                existing = {row[:3] for row in rows}
+                expected.update({row[:3]: row[3] for row in current_rows
+                                 if row[2].startswith("ext_") and row[:3] not in existing})
+            if "parent_health" in missing:
+                expected.update(_parent_health_schema())
+            if "parent_test_registration" in missing:
+                expected.update(_parent_test_registration_schema())
+            if "named_qr" in missing:
+                expected.update(_named_qr_schema())
             if "handwriting" in missing:
                 expected.update(_handwriting_schema())
             if "parent_contact_fields" in missing:
@@ -466,8 +592,8 @@ def upgrade_copy(database, current_rows):
                     for name, kind in fields.items():
                         connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                 expected.update(_spec_schema())
-            if "spec25" in missing:
-                for table, fields in SHARING_COLUMNS.items():
+            for feature, (table, fields) in NULLABLE_ADDITIONS.items():
+                if feature in missing:
                     for name, kind in fields.items():
                         connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
             if "monthly27" in missing:

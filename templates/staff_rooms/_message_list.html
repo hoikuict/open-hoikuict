@@ -1,9 +1,10 @@
+<span data-timeline-result data-query="{{ search_query|default('') }}" data-count="{{ messages|length }}" data-total="{{ total_messages|default(messages|length) }}" data-matched="{{ matched_messages|default(messages|length) }}" data-period="{{ timeline_period|default('all') }}" data-cursor="{{ next_cursor or '' }}" data-revision="{{ timeline_revision }}" hidden></span>
 {% if messages %}
   {% for message in messages %}
     {% include "staff_rooms/_message_card.html" %}
   {% endfor %}
 {% else %}
 <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
-  まだ親メッセージはありません。
+  {% if search_query %}該当する連絡がありません。言葉を短くするか、条件をクリアしてください。<br><button class="timeline-search-back" type="button" data-clear-timeline-search>条件をクリア</button>{% else %}まだ親メッセージはありません。{% endif %}
 </div>
 {% endif %}

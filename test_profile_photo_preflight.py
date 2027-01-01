@@ -1,4 +1,5 @@
 """Release checks using synthetic data and the application's security/backup paths."""
+from contextlib import closing
 from datetime import date
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +17,7 @@ from models import Child, ChildProfileChangeRequest, ChildSex, Family, Guardian,
 from profile_photos import normalize_photo, save_photo
 from routers import children
 from scripts.backup_runtime import BackupConfig, create_backup, verify_backup_set
+from test_backup_support import backup_directory  # noqa: F401
 from test_profile_photos import child_form, image_bytes, setup
 
 
@@ -99,7 +101,8 @@ def test_disallowed_image_decoders_are_never_entered(format, monkeypatch):
         normalize_photo(UploadFile(file=source, filename="renamed.jpg"))
 
 
-def test_old_schema_upgrade_and_photo_backup_restore(tmp_path, monkeypatch):
+def test_old_schema_upgrade_and_photo_backup_restore(backup_tmp_path, monkeypatch):
+    tmp_path = backup_tmp_path
     runtime = tmp_path / "runtime"
     runtime.mkdir()
     storage = runtime / "storage"
@@ -120,7 +123,7 @@ def test_old_schema_upgrade_and_photo_backup_restore(tmp_path, monkeypatch):
         child_id = child.id
     engine.dispose()
     # Reconstruct the exact pre-feature columns, retaining all prior row values.
-    with sqlite3.connect(main_db) as connection:
+    with closing(sqlite3.connect(main_db)) as connection, connection:
         connection.execute("ALTER TABLE children DROP COLUMN sex")
         connection.execute("ALTER TABLE children DROP COLUMN photo_id")
         connection.execute("ALTER TABLE guardians DROP COLUMN photo_id")
@@ -131,7 +134,7 @@ def test_old_schema_upgrade_and_photo_backup_restore(tmp_path, monkeypatch):
         guardian_columns = [row[1] for row in connection.execute("PRAGMA table_info(guardians)")]
     database.create_db_and_tables()
     database.create_db_and_tables()
-    with sqlite3.connect(main_db) as connection:
+    with closing(sqlite3.connect(main_db)) as connection:
         assert connection.execute('SELECT ' + ', '.join('"' + c + '"' for c in child_columns) + ' FROM children').fetchall() == before_child
         assert connection.execute('SELECT ' + ', '.join('"' + c + '"' for c in guardian_columns) + ' FROM guardians').fetchall() == before_guardian
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -146,7 +149,7 @@ def test_old_schema_upgrade_and_photo_backup_restore(tmp_path, monkeypatch):
         photo_id = child.photo_id
     engine.dispose()
     facility_db = runtime / "facility.sqlite"
-    with sqlite3.connect(facility_db) as connection:
+    with closing(sqlite3.connect(facility_db)) as connection, connection:
         from plan_docs.services.bunrei import _ensure_facility_table
         _ensure_facility_table(connection)
     config = BackupConfig(output_root=tmp_path / "backups", database_url=f"sqlite:///{main_db}", facility_db=facility_db, storage_root=storage, git_sha="a" * 40, app_image="test@sha256:" + "b" * 64, compose_sha256="c" * 64, quiesced=True, environment="test", cloudflared_image="cloudflared@sha256:" + "d" * 64, recovery_kit_ref="test-kit", actor_ref="test-operator", baseline_ref="test-baseline")
@@ -154,7 +157,7 @@ def test_old_schema_upgrade_and_photo_backup_restore(tmp_path, monkeypatch):
     assert verify_backup_set(backup)["status"] == "ok"
     restored = tmp_path / "restored.db"
     restored.write_bytes((Path(backup) / "db" / "hoikuict.db").read_bytes())
-    with sqlite3.connect(restored) as connection:
+    with closing(sqlite3.connect(restored)) as connection:
         assert connection.execute("SELECT sex, photo_id FROM children WHERE id = ?", (child_id,)).fetchone() == ("female", photo_id)
         assert connection.execute("SELECT content FROM profile_photos WHERE id = ?", (photo_id,)).fetchone()[0] == photo
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

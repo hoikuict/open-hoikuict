@@ -1,0 +1,106 @@
+#family-emergency { margin-bottom:16px; scroll-margin-top:145px; }
+#family-emergency .call-box { overflow:hidden; background:#fff; border:1px solid #cdd8e7; border-radius:12px; box-shadow:0 2px 3px #15273b06; }
+#family-emergency .call-head,
+#family-emergency .call-foot { display:flex; align-items:center; justify-content:space-between; gap:9px 12px; flex-wrap:wrap; }
+#family-emergency .call-head { padding:14px 18px 10px; }
+#family-emergency .call-head h3 { font-size:18px; font-weight:700; display:flex; align-items:center; gap:9px; flex-wrap:wrap; line-height:1.4; color:#14263c; }
+#family-emergency .call-head time { font-size:13px; font-weight:500; color:#58677b; }
+#family-emergency .call-box .source { color:#115b54; background:#dff4ed; font-size:13px; font-weight:700; border-radius:6px; padding:4px 10px; }
+#family-emergency .call-box .note { font-size:13px; color:#516479; margin:-2px 18px 10px; overflow-wrap:anywhere; }
+#family-emergency .call-box.changed { border-color:#e0b259; }
+#family-emergency .call-box.changed .source { color:#783c08; background:#ffedc2; }
+#family-emergency .call-box.unset .source { color:#374b75; background:#edf2ff; }
+#family-emergency .call-box .phone-list { list-style:none; margin:0 18px; padding:0; overflow-wrap:anywhere; }
+#family-emergency .phone-list li { display:flex; align-items:center; gap:12px; line-height:1.5; padding:9px 14px; }
+#family-emergency .phone-list li+li { border-top:1px solid #e6edf3; }
+#family-emergency .phone-list b { font-size:15px; font-weight:650; }
+#family-emergency .phone-list .rank { font-size:13px; font-weight:bold; background:#e9eff5; color:#385273; display:grid; place-items:center; border-radius:50%; width:24px; min-width:24px; height:24px; }
+#family-emergency .phone-list .num { font:600 17px/1.4 "Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:.02em; text-align:right; margin-left:auto; }
+#family-emergency .phone-list li:first-child { background:#eaf8f4; border-radius:8px; color:#115951; padding-block:12px; }
+#family-emergency .phone-list li:first-child+li { border:0; }
+#family-emergency .phone-list li:first-child .rank { background:#0b7265; color:#fff; }
+#family-emergency .phone-list li:first-child .num { font-size:22px; font-weight:bold; }
+#family-emergency .phone-list li:first-child b { font-size:17px; }
+#family-emergency .changed .phone-list:not(.secondary) li:first-child { background:#fff5d9; color:#723c05; }
+#family-emergency .changed .phone-list:not(.secondary) li:first-child .rank { background:#a45908; }
+#family-emergency .unset .phone-list li:first-child { background:#edf3fd; color:#314865; }
+#family-emergency .unset .phone-list li:first-child .rank { background:#466488; }
+#family-emergency .call-foot { border-top:1px solid #e2e8f0; margin-top:7px; padding:12px 18px; justify-content:flex-start; }
+#family-emergency .call-box details,
+#family-emergency .changes { padding:6px 18px 10px; font-size:14px; }
+:is(#family-emergency, #emergency-editor) summary { list-style:revert; }
+#family-emergency .call-box summary,
+#family-emergency .changes summary,
+#emergency-editor summary { color:#3f4c93; font-weight:550; }
+#family-emergency .call-box details[open]>summary { margin-bottom:8px; }
+#family-emergency .muted,
+#emergency-editor .muted { color:#586a7e; font-size:13px; }
+#family-emergency .info { font-size:14px; padding:10px 16px 20px; color:#45556c; }
+#family-emergency .changes { padding-left:0; margin-top:5px; }
+#family-emergency .changes article { padding:10px 0; border-bottom:1px solid #dce3eb; }
+#family-emergency .changes article p { overflow-wrap:anywhere; }
+:is(#family-emergency, #emergency-editor) .ecto { font-size:14px; font-weight:600; border-radius:7px; background:#fff; color:#354760; border:1px solid #bfcdda; line-height:1.5; padding:8px 13px; min-height:38px; }
+:is(#family-emergency, #emergency-editor) .ecto:hover { background:#f0f4fb; }
+:is(#family-emergency, #emergency-editor) .ecto.main { color:white; background:#4f46e5; border-color:#4f46e5; }
+:is(#family-emergency, #emergency-editor) .ecto.main:hover { background:#4338ca; }
+:is(#family-emergency, #emergency-editor) .ecto.link { border-color:transparent; color:#4338ca; text-decoration:underline; text-underline-offset:3px; padding-inline:4px; }
+:is(#family-emergency, #emergency-editor) .ecto.danger { color:#a3262d; }
+#emergency-editor { border:0; margin:auto; border-radius:16px; padding:0; background:#fff; width:min(720px,96vw); max-height:93dvh; color:#1e293b; box-shadow:0 22px 70px #07223d38; }
+#emergency-editor::backdrop { background:rgb(15 23 42/.44); }
+#emergency-editor .edit-body { padding:18px 24px 20px; }
+#emergency-editor .edit-head,
+#emergency-editor .edit-end { position:sticky; z-index:2; background:#fff; padding:15px 24px; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+#emergency-editor .edit-head { top:0; border-bottom:1px solid #dce4ef; }
+#emergency-editor .edit-head h2 { font-weight:bold; color:#182843; font-size:19px; }
+#emergency-editor .edit-end { bottom:0; justify-content:flex-end; border-top:1px solid #dce4ef; }
+#emergency-editor .edit-end small { margin-right:auto; font-size:13px; }
+#emergency-editor .edit-tab { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+#emergency-editor [aria-pressed=true] { background:#edf1ff; color:#3537a4; border-color:#949cef; }
+#emergency-editor [data-order-editor] li { border-radius:8px; border:1px solid #dbe4ee; padding:11px 12px; display:grid; grid-template-columns:27px minmax(0,1.05fr) minmax(0,1fr) auto; align-items:center; gap:10px; margin:10px 0; }
+#emergency-editor [data-order-editor] li::before { font:bold 15px/26px system-ui; text-align:center; background:#edf1fc; color:#404da6; border-radius:50%; width:26px; }
+#emergency-editor label { display:block; font-size:13px; font-weight:600; min-width:0; }
+#emergency-editor input { display:block; width:100%; background:white; border:1px solid #b5c4d5; border-radius:6px; color:#162941; padding:8px 10px; font-weight:400; font-size:16px; margin-top:3px; min-height:41px; }
+#emergency-editor [data-order-editor] li > div:last-child { display:flex; gap:5px; align-self:end; }
+#emergency-editor [data-order-editor] li > div:last-child button { padding:6px 8px; min-height:41px; }
+#emergency-editor [data-order-editor] li > div:last-child button:disabled { opacity:.38; }
+#emergency-editor .expl { font-size:14px; background:#eef6ff; border-radius:8px; padding:10px 12px; color:#2d4866; margin-bottom:10px; }
+#emergency-editor .error { background:#fff0f2; color:#9d1830; border-radius:8px; padding:10px 12px; font-size:14px; margin-top:8px; }
+#emergency-editor [aria-invalid=true] { border-color:#cb2543; outline-color:#cb2543; }
+#emergency-editor .oral-meta { display:flex; gap:10px; flex-wrap:wrap; margin:8px 0 12px; }
+#emergency-editor .oral-meta label:first-of-type { flex:1; min-width:160px; }
+#emergency-editor [data-order-editor] ol { list-style: none; padding: 0; counter-reset: order; }
+#emergency-editor [data-order-editor] li > div:first-child { display: contents; }
+#emergency-editor [data-order-editor] li::before { counter-increment: order; content: counter(order); }
+#emergency-editor [data-order-editor] li > div:last-child { margin-top: 0; }
+#emergency-editor [data-order-editor] { display: flex; flex-direction: column; align-items: flex-start; }
+#emergency-editor [data-order-editor] ol { width: 100%; }
+#emergency-editor [data-order-editor] details { order: 1; margin-top: 10px; }
+#emergency-editor [data-order-editor] button { border-radius: 7px; border: 1px solid #bfcdda; padding: 8px 10px; color: #354760; font-size: 14px; font-weight: 600; }
+#emergency-editor [data-order-editor] [data-remove] { color: #a3262d; }
+#emergency-editor .oral-meta button { align-self: end; }
+:is(#family-emergency, #emergency-editor) summary { cursor: pointer; }
+#emergency-status { font-size: 14px; padding: 8px 12px; margin: 8px 0; background: #eaf8f4; color: #115951; border-radius: 8px; }
+#emergency-status.error { background: #fff0f2; color: #9d1830; }
+@media (max-width: 720px) {
+  #family-emergency { scroll-margin-top:8px; }
+  #family-emergency .call-head { padding:12px; }
+  #family-emergency .call-foot { padding:10px 12px; }
+  #family-emergency .call-head h3 { font-size:17px; }
+  #family-emergency .call-box .note { margin-inline:12px; }
+  #family-emergency .call-box .phone-list { margin:0 10px; }
+  #family-emergency .phone-list li { padding:9px 8px; gap:7px; flex-wrap:wrap; }
+  #family-emergency .phone-list .num { font-size:16px; }
+  #family-emergency .phone-list li:first-child .num { font-size:18px; }
+  #family-emergency .phone-list li:first-child b { font-size:15px; }
+  #family-emergency .call-foot .ecto { font-size:13px; padding:8px; }
+  #emergency-editor .edit-body { padding:12px; }
+  #emergency-editor [data-order-editor] li { grid-template-columns:27px minmax(0,1fr); gap:6px; }
+  #emergency-editor [data-order-editor] li label:last-child,
+  #emergency-editor [data-order-editor] li > div:last-child { grid-column:2; }
+  #emergency-editor .edit-head,
+  #emergency-editor .edit-end { padding:10px 12px; gap:7px; }
+  #emergency-editor .edit-head h2 { font-size:16px; }
+  #emergency-editor .edit-end small { width:100%; }
+  #emergency-editor .edit-head small { font-size:12px; }
+  #emergency-editor [data-order-editor] li > div:last-child button { padding-inline:12px; }
+}

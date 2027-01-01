@@ -14,7 +14,6 @@ def main():
     os.chdir(root)
     sys.path.insert(0, str(root))
     os.environ.update(
-        PYTHON_DOTENV_DISABLED="1",
         HOIKUICT_ENV="development",
         HOIKUICT_DATABASE_URL="sqlite://",
         HOIKUICT_CSRF_ENFORCE="1",
@@ -27,11 +26,12 @@ def main():
     from sqlalchemy import event
     from sqlmodel import SQLModel, Session, create_engine
 
-    from auth import Role, StaffUser, get_current_staff_user
+    from auth import CurrentUser, Role, StaffUser, get_current_staff_user
     from csrf import CsrfTokenMiddleware, verify_csrf
     from database import get_session
     from models import User
     from routers import document_reviews, handwriting
+    from sidebar_preferences import MENU_IDS
 
     users = {
         "edit1": StaffUser(Role.CAN_EDIT, "架空職員 もり", uuid4()),
@@ -50,8 +50,13 @@ def main():
             raise HTTPException(403)
         return user
 
-    (root / "tmp").mkdir(exist_ok=True)
-    with TemporaryDirectory(prefix="handwriting-db-", dir=root / "tmp") as tmp:
+    @app.get("/api/staff/sidebar-preferences")
+    def menu(current_user: CurrentUser):
+        visible = [key for key in MENU_IDS if key != "families" or current_user.is_admin]
+        return {"user_id": current_user.staff_id, "version": 0, "custom": False,
+                "hidden": [], "order": visible, "allowed_ids": visible}
+
+    with TemporaryDirectory(prefix="handwriting-browser-") as tmp:
         document_reviews.UPLOAD_ROOT = Path(tmp) / "document_reviews"
         engine = create_engine("sqlite:///" + str(Path(tmp) / "test.db"),
                                connect_args={"check_same_thread": False})

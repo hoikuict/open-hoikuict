@@ -48,6 +48,10 @@
   {% block scripts %}{% endblock %}
   <script>
     (() => {
+      // The standalone calendar has its own staff logout form.
+      document.querySelector('form[action="/staff/logout"]')?.addEventListener("submit", () => {
+        try { sessionStorage.removeItem("hoikuict.sidebar.collapsedBy"); } catch {}
+      });
       const token = document.querySelector('meta[name="csrf-token"]')?.content || "";
       const addToken = (root) => {
         const selector = 'form[method="post" i], form[method="put" i], form[method="patch" i], form[method="delete" i]';

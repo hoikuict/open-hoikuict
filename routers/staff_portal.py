@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
@@ -21,6 +21,7 @@ from models import (
 from plan_docs.auth_adapter import _nursery_ref
 from parent_auth import list_pending_parent_registrations
 from plan_docs.contracts import DOCUMENT_TYPE_LABELS, DocumentType
+from plan_docs.models import daily_plan_title
 from plan_docs.services.reflection_reminders import panel_context as reflection_reminder_context
 from plan_docs.services.daily_plan_revisions import reopened_daily_ids
 from plan_docs.services.reflection_reviews import portal_items as reflection_portal_items
@@ -53,6 +54,18 @@ def _no_store(response):
     return response
 
 
+@router.get("/staff/server-alert", include_in_schema=False)
+def server_alert(request: Request):
+    # Only the paired worker supplies this per-request state, never a client header.
+    status = getattr(request.state, "hoiku_ha", None)
+    if status is None:
+        return _no_store(JSONResponse({}, status_code=404))
+    user = get_optional_current_staff_user(request)
+    if not user or not user.is_admin:
+        return _no_store(JSONResponse({}, status_code=403 if user else 401))
+    return _no_store(JSONResponse({key: status[key] for key in ("kind", "node", "at", "remaining")}))
+
+
 def _render_login_prompt(request: Request):
     current = local_now()
     response = templates.TemplateResponse(
@@ -65,6 +78,11 @@ def _render_login_prompt(request: Request):
         },
     )
     return _no_store(response)
+
+
+def _facility_items(request: Request, session: Session, user: User):
+    provider = (getattr(request.app.state, "facility_ui", None) or {}).get("portal_items")
+    return provider(request, session, user) if provider else ([], [])
 
 
 def _render_staff_home(
@@ -299,7 +317,11 @@ def _render_staff_home(
             {
                 "kind": "plan",
                 "kind_label": kind_label,
-                "title": document.title,
+                "title": (
+                    daily_plan_title(document.target_date, document.classroom_ref)
+                    if document.document_type == DocumentType.DAILY_PLAN.value and document.target_date
+                    else document.title
+                ),
                 "requester_name": document.owner_name,
                 "requested_at": document.updated_at,
                 "url": f"/plans/documents/{document.id}",
@@ -372,9 +394,19 @@ def _render_staff_home(
             approval_queue_items.append({"kind": "document_review", "kind_label": "文書の確認依頼",
                 "title": item.title, "requester_name": item.requested_by_name, "requested_at": item.created_at,
                 "url": f"/document-reviews/{item.id}"})
+    extra_attention = []
+    try:
+        extra_approvals, extra_attention = _facility_items(request, session, staff_user)
+        approval_queue_items.extend(extra_approvals)
+    except Exception:
+        session.rollback()
+        logger.exception("staff portal extension load failed")
+        attention_error = "要確認情報を取得できませんでした。再読み込みしてください。"
+        if current_user.is_admin:
+            approval_queue_errors.append("追加機能の承認依頼を取得できませんでした。")
     approval_queue_items.sort(key=lambda item: item["requested_at"], reverse=True)
 
-    attention_count = attendance_attention_count + survey_pending_count
+    attention_count = attendance_attention_count + survey_pending_count + len(extra_attention)
     assignment_names = list(dict.fromkeys(item.classroom.name for item in assignment_views))
     display_assignment_names = assignment_names[:3]
     assignment_remaining_count = max(len(assignment_names) - len(display_assignment_names), 0)
@@ -407,6 +439,7 @@ def _render_staff_home(
             "attention_count": attention_count,
             "attention_error": attention_error,
             "attention_url": "/staff/attention",
+            "extra_attention": extra_attention,
             "timeline_messages": timeline_messages,
             "timeline_error": timeline_error,
             "plan_notifications": plan_notifications,
@@ -443,6 +476,7 @@ def _render_staff_attention(
     error_message = ""
     attendance_items = []
     survey_items = []
+    extra_attention = []
 
     try:
         classrooms, _ = classroom_scope(
@@ -469,11 +503,12 @@ def _render_staff_attention(
             now,
             limit=None,
         )
+        _, extra_attention = _facility_items(request, session, staff_user)
     except Exception:
         logger.exception("staff attention page load failed", extra={"staff_user_id": str(staff_user.id)})
         error_message = "要確認情報を取得できませんでした。再読み込みしてください。"
 
-    attention_items = attendance_items + survey_items
+    attention_items = attendance_items + survey_items + extra_attention
     response = templates.TemplateResponse(
         request,
         "portal/attention.html",
@@ -486,6 +521,7 @@ def _render_staff_attention(
             "attention_count": len(attention_items),
             "attendance_attention_count": len(attendance_items),
             "survey_attention_count": len(survey_items),
+            "extra_attention": extra_attention,
             "attention_error": error_message,
             "show_all": show_all,
             "can_show_all": staff_user.staff_role == "admin",

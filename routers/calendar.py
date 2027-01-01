@@ -10,6 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from auth import (
@@ -21,6 +22,7 @@ from auth import (
     resolve_staff_principal,
     set_staff_cookies,
 )
+from calendar_birthday_service import birthday_item, calendar_birthdays, enrolled_children_statement
 from calendar_service import (
     CalendarContext,
     EventOccurrence,
@@ -60,10 +62,12 @@ from models import (
     Calendar,
     CalendarActivityKind,
     CalendarActivityLog,
+    CalendarBirthdayPreference,
     CalendarMember,
     CalendarMemberRole,
     CalendarType,
     CalendarUserPreference,
+    Child,
     Event,
     EventKind,
     EventLifecycleStatus,
@@ -515,6 +519,12 @@ def _main_fragment_context(
         start_date=start_date,
         end_date=end_date,
     )
+    birthday_info = calendar_birthdays(session, user.id, start_date, end_date)
+    birthday_map = defaultdict(list)
+    for item in birthday_info["items"]:
+        birthday_map[item["birthday"]].append(item)
+    for birthday, items in birthday_map.items():
+        day_map[birthday][0:0] = items
     dates = [start_date + timedelta(days=offset) for offset in range((end_date - start_date).days)]
     month_weeks = [dates[index : index + 7] for index in range(0, len(dates), 7)]
     return {
@@ -522,6 +532,7 @@ def _main_fragment_context(
         "dates": dates,
         "month_weeks": month_weeks,
         "day_map": day_map,
+        "birthday_info": birthday_info,
         "prev_anchor": shift_anchor_date(mode, anchor, -1),
         "next_anchor": shift_anchor_date(mode, anchor, 1),
         "today": local_today(user.timezone),
@@ -990,6 +1001,53 @@ def calendar_view(
             "current_user": user,
             **_main_fragment_context(session, user, mode=valid_mode, anchor=anchor),
         },
+    )
+
+
+@router.post("/calendar/birthdays/visibility", response_class=HTMLResponse)
+def toggle_birthday_visibility(
+    request: Request,
+    is_visible: bool = Form(...),
+    mode: str = Form("month"),
+    anchor_date: str = Form(""),
+    session: Session = Depends(get_session),
+):
+    user = _require_calendar_user(session, request)
+    user_id = user.id
+    try:
+        preference = session.get(CalendarBirthdayPreference, user_id)
+        if preference is None:
+            preference = CalendarBirthdayPreference(user_id=user_id)
+        preference.is_visible = is_visible
+        preference.updated_at = utc_now()
+        session.add(preference)
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="誕生日の表示設定を保存できませんでした。") from None
+    return templates.TemplateResponse(
+        request,
+        "calendar/_calendar_main.html",
+        {"request": request, "current_user": user,
+         **_main_fragment_context(session, user, mode=_valid_mode(mode), anchor=_anchor_date(anchor_date, user))},
+    )
+
+
+@router.get("/calendar/birthdays/{child_id}", response_class=HTMLResponse)
+def birthday_detail(
+    request: Request,
+    child_id: int,
+    year: int = Query(..., ge=1, le=9999),
+    session: Session = Depends(get_session),
+):
+    user = _require_calendar_user(session, request)
+    row = session.exec(enrolled_children_statement().where(Child.id == child_id)).first()
+    item = birthday_item(row, year) if row else None
+    if item is None:
+        raise HTTPException(status_code=404, detail="誕生日が見つかりません。")
+    return templates.TemplateResponse(
+        request, "calendar/_birthday_detail.html",
+        {"request": request, "current_user": user, "birthday": item},
     )
 
 

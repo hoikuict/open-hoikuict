@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from 'parent_auth/_trial_forms.html' import fields, cancel with context %}
+{% set auth_url = '/parent-accounts/' ~ trial.account_id ~ '/authentication' %}
+{% set endpoint = auth_url ~ '/trial' %}
+{% set review = trial.state == 'pending_review' %}
+{% set active_paper = trial.state in ['issued','filling'] %}
+{% set paper = trial.paper if active_paper else none %}
+{% block title %}【テスト用】個別QR登録{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-named-qr.css') }}">
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-test-registration.css') }}">
+  {% if paper %}<link rel="stylesheet" href="{{ static_asset_url('css/parent-named-qr-paper.css') }}">{% endif %}
+  <link rel="stylesheet" href="{{ static_asset_url('css/parent-practice.css') }}">
+  <script src="{{ static_asset_url('js/parent-named-qr.js') }}" defer></script>
+  {% if review %}<script src="{{ static_asset_url('js/parent-named-qr-review.js') }}" defer></script>{% endif %}
+{% endblock %}
+{% macro issue(renew=false) %}
+  <form action="{{ endpoint }}" method="post" autocomplete="off" class="nqr-issue" data-trial-issue
+        {% if renew %}data-confirm="テスト用紙を再発行しますか？ 前のテスト用紙と6桁、入力中の画面は無効になります。"{% endif %}>
+    {{ fields(trial, 'issue') }}
+    {% if renew %}<p>今のテスト用紙、確認コード、入力中の画面は無効になります。</p>
+    {% elif trial.state != 'ready' %}<p class="practice-status">前回のテスト用紙と設定リンクは使えません。</p>{% endif %}
+    <label>発行する用紙の期限
+      <select name="days" required>
+        <option value="4">4日間（96時間）</option>
+        <option value="3" {% if trial.days == 3 %}selected{% endif %}>3日間（72時間）</option>
+      </select>
+    </label>
+    <label class="nqr-check"><input type="checkbox" name="confirmed" value="yes" required>
+      園で管理しているテスト用の保護者と宛先であることを確認しました。</label>
+    <button type="submit" class="nqr-btn nqr-primary" disabled>テスト用紙を{{ '再' if renew else '' }}発行してコードをメール送信</button>
+  </form>
+{% endmacro %}
+{% block content %}
+<div class="nqr nqr-practice">
+  {% if review %}
+    {% include 'parent_auth/_trial_review.html' %}
+  {% else %}
+  <div class="nqr-layout">
+    <section class="nqr-controls no-print">
+      <nav class="nqr-links" aria-label="テスト用の個別QR"><a href="{{ auth_url }}#trial">認証管理に戻る</a></nav>
+      <h1>テスト用の個別QRを発行</h1>
+      <p class="rt-mark">このテスト専用の用紙です。普段のパスワード、閲覧権限、台帳は変わりません。</p>
+      {% if form_error %}<p class="nqr-error" role="alert">{{ form_error }}</p>{% endif %}
+      {% if notice %}<p class="nqr-ok" role="status">{{ notice }}</p>{% endif %}
+      <div class="nqr-choices">
+        <a aria-disabled="true" aria-current="page">
+          <span>保護者　{{ trial.relationship }}　<small>動作確認用</small></span><strong>{{ trial.name }}</strong>
+        </a>
+      </div>
+      <label class="nqr-field">子どもの名前<input value="{{ trial.child_name }}" readonly></label>
+      <p class="nqr-note">保護者はご本人の登録情報だけを確認します。園児情報の再入力は不要です。</p>
+      <label class="nqr-field">保護者のメールアドレス<input value="{{ trial.email }}" readonly></label>
+      {% if active_paper %}
+        <p class="nqr-ok">{{ trial.delivery_label }} {% if trial.delivery_pending %}<a href="{{ endpoint }}">送信状況を更新</a>{% endif %}
+          {% if paper %}<br>用紙の有効期限　<strong>{{ paper.deadline }}</strong>{% endif %}</p>
+        <div class="nqr-actions">
+          {% if paper %}<button type="button" class="nqr-btn nqr-primary" data-nqr-print>用紙を印刷</button>{% endif %}
+          {{ cancel(trial, endpoint) }}
+        </div>
+        {% if paper %}<p class="nqr-note">同じ用紙を印刷しても、メールは再送されません。</p>{% endif %}
+        <details><summary>用紙を再発行</summary>{{ issue(true) }}</details>
+        <h2>園で一緒に登録するとき</h2>
+        <div class="nqr-actions">
+          {% if trial.can_view %}
+            <button type="button" class="nqr-btn" data-nqr-open aria-controls="nqr-support" aria-expanded="false" hidden>送信済みコードを確認</button>
+          {% endif %}
+          <form action="{{ endpoint }}" method="post" data-confirm="6桁のコードを再送しますか？ 前のコードと入力中の画面は無効になります。用紙の期限は変わりません。">
+            {{ fields(trial, 'resend') }}
+            <button class="nqr-btn">コードだけ再送</button>
+          </form>
+        </div>
+        {% if trial.can_view %}
+          <div id="nqr-support" hidden>
+            <strong>{{ trial.name }} 様</strong><br>{{ trial.email }}
+            <form method="post" action="{{ endpoint }}" autocomplete="off" data-trial-reveal>
+              {{ fields(trial, 'reveal') }}
+              <label class="nqr-check"><input type="checkbox" name="confirmed" value="yes" required>
+                テスト用の保護者のお名前とメールの宛先を確認しました。</label>
+              <p class="nqr-error" role="alert" hidden></p>
+              <button class="nqr-btn nqr-primary" disabled>コードを表示</button>
+            </form>
+            <div data-nqr-result hidden>
+              <code dir="ltr"></code>
+              <p class="nqr-note">最長30秒で自動的に隠れます。メールは再送されません。</p>
+            </div>
+            <button type="button" class="nqr-btn" data-nqr-close>閉じる</button>
+          </div>
+        {% else %}
+          <p class="nqr-note">送信済みで未使用の有効なコードだけを確認できます。</p>
+        {% endif %}
+        <p class="nqr-note">コードの再送は前回の送信から60秒以上あけてください。</p>
+      {% elif trial.state == 'approved' %}
+        <p class="nqr-ok">パスワード設定待ちです。テスト用の設定メールから24時間以内にお試しください。</p>
+        {{ cancel(trial, endpoint) }}
+      {% elif trial.state in ['ready','completed','cancelled','expired','rejected','stale'] %}
+        {% if trial.state == 'stale' %}<p class="nqr-error">台帳の内容が変わりました。宛名と宛先を確認してください。</p>{% endif %}
+        {{ issue() }}
+      {% else %}
+        <p class="nqr-error" role="alert">テストの対象を確認できないため、発行できません。</p>
+      {% endif %}
+    </section>
+    {% if paper %}
+      <aside class="nqr-preview">
+        <strong class="no-print">印刷する用紙　A4縦</strong>
+        <div class="named-qr-paperframe">{% include 'parent_auth/_named_qr_paper.html' %}</div>
+      </aside>
+    {% elif not active_paper and trial.state != 'approved' %}
+      <aside class="nqr-guide no-print">
+        <h2>{{ trial.name }} 様の登録手順</h2>
+        <ol>
+          <li>テスト用紙を発行すると、確認コードがメールで届きます。</li>
+          <li>用紙を印刷し、宛名を確かめます。</li>
+          <li>6桁をメモしてからQRを読み取り、コードを入力して登録内容を確認・提出します。</li>
+        </ol>
+        <p class="nqr-note">氏名・カナ・続柄に変更がなければ、園の承認を待たずにパスワード設定メールが届きます。変更した場合は園の承認後に届きます。</p>
+      </aside>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

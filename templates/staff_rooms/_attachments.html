@@ -1,18 +1,20 @@
 <div class="mt-2 space-y-2">
-  <div class="flex flex-wrap gap-2">
+  <div class="timeline-photos">
     {% for attachment in attachments %}
-      {% if attachment.is_image %}
+      {% if is_staff_image(attachment) %}
       <a
         href="/staff-rooms/attachments/{{ attachment.id }}"
         target="_blank"
         rel="noopener"
-        class="flex h-24 w-24 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-1.5 shadow-sm"
+        class="timeline-photo"
+        aria-label="{{ attachment.original_filename }}を別タブで開く"
       >
         <img
           src="/staff-rooms/attachments/{{ attachment.id }}"
           alt="{{ attachment.original_filename }}"
-          class="max-h-full max-w-full rounded-lg object-contain"
+          data-timeline-photo loading="lazy" decoding="async"
         >
+        <span data-timeline-photo-error hidden>画像を表示できません<br><u>画像を開く</u></span>
       </a>
       {% endif %}
     {% endfor %}
@@ -20,7 +22,7 @@
 
   <div class="flex flex-wrap gap-2">
     {% for attachment in attachments %}
-      {% if not attachment.is_image %}
+      {% if not is_staff_image(attachment) %}
       <a
         href="/staff-rooms/attachments/{{ attachment.id }}"
         class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"

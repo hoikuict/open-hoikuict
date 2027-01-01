@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}園日誌 | open-hoikuict{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ static_asset_url('css/garden-diary.css') }}">
+<div id="diary-app"><p>園日誌を読み込んでいます。</p></div>
+<noscript>園日誌の編集・転記にはJavaScriptを有効にしてください。</noscript>
+<div id="toast" role="status" hidden></div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<script type="application/json" id="garden-diary-bootstrap">{{ bootstrap | tojson }}</script>
+<script src="{{ static_asset_url('js/garden-diary.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,862 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>施設設定機能 仕様書（facility-settings） | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="facility-settings">施設設定機能 仕様書（facility-settings）</h1>
+<p>2026-11-16：保護者の連絡項目は、モックr2（ローカル資料: <code>docs/parent-contact-fields-preview-2026-11-16.md</code>）への合意を受け、年齢方式／クラス方式と表示／非表示の二択を実装した。同日の依頼を受け実機へ反映した。配備・実機検証記録（ローカル資料: <code>docs/deployment-parent-contact-fields-2026-11-16.md</code>）を参照。初期状態は全項目表示。<a href="/manual/spec-decisions/#sd-057-r2">SD-057</a>・実装と検証（ローカル資料: <code>docs/parent-contact-fields-implementation-2026-11-16.md</code>）を参照。本書全体の施設設定を実装したものではない。</p>
+<ul>
+<li>対象リポジトリ: open-hoikuict</li>
+<li>ステータス: Draft revised</li>
+<li>作成日: 2026-07-05</li>
+<li>現況再確認: 2026-08-11</li>
+<li>実装状況: 未実装（計画）</li>
+<li>関連: 保護者キオスクUI、延長保育料金設定、補食判定、請求</li>
+</ul>
+<blockquote>
+<p><code>FacilitySettings</code>、<code>FacilitySettingsHistory</code>、<code>/settings/facility</code>は現在のコードには存在しない。本書のURL・モデル・画面は現行構成ではなく実装案である。</p>
+</blockquote>
+<hr>
+<h2 id="1">1. 背景と目的</h2>
+<h3 id="11">1.1 背景</h3>
+<p>現状、園ごとに差が出やすい運用値の一部がコードに固定されている。</p>
+<p>例:</p>
+<ul>
+<li>保護者キオスクのお迎え予定時刻候補</li>
+<li>補食が必要になる時刻</li>
+<li>補食費の金額</li>
+<li>お迎え予定者の選択肢</li>
+</ul>
+<p>一方で、延長保育料の主要な料金パラメータは既に <code>ExtendedCareFeeRule</code> と <code>/extended-care-fees/settings</code> で設定できる。</p>
+<p>既に設定可能なもの:</p>
+<ul>
+<li>延長開始時刻</li>
+<li>猶予時間</li>
+<li>丸め単位</li>
+<li>単価</li>
+<li>日別上限額</li>
+<li>適用期間</li>
+</ul>
+<p>したがって、本仕様の <code>施設設定</code> は既存の延長保育料金ルールと重複させず、園全体の運用値、UI制御値、将来の請求連携に必要な基本値を扱う。</p>
+<h3 id="12">1.2 目的</h3>
+<p>園ごとに異なる運用パラメータを管理画面から変更できるようにする。</p>
+<p>ただし、初期実装は最小限に絞る。</p>
+<ul>
+<li>既定値だけで動く</li>
+<li>既存の延長保育料金ルールと重複しない</li>
+<li>料金・請求に影響しうる値は変更履歴を残す</li>
+<li>請求明細化など影響範囲が広いものは段階的に実装する</li>
+</ul>
+<h3 id="13">1.3 基本方針</h3>
+<ul>
+<li>棚卸しは広く、実装は狭く進める</li>
+<li>1デプロイ = 1施設を前提に、Phase 1ではシングルトン設定として扱う</li>
+<li>設定行がなくても既定値で動作する</li>
+<li>設定参照ヘルパは勝手に <code>commit()</code> しない</li>
+<li>確定済み料金や確定済み請求を、設定変更だけで自動変更しない</li>
+</ul>
+<hr>
+<h2 id="2">2. スコープ</h2>
+<h3 id="21-phase-1">2.1 Phase 1 の対象</h3>
+<p>Phase 1では、保護者キオスクと補食判定に関わる最小限の項目だけを設定化する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>目的</th>
+<th>既定値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>お迎え予定の最終選択時刻</td>
+<td>保護者キオスクで選べる予定時刻の上限</td>
+<td><code>19:00</code></td>
+</tr>
+<tr>
+<td>補食判定時刻</td>
+<td>予定時刻から補食が必要かを初期判定する</td>
+<td><code>18:00</code></td>
+</tr>
+<tr>
+<td>補食費</td>
+<td>画面上の注記に表示する補食費</td>
+<td><code>100</code></td>
+</tr>
+</tbody>
+</table>
+<p>Phase 1で行うこと:</p>
+<ul>
+<li>施設設定モデルを追加する</li>
+<li>管理者向け設定ページを追加する</li>
+<li>変更履歴を記録する</li>
+<li>保護者キオスクのお迎え予定時刻候補を設定値から生成する</li>
+<li>お迎え予定時刻が補食判定時刻以降の場合、補食チェックを自動でオンにする</li>
+<li>補食費を確認画面・注記に表示する</li>
+</ul>
+<h3 id="22-phase-1">2.2 Phase 1 ではやらないこと</h3>
+<p>Phase 1では、補食費を請求明細へ自動反映しない。</p>
+<p>理由:</p>
+<ul>
+<li>請求明細化には金額スナップショットが必要になる</li>
+<li>設定変更後に過去の補食費をどう扱うかの仕様が必要になる</li>
+<li><code>BillingChargeSourceType</code> に <code>snack_auto</code> のような種別を追加する必要がある</li>
+<li>確定済み請求との整合性を設計する必要がある</li>
+</ul>
+<p>補食費の請求連携は Phase 1.5 または Phase 2 で扱う。</p>
+<h3 id="23">2.3 スコープ外</h3>
+<ul>
+<li>延長開始時刻、猶予時間、丸め単位、単価、日別上限額の再設計</li>
+<li>月額上限</li>
+<li>曜日別ルール</li>
+<li>年齢・クラス別ルール</li>
+<li>補食費の請求明細自動生成</li>
+<li>園ごとの文言カスタマイズ全般</li>
+<li>マルチ施設対応</li>
+</ul>
+<hr>
+<h2 id="3">3. 既存実装との責務分離</h2>
+<h3 id="31">3.1 延長保育料金ルール</h3>
+<p>既存の <code>ExtendedCareFeeRule</code> を正とする。</p>
+<p>対象:</p>
+<ul>
+<li>延長開始時刻</li>
+<li>猶予時間</li>
+<li>丸め単位</li>
+<li>単価</li>
+<li>日別上限額</li>
+<li>適用開始日・終了日</li>
+<li>有効/無効</li>
+</ul>
+<p>施設設定にはこれらと同じ意味の項目を追加しない。</p>
+<h3 id="32">3.2 施設設定</h3>
+<p>施設設定は、園全体の運用・UI・補助的な判定値を扱う。</p>
+<p>Phase 1の対象:</p>
+<ul>
+<li>保護者が予定時刻として選べる上限</li>
+<li>補食が必要かどうかの初期判定</li>
+<li>補食費の表示値</li>
+</ul>
+<h3 id="33">3.3 上限時刻の意味</h3>
+<p><code>お迎え予定の最終選択時刻</code> は、予定入力の上限である。</p>
+<p>これは実際の降園打刻を拒否するための値ではない。</p>
+<p>実際の降園が上限を超えた場合:</p>
+<ul>
+<li>打刻は記録する</li>
+<li>必要に応じて警告表示する</li>
+<li>料金計算は既存の延長保育料金ルールに従う</li>
+</ul>
+<hr>
+<h2 id="4">4. データモデル</h2>
+<h3 id="41-facilitysettings">4.1 FacilitySettings</h3>
+<p>新設テーブル: <code>facility_settings</code></p>
+<p>Phase 1では1行だけを持つシングルトンテーブルとする。</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">FacilitySettings</span><span class="p">(</span><span class="n">SQLModel</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"facility_settings"</span>
+
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+    <span class="n">pickup_plan_latest_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s2">"19:00"</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+    <span class="c1"># 保護者キオスクで選択できるお迎え予定時刻の上限。HH:MM。</span>
+
+    <span class="n">snack_threshold_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s2">"18:00"</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+    <span class="c1"># 予定時刻がこの時刻以降の場合、補食が必要として初期判定する。HH:MM。</span>
+
+    <span class="n">snack_fee</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="c1"># 補食費の表示用金額。Phase 1では請求明細へ自動反映しない。</span>
+
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+    <span class="n">updated_by_user_id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">foreign_key</span><span class="o">=</span><span class="s2">"users.id"</span><span class="p">)</span>
+    <span class="n">updated_by_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+<p>時刻を <code>HH:MM</code> 文字列として持つ理由:</p>
+<ul>
+<li>既存の <code>ExtendedCareFeeRule.start_time</code> が <code>HH:MM</code> 文字列である</li>
+<li>HTML form の <code>time</code> input と相性がよい</li>
+<li>日付やタイムゾーン変換を伴わない園内運用時刻として扱える</li>
+</ul>
+<p>内部処理では必ずパースヘルパを通して <code>datetime.time</code> に変換して比較する。</p>
+<h3 id="42-facilitysettingshistory">4.2 FacilitySettingsHistory</h3>
+<p>新設テーブル: <code>facility_settings_history</code></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">FacilitySettingsHistory</span><span class="p">(</span><span class="n">SQLModel</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"facility_settings_history"</span>
+
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">changed_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+    <span class="n">changed_by_user_id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">foreign_key</span><span class="o">=</span><span class="s2">"users.id"</span><span class="p">)</span>
+    <span class="n">changed_by_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="n">field_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">old_value</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">new_value</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+<p>方針:</p>
+<ul>
+<li>設定保存時、変更されたフィールドごとに1行追加する</li>
+<li>変更なし保存では履歴を追加しない</li>
+<li>履歴は削除・編集しない</li>
+<li>モック職員では <code>user_id</code> がない場合があるため、<code>changed_by_name</code> も残す</li>
+</ul>
+<h3 id="43">4.3 設定取得ヘルパ</h3>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_facility_settings</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">Session</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FacilitySettings</span><span class="p">:</span>
+    <span class="n">settings</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">exec</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">FacilitySettings</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">FacilitySettings</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">settings</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">settings</span> <span class="o">=</span> <span class="n">FacilitySettings</span><span class="p">()</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">settings</span><span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">settings</span>
+</code></pre></div>
+<p>重要:</p>
+<ul>
+<li>このヘルパ内では <code>commit()</code> しない</li>
+<li>呼び出し元のトランザクションを勝手に確定しない</li>
+<li>起動時初期化で明示的に設定行を作る場合も、このヘルパを使ってよい</li>
+</ul>
+<hr>
+<h2 id="5">5. 設定ページ</h2>
+<h3 id="51">5.1 ルート</h3>
+<ul>
+<li>GET <code>/settings/facility</code></li>
+<li>POST <code>/settings/facility</code></li>
+</ul>
+<p>新設:</p>
+<ul>
+<li><code>routers/facility_settings.py</code></li>
+<li><code>templates/facility_settings.html</code></li>
+</ul>
+<h3 id="52">5.2 権限</h3>
+<p>管理者のみ編集可能とする。</p>
+<ul>
+<li>表示: 管理者のみ</li>
+<li>保存: 管理者のみ</li>
+<li>権限判定: <code>require_admin(current_user)</code></li>
+</ul>
+<p><code>can_edit</code> ではなく <code>admin</code> を要求する。</p>
+<p>理由:</p>
+<ul>
+<li>補食費など料金・請求に影響しうる値を含む</li>
+<li>設定変更履歴を監査対象にしたい</li>
+</ul>
+<h3 id="53">5.3 画面構成</h3>
+<div class="highlight"><pre><span></span><code>施設設定
+├── 保護者キオスク
+│   └── お迎え予定の最終選択時刻
+├── 補食
+│   ├── 補食判定時刻
+│   └── 補食費（円/回）
+└── 変更履歴
+    └── 直近20件
+</code></pre></div>
+<h3 id="54">5.4 バリデーション</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>ルール</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>お迎え予定の最終選択時刻</td>
+<td><code>HH:MM</code> 形式、12:00〜23:00</td>
+</tr>
+<tr>
+<td>補食判定時刻</td>
+<td><code>HH:MM</code> 形式、12:00〜23:00</td>
+</tr>
+<tr>
+<td>時刻の関係</td>
+<td>補食判定時刻 &lt; お迎え予定の最終選択時刻</td>
+</tr>
+<tr>
+<td>補食費</td>
+<td>0以上、10,000円以下の整数</td>
+</tr>
+</tbody>
+</table>
+<h3 id="55">5.5 保存時の警告文</h3>
+<p>設定保存前に確認ダイアログを表示する。</p>
+<div class="highlight"><pre><span></span><code>この変更は保存以降の保護者キオスク表示と補食判定に適用されます。
+過去の打刻・確定済み料金・確定済み請求は自動では変更されません。
+</code></pre></div>
+<hr>
+<h2 id="6">6. 保護者キオスクへの反映</h2>
+<h3 id="61">6.1 お迎え予定時刻候補</h3>
+<p>お迎え予定時刻候補は、施設設定の <code>pickup_plan_latest_time</code> を超えない範囲で生成する。</p>
+<p>既定:</p>
+<ul>
+<li>開始: <code>07:00</code></li>
+<li>終了: <code>pickup_plan_latest_time</code></li>
+<li>間隔: 15分</li>
+</ul>
+<p>例:</p>
+<p><code>pickup_plan_latest_time = "19:30"</code> の場合:</p>
+<ul>
+<li><code>19:00</code> は選択可</li>
+<li><code>19:15</code> は選択可</li>
+<li><code>19:30</code> は選択可</li>
+<li><code>19:45</code> は選択不可</li>
+</ul>
+<p>現在のUIのように「時」と「分」を別ボタンで選ぶ場合、選択中の時に応じて無効な分ボタンを無効化する。</p>
+<p>より安全な実装として、内部では <code>HH:MM</code> の候補リストを生成し、UI側で時・分に分解して表示する。</p>
+<h3 id="62">6.2 補食チェックの初期判定</h3>
+<p>お迎え予定時刻が <code>snack_threshold_time</code> 以降の場合、補食チェックを自動でオンにする。</p>
+<p>判定:</p>
+<div class="highlight"><pre><span></span><code>planned_pickup_time &gt;= snack_threshold_time
+</code></pre></div>
+<p>例:</p>
+<table>
+<thead>
+<tr>
+<th>補食判定時刻</th>
+<th>予定時刻</th>
+<th>初期値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18:00</td>
+<td>17:45</td>
+<td>不要</td>
+</tr>
+<tr>
+<td>18:00</td>
+<td>18:00</td>
+<td>必要</td>
+</tr>
+<tr>
+<td>18:00</td>
+<td>18:15</td>
+<td>必要</td>
+</tr>
+</tbody>
+</table>
+<p>保護者が手動でチェックを外すことは許可する。</p>
+<p>理由:</p>
+<ul>
+<li>アレルギーや個別事情で補食提供しないケースがありうる</li>
+<li>予定時刻は目安であり、実際の提供判断は現場運用に依存する</li>
+</ul>
+<h3 id="63">6.3 補食費表示</h3>
+<p>補食チェックがオンの場合、確認画面に以下を表示する。</p>
+<div class="highlight"><pre><span></span><code>補食: 必要（100円）
+</code></pre></div>
+<p>Phase 1では、表示と判定のみ行う。</p>
+<p>請求明細への自動反映は Phase 1.5 または Phase 2 で扱う。</p>
+<hr>
+<h2 id="7-phase">7. 補食費の請求連携（将来Phase）</h2>
+<p>補食費を請求に反映する場合は、Phase 1とは別に以下を設計する。</p>
+<h3 id="71">7.1 追加候補</h3>
+<ul>
+<li><code>BillingChargeSourceType.snack_auto</code></li>
+<li>補食費用の <code>FeeItem</code></li>
+<li><code>AttendanceRecord.snack_fee_snapshot</code></li>
+<li>月次請求生成時の補食明細自動作成</li>
+</ul>
+<h3 id="72">7.2 スナップショット方針</h3>
+<p>補食費は設定変更されうるため、請求に使う場合は記録時点または請求生成時点の金額を明確にする必要がある。</p>
+<p>候補:</p>
+<ol>
+<li>お迎え予定確定時に <code>snack_fee_snapshot</code> を保存する</li>
+<li>請求生成時にその時点の設定を使う</li>
+<li>対象日の履歴から有効な設定を解決する</li>
+</ol>
+<p>推奨:</p>
+<p>Phase 1.5では 1 を採用する。</p>
+<p>理由:</p>
+<ul>
+<li>保護者に表示した金額と請求金額が一致しやすい</li>
+<li>設定履歴から日付解決するより実装が単純</li>
+<li>過去データ不変の原則に合う</li>
+</ul>
+<hr>
+<h2 id="8">8. 設定化候補リスト</h2>
+<p>Phase 1では実装しない項目も含め、園ごとに差が出うる項目を棚卸しする。</p>
+<h3 id="81">8.1 時刻系</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>お迎え予定の最終選択時刻</td>
+<td>A</td>
+<td>固定</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>補食判定時刻</td>
+<td>A</td>
+<td>固定</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>延長保育開始時刻</td>
+<td>A</td>
+<td>既存</td>
+<td><code>ExtendedCareFeeRule.start_time</code></td>
+</tr>
+<tr>
+<td>猶予時間</td>
+<td>A</td>
+<td>既存</td>
+<td><code>ExtendedCareFeeRule.grace_minutes</code></td>
+</tr>
+<tr>
+<td>丸め単位</td>
+<td>A</td>
+<td>既存</td>
+<td><code>ExtendedCareFeeRule.rounding_minutes</code></td>
+</tr>
+<tr>
+<td>登園受付開始時刻</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>通常保育の降園締切</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>未打刻アラートの判定時刻</td>
+<td>B</td>
+<td>固定</td>
+<td>attendance checks 関連</td>
+</tr>
+</tbody>
+</table>
+<h3 id="82">8.2 料金系</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>補食費</td>
+<td>A</td>
+<td>固定</td>
+<td>Phase 1では表示・判定のみ</td>
+</tr>
+<tr>
+<td>延長単価</td>
+<td>A</td>
+<td>既存</td>
+<td><code>ExtendedCareFeeRule.unit_price</code></td>
+</tr>
+<tr>
+<td>日別上限額</td>
+<td>A</td>
+<td>既存</td>
+<td><code>ExtendedCareFeeRule.daily_cap_amount</code></td>
+</tr>
+<tr>
+<td>月額上限</td>
+<td>A</td>
+<td>なし</td>
+<td>Phase 2候補</td>
+</tr>
+<tr>
+<td>兄弟割引</td>
+<td>B</td>
+<td>なし</td>
+<td>Phase 2以降</td>
+</tr>
+<tr>
+<td>曜日別ルール</td>
+<td>B</td>
+<td>なし</td>
+<td>別テーブル設計が必要</td>
+</tr>
+<tr>
+<td>年齢・クラス別ルール</td>
+<td>B</td>
+<td>なし</td>
+<td>別テーブル設計が必要</td>
+</tr>
+</tbody>
+</table>
+<h3 id="83">8.3 打刻・出欠</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>お迎え予定者カテゴリ</td>
+<td>B</td>
+<td>固定</td>
+<td>母/父/祖父/祖母/ファミリーサポート/その他</td>
+</tr>
+<tr>
+<td>欠席理由カテゴリ</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>出欠不整合アラート条件</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+</tbody>
+</table>
+<h3 id="84">8.4 保護者連絡</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>日次連絡の入力項目</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>日次連絡の必須項目</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>通知タイミング</td>
+<td>C</td>
+<td>なし</td>
+<td>将来候補</td>
+</tr>
+</tbody>
+</table>
+<h3 id="85">8.5 健康管理</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>検温基準</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>アレルギー表示方法</td>
+<td>C</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>投薬確認項目</td>
+<td>C</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+</tbody>
+</table>
+<h3 id="86">8.6 請求</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Zengin/口座振替設定</td>
+<td>A</td>
+<td>既存</td>
+<td><code>BillingSetting</code></td>
+</tr>
+<tr>
+<td>請求締日</td>
+<td>A</td>
+<td>なし</td>
+<td>Phase 2候補</td>
+</tr>
+<tr>
+<td>支払期限</td>
+<td>A</td>
+<td>なし</td>
+<td>Phase 2候補</td>
+</tr>
+<tr>
+<td>費目名</td>
+<td>B</td>
+<td>一部既存</td>
+<td><code>FeeItem</code> は存在、UI整理は別途</td>
+</tr>
+<tr>
+<td>端数処理</td>
+<td>A</td>
+<td>一部既存</td>
+<td>給食費の日割りでは <code>ProrationRounding</code> あり</td>
+</tr>
+<tr>
+<td>0円明細許可</td>
+<td>B</td>
+<td>一部固定</td>
+<td><code>validate_charge_amount</code> 関連</td>
+</tr>
+</tbody>
+</table>
+<h3 id="87-csv">8.7 帳票・CSV</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>出力項目</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>並び順</td>
+<td>B</td>
+<td>固定</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>園名・定型文言</td>
+<td>B</td>
+<td>一部固定</td>
+<td>帳票別に検討</td>
+</tr>
+</tbody>
+</table>
+<h3 id="88">8.8 権限・カレンダー・表示文言</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>優先度</th>
+<th>現状</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>施設設定を編集できる権限</td>
+<td>A</td>
+<td>管理者固定</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>承認が必要な操作</td>
+<td>B</td>
+<td>なし</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>開園日・休園日</td>
+<td>B</td>
+<td>カレンダーで一部表現可能</td>
+<td>設定化要否は要検討</td>
+</tr>
+<tr>
+<td>土曜保育</td>
+<td>B</td>
+<td>なし</td>
+<td>将来候補</td>
+</tr>
+<tr>
+<td>園による呼称差</td>
+<td>C</td>
+<td>一部既存</td>
+<td>クラス名など</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="9">9. 実装計画</h2>
+<h3 id="91">9.1 事前コミット</h3>
+<p>現在進行中の保護者キオスクUI/JST/補食チェック対応は、施設設定機能とは分けて先にコミットする。</p>
+<p>理由:</p>
+<ul>
+<li>UI改善と設定機能を混ぜるとレビューしづらい</li>
+<li><code>AttendanceRecord.snack_required</code> の追加は独立した変更として扱える</li>
+<li>施設設定のモデル追加・画面追加とは責務が違う</li>
+</ul>
+<h3 id="92-phase-1">9.2 Phase 1 実装順</h3>
+<ol>
+<li><code>FacilitySettings</code> / <code>FacilitySettingsHistory</code> モデル追加</li>
+<li>起動時マイグレーション追加</li>
+<li><code>facility_settings_service.py</code> 追加</li>
+<li>管理者向け設定ページ追加</li>
+<li>保護者キオスクの時刻候補生成を施設設定参照に変更</li>
+<li>補食判定時刻に基づくチェック初期値・注記表示を追加</li>
+<li>テスト追加</li>
+</ol>
+<h3 id="93">9.3 コミット分割案</h3>
+<ol>
+<li><code>docs: add facility settings spec</code></li>
+<li><code>feat: add facility settings model and service</code></li>
+<li><code>feat: add facility settings admin page</code></li>
+<li><code>feat: apply facility settings to guardian pickup form</code></li>
+<li><code>test: cover facility settings behavior</code></li>
+</ol>
+<hr>
+<h2 id="10">10. テスト観点</h2>
+<p><code>test_facility_settings.py</code> を新設する。</p>
+<h3 id="101">10.1 設定取得</h3>
+<ul>
+<li>設定行がない状態で既定値の <code>FacilitySettings</code> が返る</li>
+<li>ヘルパ内で <code>commit()</code> されない</li>
+</ul>
+<h3 id="102">10.2 バリデーション</h3>
+<ul>
+<li>不正な時刻形式が拒否される</li>
+<li><code>snack_threshold_time &gt;= pickup_plan_latest_time</code> が拒否される</li>
+<li><code>snack_fee &lt; 0</code> が拒否される</li>
+<li><code>snack_fee &gt; 10000</code> が拒否される</li>
+</ul>
+<h3 id="103">10.3 履歴</h3>
+<ul>
+<li>変更されたフィールドだけ履歴が増える</li>
+<li>変更なし保存では履歴が増えない</li>
+<li><code>changed_by_user_id</code> がない場合も <code>changed_by_name</code> が残る</li>
+</ul>
+<h3 id="104">10.4 権限</h3>
+<ul>
+<li>管理者は設定ページを表示・保存できる</li>
+<li>編集可ユーザーはアクセスできない</li>
+<li>閲覧のみユーザーはアクセスできない</li>
+</ul>
+<h3 id="105">10.5 キオスク反映</h3>
+<ul>
+<li>既定値では <code>19:00</code> までの候補が表示される</li>
+<li><code>pickup_plan_latest_time = "19:30"</code> の場合、<code>19:45</code> は選べない</li>
+<li><code>snack_threshold_time = "18:00"</code> の場合、<code>18:00</code> 以降で補食チェックが自動オンになる</li>
+<li>保護者が補食チェックを手動で外せる</li>
+</ul>
+<h3 id="106">10.6 既存延長保育計算の不変性</h3>
+<ul>
+<li>施設設定を変更しても、<code>ExtendedCareFeeRule</code> による延長保育料計算結果は変わらない</li>
+<li>確認済み延長保育料金は設定変更だけでは変わらない</li>
+</ul>
+<hr>
+<h2 id="11_1">11. 未決事項</h2>
+<h3 id="111">11.1 補食費の請求連携</h3>
+<p>Phase 1では請求に反映しない。</p>
+<p>Phase 1.5またはPhase 2で以下を決める。</p>
+<ul>
+<li><code>snack_auto</code> の請求種別を追加するか</li>
+<li>補食費を <code>meal_auto</code> に含めるか</li>
+<li>補食費用の <code>FeeItem</code> をどう作るか</li>
+<li><code>AttendanceRecord</code> に補食費スナップショットを持たせるか</li>
+<li>月次請求生成時にどのタイミングの金額を使うか</li>
+</ul>
+<h3 id="112">11.2 お迎え予定者カテゴリの設定化</h3>
+<p>Phase 1では固定のままとする。</p>
+<p>将来、施設設定に含める場合は <code>JSON</code> カラムまたは別テーブルを検討する。</p>
+<h3 id="113">11.3 通常保育時間との関係</h3>
+<p>通常保育の降園締切、短時間認定、標準時間認定は本仕様では扱わない。</p>
+<p>将来、認定区分別の保育時間設定が必要になった場合は、<code>FacilitySettings</code> の単純なカラム追加ではなく、別テーブルで設計する。</p>
+<hr>
+<h2 id="12_1">12. 実装メモ</h2>
+<h3 id="121">12.1 推奨ヘルパ</h3>
+<ul>
+<li><code>parse_hhmm(value: str) -&gt; time</code></li>
+<li><code>format_hhmm(value: time) -&gt; str</code></li>
+<li><code>build_pickup_time_options(latest_time: str, start_time: str = "07:00", interval_minutes: int = 15) -&gt; list[str]</code></li>
+<li><code>is_snack_required_for_pickup(planned_pickup_time: str, snack_threshold_time: str) -&gt; bool</code></li>
+</ul>
+<h3 id="122">12.2 既存コードへの反映候補</h3>
+<ul>
+<li><code>routers/guardian.py</code></li>
+<li>固定の <code>PICKUP_HOUR_OPTIONS</code> を設定参照に置換</li>
+<li>
+<p>補食チェックの初期値を設定参照に置換</p>
+</li>
+<li>
+<p><code>templates/guardian/kiosk.html</code></p>
+</li>
+<li>上限を超える時刻候補を表示しない</li>
+<li>
+<p>補食費注記を表示する</p>
+</li>
+<li>
+<p><code>templates/guardian/pickup_confirm.html</code></p>
+</li>
+<li>
+<p>補食費を表示する</p>
+</li>
+<li>
+<p><code>main.py</code></p>
+</li>
+<li>
+<p><code>facility_settings_router</code> を追加</p>
+</li>
+<li>
+<p><code>templates/base.html</code></p>
+</li>
+<li>管理系ナビに「施設設定」を追加する</li>
+</ul>
+<hr>
+<h2 id="13-phase-1">13. Phase 1 完了条件</h2>
+<ul>
+<li>管理者が施設設定ページで3項目を保存できる</li>
+<li>設定変更履歴が残る</li>
+<li>既定値だけで保護者キオスクが動く</li>
+<li>お迎え予定時刻候補が上限時刻を超えない</li>
+<li>補食判定時刻以降の予定時刻で補食チェックが自動オンになる</li>
+<li>補食費が確認画面に表示される</li>
+<li>既存の延長保育料金計算テストが壊れない</li>
+<li>施設設定変更だけで確定済み料金・請求が変わらない</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

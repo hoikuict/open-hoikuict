@@ -1,0 +1,19 @@
+{% if timeline_messages %}
+<div class="home-list">
+  {% for message in timeline_messages %}
+  <article class="home-row" data-message="{{ message.id }}">
+    <a href="/staff-rooms/threads/{{ message.id }}" class="home-open">
+      <span class="home-meta">
+        <strong class="home-author">{{ message.author_name }}</strong>
+        <time class="home-time {% if message.activity_is_reply %}is-reply{% endif %}" title="{{ '最新返信' if message.activity_is_reply else '投稿' }} {{ message.activity_at|jst_datetime('%Y-%m-%d %H:%M') }}">{{ '返信' if message.activity_is_reply else '投稿' }} {{ message.short_activity_time }}</time>
+        {% if not message.is_deleted and message.attachments %}<span class="home-attachment">添付{{ message.attachments|length }}</span>{% endif %}
+      </span>
+      <span class="home-body">{{ message.display_body }}</span>
+    </a>
+    <a href="/staff-rooms/threads/{{ message.id }}" class="reply-count" aria-label="返信{{ message.reply_count }}件を開く">{{ message.reply_count }}</a>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-sm text-slate-500">タイムラインへの投稿はまだありません</p>
+{% endif %}

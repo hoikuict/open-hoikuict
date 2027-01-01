@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}子どもの名前一覧 | open-hoikuict{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/attendance-compact.css?v=20260924-2">
+<link rel="stylesheet" href="{{ static_asset_url('css/attendance-compact.css') }}">
+<div id="checks-roster" data-staff="{{ current_user.staff_id or '' }}">
 <div class="attendance-compact">
-  <header class="compact-head"><div><h1>子どもの名前一覧</h1><p>クラスごとに全園児の状態を表示。名前を押すと詳しい内容を表示します。</p></div><a href="/attendance-checks/?date={{ target_date_value }}">出欠確認へ</a></header>
-  <form class="compact-toolbar compact-filters" method="get">
+  <header class="compact-head"><div><h1>子どもの名前一覧</h1><p>クラスごとに全園児の状態を表示。名前を押すと詳しい内容を表示します。</p></div><a data-checks-return href="/attendance-checks/?date={{ target_date_value }}">出欠確認へ</a></header>
+  <form class="compact-toolbar compact-filters" method="get" autocomplete="off">
     <div><label for="roster-date" class="block">日付</label><input id="roster-date" type="date" name="date" value="{{ target_date_value }}" class="border rounded"></div>
     <div><label for="roster-class" class="block">クラス</label><select id="roster-class" name="classroom_id" class="border rounded"><option value="">すべて</option>{% for classroom in classrooms %}<option value="{{ classroom.id }}" {% if classroom.id == selected_classroom_id %}selected{% endif %}>{{ classroom.name }}</option>{% endfor %}</select></div>
     <button class="rounded bg-slate-900 text-white">表示</button>
@@ -30,5 +31,6 @@
   <p class="text-sm">アラーム: <span data-detail="alarm"></span></p>
   <div class="flex flex-wrap gap-4 text-sm text-indigo-700">{% if current_user.can_edit %}<a data-detail-link="memo" class="underline">メモを書く</a>{% endif %}<a data-detail-link="records" class="underline">記録を見る</a><a data-detail-link="checks" class="underline">出欠確認へ</a><a data-detail-link="contact" class="underline">保護者連絡の詳細へ</a></div>
 </dialog>
-<script src="/static/js/attendance-roster.js?v=20260925-1" defer></script>
+</div>
+<script src="{{ static_asset_url('js/attendance-roster.js') }}" defer></script>
 {% endblock %}

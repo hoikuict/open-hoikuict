@@ -159,7 +159,9 @@ def meeting_note_list(
             MeetingNote.created_by.contains(current_query, autoescape=True),
             MeetingNote.updated_by.contains(current_query, autoescape=True),
         ]
-        if current_query.isdigit():
+        # Keep long numbers and non-decimal digits searchable as text. SQLite
+        # binds integers as signed 64-bit values, even when no row matches.
+        if current_query.isdecimal() and int(current_query) <= 2**63 - 1:
             filters.append(MeetingNote.id == int(current_query))
         statement = statement.where(or_(*filters))
     notes = session.exec(statement.order_by(MeetingNote.updated_at.desc(), MeetingNote.id.desc())).all()
@@ -200,6 +202,7 @@ def meeting_note_detail(
     note_id: int,
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
+    q: str = Query(default="", max_length=100),
 ):
     note = load_note(session, note_id, current_user)
     highlights = highlights_for_source(
@@ -214,6 +217,7 @@ def meeting_note_detail(
         "meeting_notes/detail.html",
         {
             "note": note,
+            "current_query": q.strip(),
             "note_can_edit": current_user.can_edit and note.lifecycle_status == "active",
             "lifecycle": _lifecycle_info(session, note, current_user),
             "current_user": current_user,
@@ -250,7 +254,7 @@ def save_meeting_note(
     if note.lifecycle_status != "active":
         return JSONResponse({"status": "state_changed", "detail": "議事録の状態が変わりました。未保存の入力を保持して編集を停止しました。",
                              **_note_content(note)}, status_code=409)
-    if payload.editor_version != 2:
+    if payload.editor_version != 3:
         return JSONResponse({"status": "upgrade_required", "detail": "議事録の編集機能が更新されました。未保存の入力を控えてから画面を開き直してください。"}, status_code=426)
     if payload.base_revision is not None and payload.base_revision != _note_content(note)["revision"]:
         return JSONResponse({"status": "conflict", **_note_content(note)}, status_code=409)
@@ -360,7 +364,7 @@ async def meeting_note_websocket(
         return
 
     # Old Quill clients do not know table embeds and must not relay destructive edits.
-    if websocket.query_params.get("editor_version") != "2":
+    if websocket.query_params.get("editor_version") != "3":
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 

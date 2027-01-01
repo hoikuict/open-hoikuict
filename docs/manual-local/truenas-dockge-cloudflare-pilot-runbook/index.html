@@ -1,0 +1,575 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>旧版: TrueNAS・Dockge・Cloudflare 実運用試験手順書 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="truenasdockgecloudflare">旧版: TrueNAS・Dockge・Cloudflare 実運用試験手順書</h1>
+<blockquote>
+<p>対象仕様: <a href="/manual/pilot-deployment-spec/">実運用試験構成仕様</a><br>
+バックアップ: <a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a><br>
+対象段階: 架空データによる段階A・B<br>
+注意: <code>&lt;pool&gt;</code>、<code>&lt;hostname&gt;</code>、<code>&lt;approved-sha&gt;</code>等は実環境の値へ置き換える。秘密値を作業記録へ貼り付けない。</p>
+</blockquote>
+<div class="admonition note">
+<p class="admonition-title">旧手順書</p>
+<p>これは当初の運用試験手順です。新規導入・更新は<a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a>、試験条件は<a href="/manual/pilot-deployment-spec-v2/">改訂版仕様</a>を使用します。</p>
+</div>
+<h2 id="1">1. 結論と開始条件</h2>
+<p>専用ブランチを使う。ただし、現在の未コミット変更を先に整理し、デプロイ対象をcommit/tagで固定してから開始する。TrueNAS上の稼働物は「いま手元にあるファイル」ではなく、記録済みGit SHAから再現できる状態にする。</p>
+<p>最初の試験は架空データ、管理者と少人数職員、Cloudflare Accessありで行う。実名、住所、電話番号、健康情報、口座情報は入力しない。</p>
+<h2 id="2">2. 役割と記録</h2>
+<p>開始前に次を記入する。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>記入欄</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>試験責任者</td>
+<td></td>
+</tr>
+<tr>
+<td>TrueNAS/Docker担当</td>
+<td></td>
+</tr>
+<tr>
+<td>Cloudflare担当</td>
+<td></td>
+</tr>
+<tr>
+<td>業務確認担当</td>
+<td></td>
+</tr>
+<tr>
+<td>緊急連絡先</td>
+<td></td>
+</tr>
+<tr>
+<td>試験期間</td>
+<td></td>
+</tr>
+<tr>
+<td>pilot hostname</td>
+<td></td>
+</tr>
+<tr>
+<td>Git SHA / tag</td>
+<td></td>
+</tr>
+<tr>
+<td>app image ID</td>
+<td></td>
+</tr>
+<tr>
+<td>cloudflared image digest</td>
+<td></td>
+</tr>
+<tr>
+<td>backup先</td>
+<td></td>
+</tr>
+<tr>
+<td>復旧目標時間（RTO）</td>
+<td></td>
+</tr>
+<tr>
+<td>許容データ損失（RPO）</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-git">3. Gitの準備</h2>
+<h3 id="31-pc">3.1 開発PC</h3>
+<p>現在の変更を確認し、機能変更の意図とテスト結果を整理する。</p>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">status</span> <span class="p">-</span><span class="n">-short</span>
+<span class="n">git</span> <span class="nb">diff </span><span class="p">-</span><span class="n">-stat</span>
+</code></pre></div>
+<p>未コミット変更がすべて整理された後、試験作業用ブランチを作る。</p>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="k">switch</span> <span class="n">-c</span> <span class="n">codex</span><span class="p">/</span><span class="n">pilot-truenas-dockge</span>
+</code></pre></div>
+<p>Compose、運用文書、必要な補助スクリプトをレビューし、承認後にcommit SHAを記録する。試験へ出すcommitには、少なくとも全自動テストの結果を紐付ける。</p>
+<h3 id="32-truenas">3.2 TrueNASへ展開する版</h3>
+<p>TrueNASでは承認済みSHAをcheckoutし、値を記録する。</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>fetch<span class="w"> </span>--tags<span class="w"> </span>--prune
+git<span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span>&lt;approved-sha&gt;
+git<span class="w"> </span>rev-parse<span class="w"> </span>HEAD
+git<span class="w"> </span>status<span class="w"> </span>--short
+</code></pre></div>
+<p><code>git status --short</code>が空でない状態をデプロイしない。更新も同じ手順で新しいSHAへ切り替える。</p>
+<h2 id="4-truenas">4. TrueNASの準備</h2>
+<h3 id="41">4.1 事前確認</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> TrueNAS、Docker、Dockgeのversionを記録した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> poolが正常で、scrub/SMART異常がない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> NTPとtimezoneが正しい</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> UPSまたは停電時停止方針がある</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> DockgeとTrueNAS管理画面がLAN/VPN等の管理経路だけから到達できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 既存Docker network、LAN、VPNのCIDRを調べた</li>
+</ul>
+<p>例の<code>172.30.50.0/24</code>が重複する場合は別CIDRへ変更する。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>network<span class="w"> </span>ls
+docker<span class="w"> </span>network<span class="w"> </span>inspect<span class="w"> </span>&lt;existing-network&gt;
+</code></pre></div>
+<h3 id="42-dataset">4.2 dataset</h3>
+<p>TrueNAS UIのDatasetsから、少なくとも次を作成する。</p>
+<div class="highlight"><pre><span></span><code>/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/runtime
+/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/secrets
+/mnt/&lt;pool&gt;/apps/dockge/stacks/open-hoikuict-pilot
+/mnt/&lt;backup-pool&gt;/backup/open-hoikuict-pilot/sets
+</code></pre></div>
+<p>runtime dataset内に<code>data</code>と<code>storage</code>directoryを作る。アプリ用datasetはTrueNASのApps presetを出発点にし、実際のcontainer UID/GIDで両directoryの書込試験を行う。runtimeと<code>secrets</code>をSMB/NFS共有しない。<code>secrets</code>は管理者以外が読めない権限にする。</p>
+<p>Dockgeはstack directory内の<code>compose.yaml</code>を管理する。Dockge containerから見えるstack pathとhost pathは同じpathになるようmountされていることを確認する。</p>
+<h2 id="5-stack-directory">5. stack directory</h2>
+<p>推奨配置は次のとおり。</p>
+<div class="highlight"><pre><span></span><code>open-hoikuict-pilot/
+├── compose.yaml
+├── .env                    # Git管理外
+├── source/                 # 承認済みSHAのcheckout
+└── secrets/
+    ├── tunnel-token        # Git管理外
+    └── password-blocklist.txt
+</code></pre></div>
+<p>DBと添付はstack directory内へ置かず、前節のruntime datasetをabsolute pathでmountする。</p>
+<h2 id="6">6. 秘密情報と環境設定</h2>
+<h3 id="61">6.1 ランダム値</h3>
+<p>用途ごとに別々の値を生成する。出力をshell history、チケット、チャットへ貼らず、承認済みpassword managerにも保管する。</p>
+<div class="highlight"><pre><span></span><code>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">48</span>
+openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">48</span>
+</code></pre></div>
+<p>1つ目を<code>HOIKUICT_SECRET_KEY</code>、2つ目を<code>HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</code>にする。kioskを使う場合は3つ目を別途生成する。</p>
+<h3 id="62-env">6.2 <code>.env</code></h3>
+<p>次を雛形にする。実値の<code>.env</code>はGitへ登録しない。</p>
+<div class="highlight"><pre><span></span><code>COMPOSE_PROJECT_NAME=open-hoikuict-pilot
+APP_RUNTIME_PATH=/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/runtime
+BACKUP_SET_PATH=/mnt/&lt;backup-pool&gt;/backup/open-hoikuict-pilot/sets
+BACKUP_GIT_SHA=&lt;approved-checkout-full-sha&gt;
+BACKUP_APP_IMAGE=open-hoikuict:pilot
+BACKUP_COMPOSE_SHA256=&lt;sha256-of-deployed-compose.yaml&gt;
+CLOUDFLARED_IMAGE=cloudflare/cloudflared@sha256:&lt;approved-digest&gt;
+PILOT_NETWORK_CIDR=172.30.50.0/24
+PILOT_HOSTNAME=pilot-hoiku.example.jp
+
+HOIKU_NURSERY_REF=&lt;facility-name&gt;
+HOIKUICT_SECRET_KEY=&lt;random-value-1&gt;
+HOIKUICT_LOGIN_THROTTLE_HMAC_KEY=&lt;random-value-2&gt;
+
+HOIKUICT_SMTP_HOST=&lt;smtp-host&gt;
+HOIKUICT_SMTP_PORT=587
+HOIKUICT_SMTP_STARTTLS=1
+HOIKUICT_SMTP_USERNAME=&lt;smtp-user&gt;
+HOIKUICT_SMTP_PASSWORD=&lt;smtp-password&gt;
+HOIKUICT_PARENT_MAIL_FROM=&lt;approved-from-address&gt;
+</code></pre></div>
+<p><code>.env</code>と<code>secrets</code>の権限を確認する。Cloudflare公式imageは現在UID/GID <code>65532:65532</code>の非root userで動くため、token fileもそのuserだけが読めるようにする。imageをdigest固定する際に実行UIDを再確認する。</p>
+<div class="highlight"><pre><span></span><code>chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>.env
+chown<span class="w"> </span><span class="m">65532</span>:65532<span class="w"> </span>secrets/tunnel-token
+chmod<span class="w"> </span><span class="m">400</span><span class="w"> </span>secrets/tunnel-token
+chmod<span class="w"> </span><span class="m">644</span><span class="w"> </span>secrets/password-blocklist.txt
+</code></pre></div>
+<p>password blocklistは施設で承認した十分なリストを用意する。単に空fileを作ってproduction validationだけを通過させてはならない。</p>
+<h2 id="7-compose">7. Compose雛形</h2>
+<p>次は試験用の基準形である。<code>source</code>に承認済みcheckoutを置く。Cloudflare imageは初回技術試験では公式<code>latest</code>を取得できるが、段階C前に検証済みdigestへ固定する。</p>
+<div class="highlight"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">app</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">build</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./source</span>
+<span class="w">      </span><span class="nt">dockerfile</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Dockerfile</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">open-hoikuict:pilot</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">build</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">TZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Asia/Tokyo</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENV</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">production</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKU_NURSERY_REF</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKU_NURSERY_REF:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENABLE_MOCK_AUTH</span><span class="p">:</span><span class="w"> </span><span class="s">"0"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_STAFF_AUTH_MODE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local_password</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_AUTH_MODE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local_password</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SECRET_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SECRET_KEY:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_LOGIN_THROTTLE_HMAC_KEY:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_COOKIE_SECURE</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_CSRF_ENFORCE</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ALLOWED_ORIGINS</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://${PILOT_HOSTNAME:?required}</span>
+<span class="w">      </span><span class="nt">FORWARDED_ALLOW_IPS</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${PILOT_NETWORK_CIDR:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_KIOSK_ACCESS_MODE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">disabled</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PUSH_TRANSPORT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">disabled</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_MAIL_TRANSPORT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">smtp</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_REGISTRATION_BASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://${PILOT_HOSTNAME:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_HOST</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_HOST:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_PORT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_PORT:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_STARTTLS</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_USERNAME</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_USERNAME:-}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_PASSWORD</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_PASSWORD:-}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_MAIL_FROM</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_PARENT_MAIL_FROM:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PASSWORD_BLOCKLIST_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/password-blocklist.txt</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PREVIEW_DIR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/data_transfer_previews</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_CONTROL_DIR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/backup-control</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/data:/data</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/storage:/app/storage</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./secrets/password-blocklist.txt:/run/secrets/password-blocklist.txt:ro</span>
+<span class="w">    </span><span class="nt">expose</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"8000"</span>
+<span class="w">    </span><span class="nt">networks</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pilot_network</span>
+<span class="w">    </span><span class="nt">healthcheck</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"CMD"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"python"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"-c"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"import</span><span class="nv"> </span><span class="s">urllib.request;</span><span class="nv"> </span><span class="s">urllib.request.urlopen('http://127.0.0.1:8000/healthz',</span><span class="nv"> </span><span class="s">timeout=3).read()"</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30s</span>
+<span class="w">      </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5s</span>
+<span class="w">      </span><span class="nt">retries</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+
+<span class="w">  </span><span class="nt">cloudflared</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cloudflare/cloudflared:latest</span>
+<span class="w">    </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="s">"65532:65532"</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tunnel run --token-file /run/secrets/tunnel-token</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./secrets/tunnel-token:/run/secrets/tunnel-token:ro</span>
+<span class="w">    </span><span class="nt">networks</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pilot_network</span>
+<span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">app</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">service_healthy</span>
+
+<span class="w">  </span><span class="nt">backup</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">build</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./source</span>
+<span class="w">      </span><span class="nt">dockerfile</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Dockerfile</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">open-hoikuict:pilot</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">build</span>
+<span class="w">    </span><span class="nt">profiles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">operations</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="s">"no"</span>
+<span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">TZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Asia/Tokyo</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKUICT_STORAGE_ROOT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/app/storage</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/data:/data</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/storage:/app/storage</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_SET_PATH:?required}:/backup</span>
+<span class="w">    </span><span class="nt">entrypoint</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"python"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"-m"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"scripts.backup_runtime"</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"--help"</span><span class="p p-Indicator">]</span>
+
+<span class="w">  </span><span class="nt">backup-worker</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">build</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./source</span>
+<span class="w">      </span><span class="nt">dockerfile</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Dockerfile</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">open-hoikuict:pilot</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">build</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
+<span class="w">    </span><span class="nt">read_only</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">tmpfs</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">/tmp</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">TZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Asia/Tokyo</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENV</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">production</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKU_NURSERY_REF</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKU_NURSERY_REF:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_STORAGE_ROOT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/app/storage</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_CONTROL_DIR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/backup-control</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_OUTPUT_ROOT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/backup</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_GIT_SHA</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_GIT_SHA:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_APP_IMAGE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_APP_IMAGE:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_COMPOSE_SHA256</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_COMPOSE_SHA256:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_CLOUDFLARED_IMAGE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${CLOUDFLARED_IMAGE:?required}</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/data:/data</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/storage:/app/storage</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_SET_PATH:?required}:/backup</span>
+<span class="w">    </span><span class="nt">entrypoint</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"python"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"-m"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"scripts.backup_worker"</span><span class="p p-Indicator">]</span>
+
+<span class="nt">networks</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">pilot_network</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">ipam</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">config</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">subnet</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${PILOT_NETWORK_CIDR:?required}</span>
+</code></pre></div>
+<p>専用networkに参加するserviceは<code>app</code>と<code>cloudflared</code>だけにする。host portを公開しなくても、appからSMTP、cloudflaredからCloudflareへの外向き通信は可能である。TrueNASのfirewallで外向き通信を制限する場合は、Cloudflareと承認済みSMTPへの必要通信を許可する。</p>
+<p>ComposeをDockgeへ保存する前に、展開結果へ秘密値が意図せず表示されない環境で構文を確認する。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>config<span class="w"> </span>--quiet
+</code></pre></div>
+<h2 id="cloudflare-setup">8. Cloudflareの準備</h2>
+<h3 id="81-access">8.1 Accessを先に作る</h3>
+<p>Cloudflare Zero Trustで次を行う。画面名は現行Cloudflare UIに従う。</p>
+<ol>
+<li><code>Access controls</code> &gt; <code>Applications</code>からself-hosted applicationを作る。</li>
+<li>public hostnameへ<code>https://&lt;pilot-hostname&gt;</code>を指定する。</li>
+<li>Allow policyは試験参加者の個別メールまたは承認済みIdP groupだけにする。</li>
+<li>deny-by-defaultを確認する。</li>
+<li>MFAと短いsession durationを設定する。</li>
+<li>許可外アカウントで拒否される試験を予定表へ入れる。</li>
+</ol>
+<h3 id="82-tunnel">8.2 Tunnel</h3>
+<ol>
+<li>Cloudflare Zero Trustでremotely-managed Tunnelを作成する。</li>
+<li>Docker connector用tokenを取得し、TrueNASの<code>secrets/tunnel-token</code>へ改行や引用符を加えず保存する。</li>
+<li>published application routeに<code>&lt;pilot-hostname&gt;</code>を登録する。</li>
+<li>service URLを<code>http://app:8000</code>にする。</li>
+<li><code>Protect with Access</code>を有効にする。</li>
+<li>DNS recordがTunnelを指し、他のA/AAAA recordがoriginを直接指していないことを確認する。</li>
+</ol>
+<p>ルーターのport forwardingは追加しない。</p>
+<h2 id="9">9. 初回起動</h2>
+<h3 id="91-backup">9.1 デプロイ前backup</h3>
+<p>空のdata datasetでも、設定変更前snapshotを1つ取得する。以後は更新前に必ずsnapshot名と時刻を記録する。</p>
+<h3 id="92-dockge">9.2 Dockge</h3>
+<ol>
+<li>Dockgeで<code>Scan Stacks Folder</code>を実行する。</li>
+<li><code>open-hoikuict-pilot</code>を開く。</li>
+<li>Composeの<code>ports</code>に8000番がないことを目視確認する。</li>
+<li>Deploy/Startを実行する。</li>
+<li>appとcloudflaredのログを確認する。</li>
+</ol>
+<p>CLIで確認できる場合は次も実行する。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>ps
+docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--tail<span class="o">=</span><span class="m">200</span><span class="w"> </span>app
+docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--tail<span class="o">=</span><span class="m">200</span><span class="w"> </span>cloudflared
+docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/healthz').read().decode())"</span>
+</code></pre></div>
+<p><code>productionセキュリティ設定が不正</code>で停止した場合、エラーに挙がった設定を修正する。<code>HOIKUICT_ENV=development</code>へ下げて回避しない。</p>
+<h3 id="93">9.3 初期管理者</h3>
+<p>Dockgeのapp terminalまたはinteractive shellで、初回だけ次を実行する。</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>scripts.auth_user<span class="w"> </span>bootstrap-admin
+</code></pre></div>
+<p>実施日時、実行者、作成理由、作成したlogin IDを監査記録へ残す。passwordやaction codeそのものは記録しない。画面の案内に従って初期設定を完了し、ログアウト・再ログインを確認する。</p>
+<h2 id="10">10. 初回検証</h2>
+<h3 id="101">10.1 ネットワーク</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> LANから<code>http://&lt;truenas-ip&gt;:8000</code>へ到達できない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> ルーターに80/443/8000の転送がない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 許可外Cloudflare identityはAccessで拒否される</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 許可済みidentityだけがアプリloginへ進める</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> Tunnel停止中は公開URLから到達できない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> Tunnel停止中もDB fileは変化・消失しない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> Dockge/TrueNAS UIはpilot hostnameから到達できない</li>
+</ul>
+<h3 id="102">10.2 認証・権限</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> mock loginやrole切替が表示されない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 職員login、logout、idle timeoutを確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 管理者、編集者、閲覧専用の更新可否が期待どおり</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 保護者は紐付けた園児だけを閲覧できる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 他家庭・未紐付け園児のURL直接指定が拒否される</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> login失敗を繰り返すとthrottleされる</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 異なる外部端末が同一client IPとして誤集約されない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> cookieにSecure属性が付く</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> CSRF違反requestが拒否される</li>
+</ul>
+<h3 id="103">10.3 データ永続化</h3>
+<p>架空データを数件入力し、件数と識別用の架空名称を記録する。</p>
+<ol>
+<li>appをrestartする。</li>
+<li>同じデータが残ることを確認する。</li>
+<li>stackをdown/upする。</li>
+<li>同じデータが残ることを確認する。</li>
+<li>imageを同じSHAからrebuildする。</li>
+<li>同じデータが残ることを確認する。</li>
+</ol>
+<p>デモseedの<code>python -m scripts.seed_demo_100 --wipe-all</code>は、pilot stackで絶対に実行しない。</p>
+<h3 id="104-smtp">10.4 SMTP</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 承認済みtest mailboxへ招待が届く</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> linkのoriginがpilot hostnameと一致する</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> linkやcodeが期限切れ・再利用時に拒否される</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 本文やmail logに不要な個人情報がない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> password resetの開始から完了まで確認した</li>
+</ul>
+<h2 id="11-backup">11. backupと復元試験</h2>
+<p>RPO/RTO、対象、保持、暗号化、検査、復元判定は<a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a>を正とする。</p>
+<h3 id="111-a">11.1 段階Aの安全な基準手順</h3>
+<p>初回は確実性を優先し、短時間停止してsnapshotを取る。</p>
+<ol>
+<li>利用者へ停止を通知する。</li>
+<li>appを停止する。</li>
+<li>containerが停止したことを確認する。</li>
+<li>TrueNASで<code>runtime</code> datasetのapplication-consistent snapshotを作る。</li>
+<li>別poolまたは別装置へsnapshotを複製する。</li>
+<li>appを起動し、loginと主要画面を確認する。</li>
+</ol>
+<p>停止中に<code>.db</code>だけを手動コピーしない。</p>
+<p>backup helperを直接実行する場合は、appを停止した状態またはapplication-consistent snapshotの書込み可能cloneをruntime volumeへmountした状態で行う。次はapp停止方式の例である。</p>
+<div class="highlight"><pre><span></span><code><span class="nv">git_sha</span><span class="o">=</span><span class="k">$(</span>git<span class="w"> </span>-C<span class="w"> </span><span class="nb">source</span><span class="w"> </span>rev-parse<span class="w"> </span>HEAD<span class="k">)</span>
+<span class="nv">app_image</span><span class="o">=</span><span class="k">$(</span>docker<span class="w"> </span>image<span class="w"> </span>inspect<span class="w"> </span>open-hoikuict:pilot<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Id}}'</span><span class="k">)</span>
+<span class="nv">compose_sha</span><span class="o">=</span><span class="k">$(</span>sha256sum<span class="w"> </span>compose.yaml<span class="w"> </span><span class="p">|</span><span class="w"> </span>awk<span class="w"> </span><span class="s1">'{print $1}'</span><span class="k">)</span>
+
+docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>app
+docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--output-root<span class="w"> </span>/backup<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--git-sha<span class="w"> </span><span class="s2">"</span><span class="nv">$git_sha</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--app-image<span class="w"> </span><span class="s2">"</span><span class="nv">$app_image</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--compose-sha256<span class="w"> </span><span class="s2">"</span><span class="nv">$compose_sha</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--quiesced
+docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>app
+</code></pre></div>
+<p>成功時は<code>/backup/open-hoikuict_&lt;UTC&gt;_&lt;SHA&gt;/</code>が作成される。表示されたdirectoryを再検査する。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>backup<span class="w"> </span>verify<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>/backup/&lt;backup-directory&gt;<span class="w"> </span>--json
+</code></pre></div>
+<p>途中失敗した<code>.partial</code> directoryには<code>COMPLETE</code>がなく、正常backupとして複製・世代削除の基準にしない。appを再開した後、失敗理由を確認する。</p>
+<h3 id="112-backup">11.2 管理画面からの手動backup</h3>
+<p><code>backup-worker</code>が起動すると、管理者のside menuに<code>バックアップ管理</code>が表示される。</p>
+<ol>
+<li><code>/settings/backups</code>を開き、workerが<code>稼働中</code>であることを確認する。</li>
+<li><code>今すぐバックアップ</code>を押し、確認dialogを承認する。</li>
+<li>状態が<code>待機中</code>、<code>実行中</code>、<code>成功</code>へ変わることを確認する。</li>
+<li>成功行のbackup ID、検証file数、warningを確認する。</li>
+<li>TrueNAS側で同じbackup IDのdirectoryに<code>COMPLETE</code>があることを確認する。</li>
+</ol>
+<p>管理画面は依頼と結果表示だけを行う。app containerは<code>/backup</code>をmountせず、networkなしの専用workerだけがbackup setを書き込む。workerはSQLiteの書込みlockを取得してDBと添付をcopyするため、実行中の更新requestは短時間待機する場合がある。管理画面からbackupの削除・download・復元はできない。</p>
+<p>Git SHA、app image、Compose SHA-256はdeployまたは更新のたびに<code>.env</code>へ反映する。画面に未設定warningが出るbackupは限定実データ試験の正式copyとして採用しない。</p>
+<h4 id="_1">定期実行</h4>
+<p>同じ画面の<code>定期実行設定</code>で、次を指定できる。</p>
+<ul>
+<li>有効・無効</li>
+<li>毎日または毎週</li>
+<li>JSTの実行時刻</li>
+<li>毎週の場合の実行曜日</li>
+</ul>
+<p>設定はruntimeの<code>data/backup-control/schedule.json</code>へ保存される。workerは予定枠をjob履歴へ記録し、再起動後に同じ予定枠を重複実行しない。予定時刻後にworkerを起動した場合は同一日の予定枠をcatch-upするが、過去日・過去週の分は持ち越さない。</p>
+<p>このscheduleは可搬backup setの作成だけを自動化する。TrueNAS periodic snapshot、別pool・off-site複製、世代削除、alertは別途設定する。初期値は無効・毎日02:00であり、限定実データ試験では利用者の少ない時間帯を施設が承認してから有効化する。</p>
+<h3 id="113">11.3 復元試験</h3>
+<p>本番datasetを直接rollbackせず、まず隔離したclone/restore先で確認する。</p>
+<ol>
+<li>snapshotまたは複製backupから隔離datasetへ復元する。</li>
+<li>別名の検証stackで、外部公開なし・mail送信なしで起動する。</li>
+<li>DBが開けること、主要件数、代表データ、loginに必要な記録を確認する。</li>
+<li>開始から確認完了までの時間をRTO実績として記録する。</li>
+<li>backup時刻から失われる可能性のある期間をRPO実績として記録する。</li>
+<li>検証stackを停止し、復元結果と問題点を記録する。</li>
+</ol>
+<p>段階C前に、SQLite backup API、manifest、hash、DB・添付整合性検査を使用する日次backupを自動化し、失敗alertと世代削除を実装する。</p>
+<h2 id="12">12. 日次・週次運用</h2>
+<h3 id="_2">毎日</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> app/cloudflaredがhealthyでrestart増加がない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 公開URL、Access、アプリlogin、主要画面を確認</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> TrueNAS poolとdataset使用率を確認</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 前日backupと別系統複製の成功を確認</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> login失敗、権限変更、アカウント停止を確認</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 未処理の業務不整合と障害記録を確認</li>
+</ul>
+<h3 id="_3">毎週</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 退職・異動・試験離脱者のAccessとアプリアカウントを停止</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> container image、OS、Cloudflareの更新情報を確認</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> snapshot保持数とbackup容量を確認</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 紙運用との差分、入力漏れ、職員の困りごとを振り返る</li>
+</ul>
+<h3 id="_4">毎月</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 隔離復元試験を実施</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> Access policy、管理者、Cloudflare tokenの所有者を棚卸し</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> RTO/RPOと保存期間を見直す</li>
+</ul>
+<h2 id="13">13. 更新手順</h2>
+<ol>
+<li>開発PCで自動テストを完了する。</li>
+<li>試験用の架空データ環境で新SHAを検証する。</li>
+<li>変更内容、DB変更有無、停止時間、戻し方をレビューする。</li>
+<li>app停止または承認済みSQLite backup APIでbackupし、TrueNAS snapshotを取得する。</li>
+<li><code>source</code>を承認済みSHAへ更新する。</li>
+<li>DockgeでBuild/Updateする。</li>
+<li>health、login、権限、主要画面、代表件数を確認する。</li>
+<li>Git SHA、image ID、snapshot、結果を記録する。</li>
+</ol>
+<p>失敗時はappを停止し、旧SHAと、その更新直前DB snapshotを対で復元する。DB変更後に旧imageだけへ戻さない。</p>
+<h2 id="14">14. 障害対応</h2>
+<table>
+<thead>
+<tr>
+<th>事象</th>
+<th>初動</th>
+<th>代替運用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>app停止</td>
+<td>restart回数と直前logを保全。無制限restartを避ける</td>
+<td>紙の登降園簿、電話</td>
+</tr>
+<tr>
+<td>Tunnel/Cloudflare障害</td>
+<td>appやrouter portを臨時公開しない</td>
+<td>園内限定の承認済み経路または紙・電話</td>
+</tr>
+<tr>
+<td>TrueNAS/pool異常</td>
+<td>書込を止め、pool状態とhardwareを確認</td>
+<td>紙運用へ切替</td>
+</tr>
+<tr>
+<td>誤更新・誤削除</td>
+<td>時刻、操作者、対象を記録。追加更新を止める</td>
+<td>snapshot/backupを隔離復元して調査</td>
+</tr>
+<tr>
+<td>漏えい疑い</td>
+<td>Accessとアプリアカウントを必要範囲で停止、log保全、責任者へ連絡</td>
+<td>個人判断でlogやDBを削除しない</td>
+</tr>
+<tr>
+<td>秘密値漏えい</td>
+<td>影響範囲を確認し、Tunnel token、app secret等を用途別にrotate</td>
+<td>rotate後に全connector/sessionを確認</td>
+</tr>
+</tbody>
+</table>
+<p>障害時にCloudflare Tunnelを外してapp portをインターネット公開することは禁止する。</p>
+<h2 id="15-go-no-go">15. Go / No-Go判定</h2>
+<h3 id="a">段階A開始</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 構成仕様の段階A受け入れ条件がすべて合格</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 初回検証と復元試験が合格</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 既知の制限を参加者へ説明</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 試験責任者が開始を承認</li>
+</ul>
+<h3 id="c">段階Cへの移行</h3>
+<p>1項目でも未完了ならNo-Goとする。</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 構成仕様の段階C受け入れ条件がすべて合格</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> リリース前チェックリストが合格</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 2週間以上の架空データ業務試験で重大障害がない</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> backupの自動化と月次復元に成功</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 個人情報取扱と保護者説明が承認済み</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> データ移行を空DBでリハーサル済み</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 停止・切戻し判断者が当日対応可能</li>
+</ul>
+<p>判定結果、未解決事項、承認者、日付を記録する。</p>
+<h2 id="16">16. 終了・撤去</h2>
+<ol>
+<li>参加者へ終了を通知する。</li>
+<li>必要な監査記録を保全する。</li>
+<li>Cloudflare Access applicationとTunnel routeを停止する。</li>
+<li>Dockge stackを停止する。</li>
+<li>datasetの保持・削除を個人情報保存規程に従って判断する。</li>
+<li>Tunnel token等を失効する。</li>
+<li>削除したもの、残したもの、backupの期限を記録する。</li>
+</ol>
+<p>実データが入ったdatasetやbackupは、単にstackを削除しただけでは消えない。TrueNAS snapshot、replication先、外部backupを含めて追跡する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

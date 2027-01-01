@@ -31,7 +31,12 @@
       <div class="field-grid">
         <label>
           <span>タイトル</span>
+          {% if document.document_type.value == "daily_plan" %}
+          <input type="text" value="{{ document.title }}" readonly aria-describedby="daily-title-note">
+          <small class="field-note" id="daily-title-note">対象日とクラスから自動で表示します。日付は日案詳細の「日付を変更」から変更できます。</small>
+          {% else %}
           <input name="title" type="text" value="{{ document.title }}">
+          {% endif %}
         </label>
         <label>
           <span>作成者</span>

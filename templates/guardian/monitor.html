@@ -1,16 +1,90 @@
 {% extends "base.html" %}
 {% block title %}保護者端末の接続状況 | open-hoikuict{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ static_asset_url('css/guardian-token.css') }}">
+{% endblock %}
 {% block content %}
 {% include "settings/_back.html" %}
 <div class="mx-auto max-w-4xl space-y-5"><h1 class="text-2xl font-bold">保護者端末の接続状況</h1>
+<section id="registration" class="no-print">
+  <div>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>保護者打刻用の端末登録</h2>
+    {% if guardian_token_available %}
+    <p id="guide">打刻に使う端末で、園のサイトの <code>/guardian/terminal</code> を開きます。<br>デバイストークンは園内の保護者打刻端末で共通です。</p>
+    {% else %}
+    <p id="unavailable">保護者キオスクのデバイストークンを確認できません。園のシステム管理者に設定を依頼してください。</p>
+    {% endif %}
+  </div>
+  {% if guardian_token_available %}
+  <button id="check-token" type="button" aria-haspopup="dialog" aria-controls="token-dialog">デバイストークンを確認</button>
+  {% endif %}
+</section>
 <p>登録済みKIOSKから30秒ごとに接続を確認します。監視時間中に2分以上応答がない場合、管理者ホームに警告します。通信切断・スリープ・画面を閉じた状態などが考えられます。</p>
-{% for row in statuses %}{% set device = row.terminal %}<form method="post" action="/settings/guardian-terminals/{{ device.device_id }}" class="space-y-3 rounded-xl border bg-white p-5">
-<p class="break-all font-mono">登録番号 {{ device.registration_number }}</p>
-<p class="font-bold {{ 'text-rose-700' if row.stale else 'text-slate-700' }}">{{ '応答なし' if row.stale else '応答なしの警告はありません' }} / 最終応答 {{ device.last_seen_at|jst_datetime }}</p>
-<label class="block">端末名<input name="label" value="{{ device.label }}" required maxlength="100" class="ml-2 rounded border p-2"></label>
-<label><input name="enabled" type="checkbox" value="yes" {% if device.monitoring_enabled %}checked{% endif %}>この端末を監視する</label>
-<div class="flex flex-wrap items-center gap-2">監視時間（日本時間）<input aria-label="監視開始時" name="start_hour" type="number" min="0" max="23" value="{{ device.start_hour }}" class="w-20 rounded border p-2">時〜<input aria-label="監視終了時" name="end_hour" type="number" min="1" max="24" value="{{ device.end_hour }}" class="w-20 rounded border p-2">時</div>
-<button class="rounded bg-indigo-600 px-4 py-2 text-white">保存</button></form>{% else %}<p>登録済みKIOSKを開くと、この一覧に端末が表示されます。</p>{% endfor %}
+{% for row in statuses %}
+{% set device = row.terminal %}
+<form method="post" action="/settings/guardian-terminals/{{ device.device_id }}" class="device space-y-3 rounded-xl border bg-white p-5" aria-label="登録番号 {{ device.registration_number }}">
+  <p class="break-all font-mono">登録番号 <span class="device-number">{{ device.registration_number }}</span></p>
+  <p class="font-bold {{ 'text-rose-700' if row.stale else 'text-slate-700' }}">{{ '応答なし' if row.stale else '応答なしの警告はありません' }} / 最終応答 <span class="device-seen">{{ device.last_seen_at|jst_datetime }}</span></p>
+  <label class="block">端末名<input name="label" value="{{ device.label }}" required maxlength="100" class="ml-2 rounded border p-2"></label>
+  <label><input name="enabled" type="checkbox" value="yes" {% if device.monitoring_enabled %}checked{% endif %}>この端末を監視する</label>
+  <div class="flex flex-wrap items-center gap-2">監視時間（日本時間）<input aria-label="監視開始時" name="start_hour" type="number" min="0" max="23" value="{{ device.start_hour }}" class="w-20 rounded border p-2">時〜<input aria-label="監視終了時" name="end_hour" type="number" min="1" max="24" value="{{ device.end_hour }}" class="w-20 rounded border p-2">時</div>
+  <div class="row-actions">
+    <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white">保存</button>
+    <button type="button" class="remove no-print" aria-haspopup="dialog" aria-controls="confirm"
+            data-url="/settings/guardian-terminals/{{ device.device_id }}/remove" data-recent="{{ 'true' if row.recent else 'false' }}">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>一覧から削除
+    </button>
+  </div>
+</form>
+{% endfor %}
+<p id="empty" {% if statuses %}hidden{% endif %}>登録済みKIOSKを開くと、この一覧に端末が表示されます。</p>
+<div id="result" hidden><span role="status" tabindex="-1"></span><button type="button">閉じる</button></div>
 <a href="/" class="text-indigo-700 underline">ホームへ</a></div>
-<script>setTimeout(() => { if (!document.querySelector('form:focus-within')) location.reload(); }, 30000);</script>
+<dialog id="confirm" class="no-print" aria-labelledby="question" aria-describedby="effect history">
+  <h2 id="question">監視一覧から削除しますか？</h2>
+  <dl>
+    <dt>端末名</dt><dd id="name"></dd>
+    <dt>登録番号</dt><dd id="number"></dd>
+    <dt>最終応答</dt><dd id="seen"></dd>
+  </dl>
+  <p id="effect">一覧から外れている間は「応答なし」の警告も止まります。再接続すると、<strong>保存済みの名前と監視設定で一覧に戻ります。</strong></p>
+  <p id="history">端末では引き続き打刻できます。過去の打刻記録も残ります。</p>
+  <p id="recent" class="caution" hidden>この端末は直近2分以内に応答しています。接続中は約30秒ごとに応答するため、すぐに一覧に戻ることがあります。</p>
+  <p id="dirty" class="caution" hidden>表示しているのは保存済みの端末名です。削除すると、この端末の未保存の変更は破棄されます。</p>
+  <p id="failed" role="alert" hidden></p>
+  <div class="confirm-actions">
+    <button type="button" id="cancel-remove" autofocus>キャンセル</button>
+    <button type="button" id="accept">一覧から削除</button>
+  </div>
+</dialog>
+{% if guardian_token_available %}
+<dialog id="token-dialog" class="no-print" aria-labelledby="dialog-heading">
+  <h2 id="dialog-heading">デバイストークンの確認</h2>
+  <form id="reauth" method="dialog" autocomplete="off" novalidate>
+    <p>本人確認後、トークンを5分間表示します。入力の途中でも表示時間を延長できます。周囲に人がいないことをご確認ください。</p>
+    <label for="admin-password">ログイン中の管理者のパスワード</label>
+    <input id="admin-password" name="password" type="password" required maxlength="1024" autocomplete="off" aria-describedby="auth-error" autofocus>
+    <div id="auth-error" role="alert" hidden></div>
+    <div class="actions">
+      <button id="cancel" type="button">キャンセル</button>
+      <button id="reveal" type="submit" class="primary">確認して表示</button>
+    </div>
+  </form>
+  <div id="revealed" hidden>
+    <p>登録する端末の「デバイストークン」欄に入力し、「有効化」を押してください。</p>
+    <code id="token-value" dir="ltr" translate="no"></code>
+    <div class="display-time">
+      <span id="time-left" role="timer" aria-label="表示の残り時間"></span>
+      <button id="extend-token" type="button">残り5分に戻す</button>
+    </div>
+    <div id="extension-note" role="status"></div>
+    <p>ほかの人に共有したり、画面を撮影したりしないでください。別のタブやアプリに切り替えると表示が消えます。</p>
+    <div class="actions"><button id="hide-token" type="button" class="primary">閉じる</button></div>
+  </div>
+</dialog>
+<div id="token-notice" role="status" class="no-print"></div>
+{% endif %}
+{% endblock %}
+{% block body_end %}
+<script src="{{ static_asset_url('js/guardian-token.js') }}" defer></script>
 {% endblock %}

@@ -31,6 +31,9 @@ from ..services.monthly_access import can_edit_monthly, require_monthly_edit, ED
 from ..services.monthly_presence import PresenceInput, heartbeat
 from ..services.monthly_review import review_fields
 from ..services.monthly_merge import baseline_token, read_baseline, merge_cells
+from ..services.monthly_roster import (
+    active_save_input, reconcile_roster, retain_withdrawn_fields, withdrawn_keys,
+)
 
 router = APIRouter(prefix="/monthly-library", tags=["monthly-library"])
 
@@ -60,11 +63,7 @@ def _scope(user, repository, classroom_id, target_month, age, document_id=None):
     sheet = deepcopy(document.monthly_sheet) if document else new_sheet(
         repository.session, classroom, target_month, age)
     if document and document.can_edit_body and age < 3:
-        # Enrolments can change after the first draft. Add current members without
-        # removing former members or moving any existing child's text.
-        known = {child["ref"] for child in sheet["children"]}
-        roster = new_sheet(repository.session, classroom, target_month, age)["children"]
-        sheet["children"].extend(child for child in roster if child["ref"] not in known)
+        sheet = reconcile_roster(repository.session, classroom, sheet, target_month)
     if sheet.get("template_version") != TEMPLATE_VERSION:
         raise HTTPException(409, "この帳票の版は対応していません")
     return classroom, document, sheet
@@ -185,9 +184,13 @@ def _export_response(payload, request, user, repository, pdf_attachment=False):
     if payload.mode == "current":
         require_monthly_edit(repository.session, user, payload.classroom_id, payload.target_month)
     snapshot = export_context(payload, user, repository, classroom, document, sheet)
+    download_payload = payload
+    if payload.mode == 'current':
+        download_payload = payload.model_copy(update={'fields': {
+            k: v for k, v in payload.fields.items() if k in snapshot['sheet']['fields']}})
     return render_export(snapshot, payload.kind, payload.mode,
         fixture=bool(getattr(request.app.state, 'monthly_library_fixture', False)),
-        pdf_attachment=pdf_attachment, download_snapshot=payload.model_dump_json(),
+        pdf_attachment=pdf_attachment, download_snapshot=download_payload.model_dump_json(),
         csrf_token=request.cookies.get('hoikuict_csrf', ''))
 
 
@@ -229,15 +232,19 @@ def _save_merged(payload, user, repository):
         if not latest["editable"]:
             raise HTTPException(409, latest["edit_reason"])
         sheet = deepcopy(latest["sheet"])
+        active_payload = active_save_input(payload, sheet, baseline=base['fields'])
+        inactive = withdrawn_keys(sheet)
+        active_base = base | {'fields': {k: v for k, v in base['fields'].items() if k not in inactive}}
         # A baseline's verified provenance stays valid even if a peer cleared it.
         validation_sheet = deepcopy(sheet)
         for key, cell in base["fields"].items():
             entry = validation_sheet["fields"].setdefault(key, {"body": "", "origins": []})
             entry["origins"] = cell.get("origins", []) + entry.get("origins", [])
-        mine = {"fields": validated_fields(payload, validation_sheet, user.nursery_ref),
+        mine = {"fields": validated_fields(active_payload, validation_sheet, user.nursery_ref),
                 "owner": payload.owner_name}
-        merged, conflicts, remote = merge_cells(base, mine,
-            {"fields": sheet["fields"], "owner": latest["owner_name"]})
+        merged, conflicts, remote = merge_cells(active_base, mine,
+            {"fields": {k: v for k, v in sheet['fields'].items() if k not in inactive},
+             "owner": latest["owner_name"]})
         def field_label(key):
             label = "担任名" if key == "@owner" else latest["definitions"].get(key, {}).get("label", key)
             if key.startswith("child:"):
@@ -248,6 +255,7 @@ def _save_merged(payload, user, repository):
         if conflicts:
             raise HTTPException(409, {"kind": "cell_conflict", "latest": latest,
                 "conflicts": [{"key": key, "label": field_label(key)} for key in conflicts]})
+        merged['fields'] = retain_withdrawn_fields(sheet, merged['fields'])
         if sum(len(cell.get("body", "")) for cell in merged["fields"].values()) > 500000:
             raise HTTPException(422, "本文が保存可能な容量を超えています")
         sheet["fields"] = merged["fields"]
@@ -292,7 +300,10 @@ def save(payload: SaveInput, request: Request, user: CurrentUser, repository: Do
                                         payload.target_month, payload.age, payload.document_id)
     if document and (payload.document_id != document.id or not document.can_edit_body):
         raise HTTPException(409, "既存の月案を開き直してください。入力内容は保持されています")
-    sheet["fields"] = validated_fields(payload, sheet, user.nursery_ref)
+    active_payload = active_save_input(payload, sheet)
+    sheet["fields"] = retain_withdrawn_fields(sheet, validated_fields(active_payload, sheet, user.nursery_ref))
+    if sum(len(cell.get('body', '')) for cell in sheet['fields'].values()) > 500000:
+        raise HTTPException(422, '本文が保存可能な容量を超えています')
     title = f"{payload.target_month} 月案（{classroom.name}・{payload.age}歳児）"
     try:
         if document:

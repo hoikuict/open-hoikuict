@@ -1,0 +1,8 @@
+<link rel="stylesheet" href="{{ static_asset_url('css/staff-emergency.css') }}">
+{% include 'shared/_staff_emergency.html' %}
+{% if current_user.can_edit and emergency %}
+<p id="emergency-status" role="status" hidden></p>
+<dialog id="emergency-editor" aria-labelledby="edit-title"></dialog>
+<script defer src="{{ static_asset_url('js/family-emergency.js') }}"></script>
+<script defer src="{{ static_asset_url('js/staff-emergency.js') }}"></script>
+{% endif %}

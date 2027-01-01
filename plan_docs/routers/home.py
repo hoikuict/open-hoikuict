@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 
 from url_utils import safe_internal_redirect
 
@@ -18,6 +18,7 @@ from ..services.review_notifications import (
 )
 from ..store import DocumentRepositoryDep
 from ..templating import render_template
+from .daily_date_changes import date_change_request_count
 
 
 router = APIRouter(tags=["home"])
@@ -43,6 +44,7 @@ def home(request: Request, user: CurrentUser, repository: DocumentRepositoryDep)
         unread_review_notification_count=sum(
             1 for notification in review_notifications if notification.read_at is None
         ),
+        date_change_request_count=date_change_request_count(repository, user),
         **reminder_context,
     )
 
@@ -91,6 +93,8 @@ def dismiss_review_outcome_notification(
     if notification is None or notification.notification_kind != REVIEW_OUTCOME:
         raise HTTPException(status_code=404, detail="通知が見つかりません")
     dismiss_review_notification(repository.session, notification)
+    if request.headers.get("prefer") == "return=minimal":
+        return Response(status_code=204)
     return RedirectResponse(
         url=safe_internal_redirect(redirect_to, "/"),
         status_code=303,

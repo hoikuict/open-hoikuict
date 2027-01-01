@@ -878,6 +878,56 @@ class ParentMedicalResponse(SQLModel, table=True):
     review_note: Optional[str] = None
 
 
+class ParentHealthRecord(SQLModel, table=True):
+    """One parent's own entry. Only the named summary columns may be shared."""
+
+    __tablename__ = "parent_health_records"
+    __table_args__ = (
+        CheckConstraint("record_type IN ('check', 'vax')", name="ck_parent_health_type"),
+        CheckConstraint(
+            "(cancelled_at IS NULL AND active_key IS NOT NULL) OR "
+            "(cancelled_at IS NOT NULL AND active_key IS NULL AND NOT shared)",
+            name="ck_parent_health_active",
+        ),
+        UniqueConstraint("parent_account_id", "child_id", "record_type", "record_date", "active_key",
+                         name="uq_parent_health_active"),
+        UniqueConstraint("submission_id", name="uq_parent_health_submission"),
+        Index("ix_parent_health_shared", "child_id", "shared", "record_date"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    child_id: int = Field(foreign_key="children.id", ondelete="RESTRICT")
+    parent_account_id: int = Field(foreign_key="parent_accounts.id", ondelete="RESTRICT")
+    record_type: str = Field(max_length=5)
+    kind: str = Field(max_length=60)
+    is_custom: bool = False
+    record_date: date
+    dose: Optional[str] = Field(default=None, max_length=30)
+    details: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    shared: bool = False
+    revision: int = 1
+    # Normalized name while active. NULL permits re-entry after cancellation.
+    active_key: Optional[str] = None
+    submission_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+    cancelled_at: Optional[datetime] = None
+
+
+class ParentHealthRecordEvent(SQLModel, table=True):
+    """Record changes in the same transaction, without duplicating the private answers."""
+
+    __tablename__ = "parent_health_record_events"
+    __table_args__ = (UniqueConstraint("record_id", "revision", name="uq_parent_health_event"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    record_id: int = Field(foreign_key="parent_health_records.id", ondelete="RESTRICT")
+    revision: int
+    operation: str = Field(max_length=16)
+    shared: bool
+    created_at: datetime = Field(default_factory=utc_now)
+
+
 class ChildAllergy(SQLModel, table=True):
     __tablename__ = "child_allergies"
 
@@ -1139,6 +1189,7 @@ class GuardianTerminalStatus(SQLModel, table=True):
     end_hour: int = Field(default=19)
     last_seen_at: datetime = Field(default_factory=utc_now)
     created_at: datetime = Field(default_factory=utc_now)
+    hidden_at: Optional[datetime] = Field(default=None)
 
     @property
     def registration_number(self) -> str:
@@ -1494,6 +1545,36 @@ class ParentPublicRegistration(SQLModel, table=True):
 
     registration_request_id: uuid.UUID = Field(primary_key=True, foreign_key="parent_registration_requests.id")
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class ParentNamedQR(SQLModel, table=True):
+    """One named paper per enrollment. Its token never opens the email-only route."""
+    __tablename__ = "parent_named_qrs"
+
+    registration_id: uuid.UUID = Field(primary_key=True, foreign_key="parent_registration_requests.id")
+    token_hash: str = Field(unique=True, index=True, max_length=64)
+    protected_token: Optional[str] = None
+    protected_code: Optional[str] = None
+    delivery_id: Optional[uuid.UUID] = None
+    days: int = Field(default=4)
+    version: int = Field(default=0)
+
+
+class ParentTestRegistration(SQLModel, table=True):
+    """Admin-designated registration rehearsal for one account and guardian slot."""
+    __tablename__ = "parent_test_registrations"
+    __table_args__ = (
+        UniqueConstraint("child_id", "guardian_order", name="uq_parent_test_registration_guardian"),
+    )
+
+    parent_account_id: int = Field(primary_key=True, foreign_key="parent_accounts.id")
+    child_id: int = Field(foreign_key="children.id")
+    family_id: int = Field(foreign_key="families.id")
+    guardian_order: int
+    identity_stamp: str = Field(max_length=64)
+    reset_count: int = Field(default=0)
+    reset_at: Optional[datetime] = None
+    current_registration_id: Optional[uuid.UUID] = Field(default=None, foreign_key="parent_registration_requests.id")
 
 
 class ParentRegistrationSession(SQLModel, table=True):
@@ -3309,6 +3390,23 @@ class CalendarMember(SQLModel, table=True):
     user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     role: CalendarMemberRole = Field(default=CalendarMemberRole.viewer)
     created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class StaffSidebarPreference(SQLModel, table=True):
+    __tablename__ = "staff_sidebar_preferences"
+
+    user_id: uuid.UUID = Field(primary_key=True, foreign_key="users.id")
+    preference: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    version: int = Field(default=1, nullable=False)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class CalendarBirthdayPreference(SQLModel, table=True):
+    __tablename__ = "calendar_birthday_preferences"
+
+    user_id: uuid.UUID = Field(primary_key=True, foreign_key="users.id")
+    is_visible: bool = Field(default=True, nullable=False)
     updated_at: datetime = Field(default_factory=utc_now)
 
 

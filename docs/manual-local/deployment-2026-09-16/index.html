@@ -1,0 +1,47 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>2026年9月16日 仕様変更の実機更新記録 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="2026916">2026年9月16日 仕様変更の実機更新記録</h1>
+<p>2026年9月16日16:24:29 JSTに実機への反映を完了した。</p>
+<ul>
+<li>配備コミット: <code>53967256246ffa238dc7aa6d45914393a31a0f4c</code></li>
+<li>更新前コミット: <code>1deb354ea22f336d0d51baa75fdb66c7780e209f</code></li>
+<li>配備イメージ: <code>sha256:5bda0a87b137117feba89d0bab604fa1fd8b8b9cf53330cb8280f58f363547b1</code></li>
+<li>更新前バックアップ識別子: <code>before-spec-20260916-20260916T072142Z</code></li>
+</ul>
+<h2 id="_1">反映した内容</h2>
+<ul>
+<li>出席連絡で体温が37.5℃以上の場合、警告を表示し、サーバーでも送信内容の保存を拒否する。</li>
+<li>議事録の見出し変更時に編集位置を保持し、自動保存・再試行・競合検知を追加した。</li>
+<li>電話・口頭の欠席連絡の受領・取消を履歴に残し、該当する未連絡アラームを解除する。</li>
+<li>KIOSKと管理画面に共通の登録番号を表示する。</li>
+<li>保護者ホームで公開済み返信を確認できるようにした。</li>
+<li>体温・機嫌・食事のタップ入力を追加した。</li>
+</ul>
+<p>実機の9月15日版を基に今回の変更だけを統合した。既存のカレンダー取込、議事録のWord・Markdown出力と印刷、ターミナルの全画面維持などを保持している。DB変更は <code>attendance_contact_confirmations</code> の追加のみ。</p>
+<h2 id="_2">確認結果</h2>
+<p>統合版の全体テスト708件が成功した。今回の画面操作に加え、既存の議事録出力、カレンダー取込、登降園端末の全画面維持と通信復帰を架空データで確認した。</p>
+<p>実機ではPython 3.12のイメージを構築し、ネットワークを遮断した実DBコピーで移行を確認した。切替前にSQLiteバックアップ、ZFSスナップショット、設定の退避を実施。更新後に302ファイルの照合、既存63テーブルの内容保持、Compose設定保持、アプリの正常起動とコネクターの稼働を確認した。</p>
+<p>公開HTTPSへの自動アクセスは更新前後とも403だった。公開画面を確認済みとは扱わず、実機内部のhealthcheckと配備検証を反映完了の根拠としている。実際の利用者のアカウントによる打刻・連絡・編集試験は行っていない。</p>
+<p>SSHユーザーのホームにある <code>spec-20260916-5396725/status.json</code> が更新処理の完了証跡。利用中の端末は画面を再読み込みしてから使用する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

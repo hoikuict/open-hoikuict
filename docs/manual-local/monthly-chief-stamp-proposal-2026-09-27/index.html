@@ -1,0 +1,44 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>月案の主任印欄 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">月案の主任印欄</h1>
+<p>状態：ユーザーが見本の配置に同意し「はい、本番に反映しましょう」と依頼。本実装・実機検証後、2026-09-27 13:36 JSTに本番反映完了。
+基準：2026-09-27配備済み <code>696a8609d75a91da5f39c7a4d67d76a9d5dddd0f</code>。</p>
+<p>要望：ユーザーから「細かいけど主任印の欄を設けて」。</p>
+<p>解釈：0〜5歳の全様式で「園長印」の右隣に「主任印」の空欄を設ける。
+現行0歳・2歳では欠けている欄を追加し、1歳・3〜5歳の「主任」を「主任印」にそろえる。
+編集画面、保存済み帳票、直接印刷、印刷確認、PDF、Excelの全ページで表示する。
+既存の入力項目と出力時の本文は保持し、押印欄に新たな入力・保存・承認処理は追加しない。</p>
+<p>合意済み：全様式共通で園長印の右隣とする配置。
+実装・配備記録は <a href="/manual/deployment-monthly-chief-stamp-2026-09-27/">主任印欄の本番反映</a> を参照。</p>
+<p>操作見本：http://127.0.0.1:8901/。
+未入力・一部入力・入力済み・出力エラーを切り替えられる。保存先は架空のメモリ内DB。
+本番DB・文例コーパス・AIへの送信処理とは接続しない。
+配備済み資材を検証したうえで専用コピーへ2ファイルの変更を適用し、見本を起動する。
+既存の本番ソースおよびローカル検証画面は変更しない。</p>
+<p>検証：0〜5歳の各様式で、園長印・主任印の隣接と同じ高さを確認。
+印刷確認画面、フォント埋め込みPDF、Excelの主任印セルを生成して確認した。
+証跡：<code>.local-dev/monthly-chief-stamp-preview-20260927/verification.json</code>。</p>
+<div class="highlight"><pre><span></span><code><span class="n">venv</span><span class="p">/</span><span class="n">Scripts</span><span class="p">/</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">tools</span><span class="p">/</span><span class="n">monthly-chief-stamp-preview</span><span class="p">/</span><span class="n">preview</span><span class="p">.</span><span class="n">py</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

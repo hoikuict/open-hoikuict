@@ -17,7 +17,7 @@
   cache.set(scopeKey(boot), current);
   let before = null, showHistory = false, mode = 'original', keyword = '', saving = false, switching = false, reviewing = false, reviewSubmitting = false;
   let searchSequence = 0, historySequence = 0, searchTimer, candidateRows = [], searchController;
-  let historyData = null;
+  let historyData = null, candidateTarget = null;
   const aiCandidates = new Map();
   let aiJob = null;
   const aiKey = () => `${scopeKey(ctx())}/${current.field}`;
@@ -30,6 +30,12 @@
   const label = key => ctx().definitions[key]?.label || '';
   const childName = ref => ctx().sheet.children.find(c => c.ref === ref)?.name || '';
   const selectedCell = () => all('[data-cell]').find(el => el.dataset.cell === current.field);
+  const library = q('.library'), presence = q('#editing-presence');
+  const searchToggle = q('#search-toggle'), presenceToggle = q('#presence-toggle');
+  const editor = !!searchToggle;
+  const childOf = key => key.startsWith('child:') ? key.split(':').slice(0,2).join(':') : '';
+  const hasChild = ref => ctx().sheet.children.some(child=>child.ref===ref);
+  let overlayMode = false, openTool = null;
   const announce = (text, error = false) => { q('#message').textContent = text; q('#message').dataset.error = String(error); };
   const params = extra => new URLSearchParams({classroom_id:ctx().classroom_id,
     target_month:ctx().target_month, age:ctx().age,
@@ -64,10 +70,10 @@
     q('.export-note').textContent = '対象の月・年齢の全園児を出力。' + (editable() ? '保存前の入力も含みます。' : '保存済みの内容を出力します。');
     q('#revert').hidden = !editable() || !dirty(current);
     q('#save-state').textContent = dirty(current) ? '未保存の変更があります' : ctx().document_id ? '保存済み' : '未保存';
-    q('#count').textContent = `${Object.values(fields()).filter(f => f.body?.trim()).length}欄に入力済み`;
+    q('#count').textContent = `${Object.entries(fields()).filter(([key,f]) => ctx().definitions[key] && f.body?.trim()).length}欄に入力済み`;
     q('#document-status').textContent = ctx().status;
-    q('#document-link').hidden = !ctx().document_id;
-    q('#document-link').href = `/plans/documents/${ctx().document_id}`;
+    q('#document-link').hidden = !editor || !ctx().document_id;
+    q('#document-link').href = `/plans/documents/${ctx().document_id}#from-monthly`;
     renderSaveFeedback();renderReviewFeedback();
   }
   function renderSaveFeedback() {
@@ -120,7 +126,9 @@
     q('#monthly-review-feedback').focus({preventScroll:true});q('.actions').scrollIntoView({block:'center'});
   }
   function focusReviewField(key) {
-    if(key!=='@owner' && !ctx().definitions[key])return;
+    if(key!=='@owner' && !Object.hasOwn(ctx().definitions,key)){
+      clearTarget();render();q('#monthly-selection-warning').scrollIntoView({block:'center'});return;
+    }
     if(key.startsWith('child:'))selectChild(key.split(':').slice(0,2).join(':'));
     if(key!=='@owner'){current.field=key;highlight();panel();}
     renderReviewFeedback();
@@ -163,12 +171,13 @@
   function autosize(el) { el.style.height = 'auto'; el.style.height = `${Math.max(el.scrollHeight, parseFloat(getComputedStyle(el).minHeight) || 0)}px`; }
   function cell(key) {
     const target = key.startsWith('child:') ? childName(key.split(':').slice(0,2).join(':')) : ctx().classroom_name;
-    return `<textarea rows="1" class="cell" data-cell="${esc(key)}" aria-label="${esc(target+' / '+label(key))}" data-active="${key === current.field}" ${editable() ? '' : 'readonly'} spellcheck="false">${esc(body(key))}</textarea>`;
+    return `<textarea rows="1" class="cell" data-cell="${esc(key)}" aria-label="${esc(target+' / '+label(key))}" data-active="${key === current.field}" ${editable() ? '' : 'readonly'} autocomplete="off" spellcheck="false">${esc(body(key))}</textarea>`;
   }
   function common(keys) { return `<table class="common" aria-label="クラス共通欄"><thead><tr>${keys.map(k=>`<th>${esc(label(k))}</th>`).join('')}</tr></thead><tbody><tr>${keys.map(k=>`<td>${cell(k)}</td>`).join('')}</tr></tbody></table>`; }
   const monthLabel = () => `${ctx().target_month.slice(0,4)}年${Number(ctx().target_month.slice(5))}月`;
   function head() {
-    return `<table class="head" aria-label="基本情報"><tbody><tr><td rowspan="2" class="title" style="width:30%"><small>${esc(monthLabel())}</small>${individual() ? '乳児指導計画' : '月 指導計画'}</td><th>クラス</th><th>担任</th><th>園長印</th><th>主任印</th>${individual()?'<th>行事</th>':''}</tr><tr><td>${esc(ctx().classroom_name)}</td><td><input id="monthly-owner" class="meta" data-owner aria-label="担任名" maxlength="100" value="${esc(ctx().owner_name)}" ${editable()?'':'readonly'}></td><td></td><td></td>${individual()?`<td>${cell('common:events')}</td>`:''}</tr></tbody></table>`;
+    const owner = `<textarea id="monthly-owner" class="meta" data-owner aria-label="担任名" autocomplete="off" rows="1" maxlength="100" ${editable() ? '' : 'readonly'}>${esc(ctx().owner_name)}</textarea>`;
+    return `<table class="head" aria-label="基本情報"><tbody><tr><td rowspan="2" class="title" style="width:30%"><small>${esc(monthLabel())}</small>${individual() ? '乳児指導計画' : '月 指導計画'}</td><th>クラス</th><th>担任</th><th>園長印</th><th>主任印</th>${individual()?'<th>行事</th>':''}</tr><tr><td>${esc(ctx().classroom_name)}</td><td>${owner}</td><td></td><td></td>${individual()?`<td>${cell('common:events')}</td>`:''}</tr></tbody></table>`;
   }
   function personalHead(first) { return `<colgroup><col style="width:12%"><col style="width:23%"><col style="width:21%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th rowspan="2">${first}</th><th colspan="2">個人別保育計画</th><th rowspan="2">環境構成・<br>援助活動</th><th rowspan="2">評価・反省</th></tr><tr><th>生活・健康<small>食事・睡眠・排泄・清潔</small></th><th>あそび<small>あそび・ことば</small></th></tr></thead>`; }
   function pages() {
@@ -203,18 +212,42 @@
     all('[data-child]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.child===current.child)));
     all('[data-past-field]').forEach(el=>el.dataset.active=String(current.field===`${current.child}:${el.dataset.pastField}`));
   }
+  function sizeSheetFields() { all('textarea.cell, textarea[data-owner]').forEach(autosize); }
   function paper() {
+    if (searchToggle?.disabled) setOwnerTarget(false);
     q('#form').innerHTML = individual() ? head()+common(['common:goal','common:home','common:review'])+'<section id="past-plans" class="past-plans" hidden></section><div id="current-month" class="current-month" hidden></div>'+roster() : group();
     q('#template').textContent = '様式：'+ctx().template[1];
     q('#template').href = 'https://docs.google.com/spreadsheets/d/'+ctx().template[2]+'/edit';
-    all('textarea.cell').forEach(autosize);
-    renderHistory(); highlight();renderReviewFeedback();
+    sizeSheetFields();
+    renderHistory(); highlight();renderReviewFeedback();renderWithdrawn();
+  }
+  function renderWithdrawn() {
+    const box=q('#monthly-withdrawn');if(!box)return;
+    const children=ctx().sheet.withdrawn_children || [], expanded=box.querySelector('details')?.open;
+    box.hidden=!children.length;
+    if(!children.length){box.replaceChildren();return;}
+    box.innerHTML=`<p>退園した月を過ぎた園児 ${children.length}名は、今月の入力・レビューの確認対象から外しています。</p>
+      <details ${expanded?'open':''}><summary>対象外の園児と保持した文章を確認する</summary>
+      <p>入力済みの文章は保持しています。この欄は閲覧用です。通常の月案の出力には含めません。</p>
+      ${children.map(child=>`<article><h4>${esc(child.name)} ／ 退園日 ${esc(child.withdrawal_date)}</h4><dl>
+        ${ctx().personal.map(([suffix,title])=>`<dt>${esc(title)}</dt><dd>${esc(body(child.ref+':'+suffix)||'（未入力）')}</dd>`).join('')}
+      </dl></article>`).join('')}</details>`;
+  }
+  function clearTarget() {
+    current.child=''; current.field=''; current.position=null;
+    showHistory=false; historyData=null; historySequence++;
   }
   function pickers() {
+    // Recompute the page by stable ID. A removed child must never turn into the first child.
+    const ref=childOf(current.field) || current.child;
+    if ((ref && !hasChild(ref)) || !Object.hasOwn(ctx().definitions,current.field)) clearTarget();
+    else if(ref) {current.child=ref;current.page=pageFor(ref);}
+    current.page=Math.min(current.page,pages().length-1);
     q('#classroom').value=ctx().classroom_id; q('#month').value=ctx().target_month; q('#age').value=ctx().age;
     q('#scope').textContent=individual()?'個人別の様式':'集団の様式';
     q('#child-wrap').hidden=!individual();
-    q('#child').innerHTML=ctx().sheet.children.map(c=>`<option value="${esc(c.ref)}">${esc(c.name)}</option>`).join('');
+    q('#child').innerHTML=(!current.child?'<option value="" disabled>園児を選択</option>':'')+
+      ctx().sheet.children.map(c=>`<option value="${esc(c.ref)}">${esc(c.name)}</option>`).join('');
     q('#child').value=current.child;
     q('#page').innerHTML=pages().map((_,i)=>`<option value="${i}">${i+1} / ${pages().length}ページ</option>`).join('');
     q('#page').value=current.page;
@@ -226,11 +259,14 @@
   function origins() { const origins=fields()[current.field]?.origins || []; q('#origins').hidden=!origins.length; q('#origin-list').innerHTML=origins.map(originHtml).join(''); }
   function candidateMarks() {
     all('[data-candidate]').forEach(b=>{
-      const used=body(current.field).includes(candidateRows[Number(b.dataset.candidate)].text);
+      const suggestion=candidateRows[Number(b.dataset.candidate)];
+      if(!suggestion || candidateTarget!==aiKey())return;
+      const used=body(current.field).includes(suggestion.text);
       b.classList.toggle('is-added',used); b.setAttribute('aria-disabled',String(used)); b.querySelector('.used').hidden=!used;
     });
   }
   function displayCandidates() {
+    candidateTarget=aiKey();
     q('#candidates').innerHTML=candidateRows.map((row,i)=>`<button type="button" class="candidate" data-candidate="${i}">${esc(row.text)}<span class="used" hidden>✓ 反映済み</span></button>`).join('') || '<p class="no-results">該当する候補がありません。</p>';
     q('#candidate-count').textContent=`${candidateRows.length}件表示`;
     q('#candidate-source-list').innerHTML=candidateRows.map(originHtml).join(''); candidateMarks();
@@ -275,13 +311,14 @@
   }
   async function search(more=false) {
     clearTimeout(searchTimer);
-    const sequence=++searchSequence;
+    const sequence=++searchSequence, target=aiKey();
     searchController?.abort(); searchController=new AbortController();
     q('#more').hidden=true;
-    if (!more) { candidateRows=[]; q('#candidate-count').textContent=''; q('#candidate-source-list').textContent=''; }
+    if (!more) { candidateTarget=null;candidateRows=[]; q('#candidate-count').textContent=''; q('#candidate-source-list').textContent=''; }
     all('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
     q('#ai-controls').hidden=mode!=='ai' || !editable() || !ctx().definitions[current.field]?.section;
     q('#candidates').removeAttribute('aria-busy');
+    if(!current.field){q('#candidates').textContent='入力先を選び直してください。';return;}
     if (!editable()) { q('#candidates').innerHTML=`<p class="no-results">${esc(ctx().edit_reason || '閲覧中です。修正は月案の編集画面から行います。')}</p>`; return; }
     if (!ctx().definitions[current.field]?.section) { q('#candidates').innerHTML='<p class="no-results">この欄は直接入力してください。</p>'; return; }
     if (mode==='ai') { aiPanel(); return; }
@@ -289,7 +326,7 @@
     if (!more) q('#candidates').innerHTML='<p class="no-results">文例を検索しています…</p>';
     try {
       const data=await api('candidates?'+params({field:current.field,keyword,offset:more?candidateRows.length:0}),{signal:searchController.signal});
-      if(sequence!==searchSequence)return;
+      if(sequence!==searchSequence || target!==aiKey())return;
       candidateRows=more?candidateRows.concat(data.items):data.items;
       displayCandidates(); q('#more').hidden=!data.has_more;
     } catch(error) {
@@ -298,9 +335,10 @@
     } finally { if(sequence===searchSequence)q('#candidates').removeAttribute('aria-busy'); }
   }
   function panel(load=true) {
-    q('#target').textContent=current.field.startsWith('child:')?childName(current.child):ctx().classroom_name+'・クラス共通';
+    q('#monthly-selection-warning').hidden=!!current.field;
+    q('#target').textContent=!current.field?'入力先を選択':childOf(current.field)?childName(current.child):ctx().classroom_name+'・クラス共通';
     q('#field-label').textContent=label(current.field); origins(); highlight();
-    if(load)search();
+    if(load || !current.field)search();
     status();
   }
   function renderHistory() {
@@ -327,17 +365,24 @@
     highlight();
   }
   async function loadHistory() {
-    const sequence=++historySequence;
+    const sequence=++historySequence, item=current, child=current.child;
     historyData=null; renderHistory();
     if(!individual() || !showHistory || !current.child)return;
-    try { const data=await api('history?'+params({child_ref:current.child})); if(sequence!==historySequence)return; historyData=data; }
-    catch(error) { if(sequence!==historySequence)return; historyData={error:error.message}; }
+    const obsolete=()=>sequence!==historySequence || item!==current || child!==current.child;
+    try { const data=await api('history?'+params({child_ref:child})); if(obsolete())return; historyData=data; }
+    catch(error) { if(obsolete())return; historyData={error:error.message}; }
     renderHistory();
   }
   function render() { pickers(); paper(); panel(); status(); }
   function selectChild(ref) {
+    if(!hasChild(ref)){clearTarget();render();return;}
     commitEdit(); current.child=ref; current.field=ref+':'+(current.field.startsWith('child:')?current.field.split(':')[2]:'life');
-    current.page=pageFor(ref); pickers(); paper(); panel(); loadHistory(); selectedCell()?.focus({preventScroll:true});
+    current.position=null;
+    pickers(); paper(); panel();
+    const target=selectedCell();
+    target?.focus({preventScroll:true});
+    revealField(target);
+    if(showHistory)loadHistory().then(()=>{if(document.activeElement===target)revealField(target);});
   }
   async function switchScope() {
     if(saving || reviewing || switching) { pickers(); return; }
@@ -352,7 +397,7 @@
       let next=cache.get(key);
       if(!next) { next=entry(await api('context?'+new URLSearchParams(desired))); cache.set(key,next); }
       current=next; before=null; historyData=null;
-      render(); loadHistory(); queuePresence();
+      render(); loadHistory(); queuePresence(); rememberEditor();
       announce([...cache.values()].some(dirty)?'未保存の入力は、この画面で対象を戻すと再表示できます。画面を閉じる前に保存してください。':'対象を切り替えました。');
     } catch(error) { pickers(); announce(error.message,true); panel(); }
     finally { switching=false; all('#classroom,#month,#age').forEach(el=>el.disabled=false); }
@@ -381,11 +426,11 @@
     const selection=focusedKey || ownerFocus ? [active.selectionStart,active.selectionEnd] : null;
     const result=keepLocalChanges(latest,relativeTo,item.context);
     for(const [key,value] of Object.entries(choices))putValue(result,key,value);
-    const importedChanges=latest.owner_name!==relativeTo.owner_name ||
+    const importedChanges=JSON.stringify(latest.sheet.children)!==JSON.stringify(relativeTo.sheet.children) || latest.owner_name!==relativeTo.owner_name ||
       [...new Set([...Object.keys(latest.sheet.fields),...Object.keys(relativeTo.sheet.fields)])].some(key=>!sameCell(latest.sheet.fields[key],relativeTo.sheet.fields[key]));
     item.saved=clone(latest);item.context=result;if(importedChanges)item.undo=[];before=null;
     if(item===current) {
-      pickers();paper();panel(false);status();
+      pickers();paper();panel();status();
       const target=ownerFocus ? q('[data-owner]') : all('[data-cell]').find(el=>el.dataset.cell===focusedKey);
       if(target && selection){target.focus({preventScroll:true});target.setSelectionRange(...selection);}
     }
@@ -465,19 +510,37 @@
   }
   function drawPresence(){
     if(presenceScope!==scopeKey(ctx())){presenceScope=scopeKey(ctx());presencePeers=[];presenceOk=false;presenceChecked=null;}
-    const section=q('#editing-presence'), mine=presenceField();
-    let same=false;const active=new Set();
+    // Moving focus to a wide-screen tool must not clear the selected field's warning.
+    // The heartbeat still reports only the field that actually has focus.
+    const mine=presenceField() || (overlayMode ? (searchToggle.disabled ? '@owner' : current.field) : null);
+    let same=null;const active=new Set();
     q('#presence-people').innerHTML=presencePeers.map(peer=>{
       const words=peer.fields.map(f=>{
-        if(f.key){active.add(f.key);if(f.key===mine)same=true;}
+        if(f.key){active.add(f.key);if(f.key===mine && !same)same=peer;}
         return peerLabel(f.key)+(f.key ? (f.state==='typing' ? '（入力中）' : '（選択中）') : '');
       });
       return `<span class="presence-person"><strong>${esc(peer.name)}${peer.self?'（別の画面）':''}</strong><span>${esc([...new Set(words)].join('、'))}</span></span>`;
     }).join('') || (presenceOk ? 'ほかの担当者はこの帳票を開いていません。' : '状況を確認できていません。');
     all('[data-cell],[data-owner]').forEach(el=>el.dataset.peerEditing=String(active.has(el.dataset.cell || '@owner')));
-    section.dataset.state=!presenceOk ? 'offline' : same ? 'same' : 'online';
+    presence.dataset.state=!presenceOk ? 'offline' : same ? 'same' : 'online';
     q('#presence-warning').textContent=same && presenceOk ? '同じ欄をほかの画面でも選択しています。保存時に変更を確認します。' : '';
     q('#presence-status').textContent=(presenceOk ? '15秒ごとに確認。応答がなくなった職員は約1分で表示から外れます。' : '接続状況を確認できません。表示がある場合は最後に確認した情報です。')+(presenceChecked ? ' 最終確認 '+presenceChecked.toLocaleTimeString('ja-JP') : '');
+    if (overlayMode) drawPresenceSummary(same);
+  }
+  function drawPresenceSummary(same) {
+    const others = presencePeers.filter(peer => !peer.self).length;
+    const otherTab = presencePeers.length > others;
+    const checked = presenceChecked?.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+    const text = !presenceOk ? '状況不明' + (checked ? '・最終 ' + checked : '')
+      : same ? '同じ欄・' + (same.self ? '自分の別画面' : same.name)
+      : !others && otherTab ? '自分の別画面あり'
+      : 'ほかの担当者 ' + others + '人' + (otherTab ? '・別画面あり' : '');
+    presenceToggle.dataset.state = presenceOk && !presencePeers.length ? 'alone' : presence.dataset.state;
+    const summary = presenceToggle.querySelector('span');
+    if (summary.textContent !== text) {
+      summary.textContent = text;
+      presenceToggle.setAttribute('aria-label','ほかの担当者の状況　' + text);
+    }
   }
   function presencePayload(state){return {classroom_id:ctx().classroom_id,target_month:ctx().target_month,age:ctx().age,document_id:ctx().document_id,tab_id:presenceTab,field:presenceField(),state};}
   function leavePresence(payload){
@@ -514,6 +577,200 @@
   window.addEventListener('pagehide',()=>leavePresence(presenceLast));
   setInterval(refreshPresence,15000);
 
+  // In the editor the two tools share the existing sticky staff bar. Keep the
+  // original panels in place so switches never replace the sheet or its inputs.
+  function setOwnerTarget(owner) {
+    searchToggle.disabled = owner;
+    searchToggle.querySelector('span').textContent = owner ? '担任名は直接入力' : '文例検索';
+  }
+  function positionLibrary() {
+    if (openTool !== library) return;
+    const rect = selectedCell()?.getBoundingClientRect();
+    if (!rect) return;
+    const left = rect.left - 32, right = innerWidth - rect.right - 32;
+    const room = Math.max(left, right);
+    library.dataset.edge = room < 252 ? 'bottom' : right >= 342 || right >= left ? 'right' : 'left';
+    library.style.setProperty('--library-width', (room < 252 ? 342 : Math.min(342, room)) + 'px');
+  }
+  function fieldTop() {
+    const bar=innerWidth>=1024 ? document.querySelector('.sb-viewbar') :
+      document.querySelector('[data-sidebar-open]')?.closest('header');
+    return Math.ceil(bar?.getBoundingClientRect().height||0)+16;
+  }
+  function capturePosition(el) {
+    if(!editor || !el?.matches('[data-cell],[data-owner]') || !el.isConnected)return;
+    const rect=el.getBoundingClientRect();
+    // Going up to the toolbar can blur the old field after it is already off-screen.
+    if(rect.bottom<=fieldTop() || rect.top>=innerHeight)return;
+    current.position={key:el.dataset.cell||'@owner',top:rect.top,left:q('.sheet-scroll').scrollLeft,
+      start:el.selectionStart,end:el.selectionEnd,inner:el.scrollTop,width:innerWidth,height:innerHeight};
+  }
+  function revealField(el, position=null, atEnd=false) {
+    if(!el?.isConnected || !editor)return;
+    const box=q('.sheet-scroll'), viewport=box.getBoundingClientRect();
+    if(position?.width===innerWidth)box.scrollLeft=position.left;
+    const rect=el.getBoundingClientRect();
+    if(rect.left<viewport.left || rect.right>viewport.right)
+      box.scrollLeft+=rect.left-viewport.left-(viewport.width-rect.width)/2;
+    const top=fieldTop();
+    const bottom = openTool === library && library.dataset.edge === 'bottom'
+      ? library.getBoundingClientRect().top - 10 : innerHeight - (q('#monthly-saved').hidden ? 15 : 68);
+    const sameScreen=position?.width===innerWidth && position.height===innerHeight;
+    if (sameScreen || rect.top<top || rect.bottom>bottom) {
+      const y=sameScreen?position.top:(bottom+top-rect.height)/2;
+      const goal=rect.height>bottom-top ? (atEnd?bottom-rect.height:Math.max(bottom-rect.height,Math.min(top,sameScreen?y:top))) :
+        Math.min(bottom-rect.height,Math.max(top,y));
+      // Shortening the last row can remove a few pixels of scroll range. Add only the
+      // missing space below the paper, never to the height of the sticky controls.
+      if(sameScreen){
+        const shortfall=Math.ceil(rect.top-goal+scrollY+innerHeight-document.documentElement.scrollHeight);
+        if(shortfall>0)root.style.paddingBottom=Math.min(innerHeight,shortfall+(parseInt(root.style.paddingBottom)||0))+'px';
+      }
+      window.scrollBy(0,rect.top-goal);
+    }
+    capturePosition(el);
+  }
+  function revealSelection() {
+    if(overlayMode)revealField(selectedCell());
+  }
+  function resumeEditing(position) {
+    const el=position?.key==='@owner'?q('[data-owner]'):selectedCell();
+    if(!el || !current.field)return;
+    if(position && position.key!==(el.dataset.cell||'@owner'))position=null;
+    el.focus({preventScroll:true});
+    if(position){
+      el.setSelectionRange(position.start,position.end);
+      el.scrollTop=position.inner;
+    }
+    revealField(el,position);
+  }
+  let savedTimer;
+  async function saveAndResume() {
+    const item=current, position=current.position;
+    if(!await save() || item!==current)return;
+    rememberEditor();
+    if(!position || dirty(item) || current.position!==position || !current.field)return;
+    // A newer edit or a change of target during the request always wins.
+    const notice=q('#monthly-saved');
+    notice.textContent='下書きを保存しました。';notice.hidden=false;
+    clearTimeout(savedTimer);savedTimer=setTimeout(()=>notice.hidden=true,3000);
+    resumeEditing(position);
+  }
+
+  // Navigation data consists only of IDs and coordinates. Reload the actual record under
+  // the current staff permissions instead of copying any names or text into history.
+  function rememberEditor() {
+    if(!editor || !ctx().document_id)return;
+    const monthly={documentId:ctx().document_id,scope:scopeKey(ctx()),child:current.child,
+      field:current.field,position:current.position,showHistory};
+    const url=location.pathname+'?document_id='+ctx().document_id;
+    history.replaceState({...history.state,monthly},'',url);
+  }
+  function matchesPickers() {
+    return q('#child').value===current.child && q('#page').value===String(current.page) &&
+      q('#classroom').value===String(ctx().classroom_id) && q('#age').value===String(ctx().age) &&
+      q('#month').value===ctx().target_month;
+  }
+  function installEditorReturn() {
+    if(!editor) {
+      const back=q('#monthly-return');
+      if(back && location.hash==='#from-monthly'){
+        back.hidden=false;
+        const referrer=document.referrer && new URL(document.referrer);
+        if(history.length>1 && (!referrer || (referrer.origin===location.origin && referrer.pathname==='/plans/monthly-library')))
+          back.addEventListener('click',event=>{event.preventDefault();history.back();});
+      }
+      return;
+    }
+    q('#document-link').addEventListener('click',rememberEditor);
+    const saved=history.state?.monthly;
+    if(saved && saved.documentId===ctx().document_id && saved.scope===scopeKey(ctx())){
+      current.child=saved.child; current.field=saved.field; current.position=saved.position;
+      showHistory=!!saved.showHistory;
+    }
+    window.addEventListener('pageshow',event=>{
+      if(!event.persisted && !saved)return;
+      // Browsers may restore select values after pageshow. Rebind to IDs after that step.
+      requestAnimationFrame(async()=>{
+        const item=current;
+        pickers(); highlight(); panel();
+        if(!current.field){q('#monthly-selection-warning').scrollIntoView({block:'center'});return;}
+        if(showHistory)await loadHistory();
+        if(item===current)resumeEditing(current.position);
+      });
+    });
+  }
+  function showTool(tool) {
+    openTool = tool;
+    presence.hidden = overlayMode && tool !== presence;
+    library.hidden = overlayMode && tool !== library;
+    presenceToggle.setAttribute('aria-expanded', String(tool === presence));
+    searchToggle.setAttribute('aria-expanded', String(tool === library));
+    if (!searchToggle.disabled) searchToggle.querySelector('span').textContent = tool === library ? '文例を閉じる' : '文例検索';
+    if (tool) {
+      tool.scrollTop = 0;
+      if (tool === library) {
+        positionLibrary();
+        requestAnimationFrame(revealSelection);
+      }
+      tool.querySelector(tool === presence ? '#presence-close' : '#search-close').focus({preventScroll:true});
+    }
+  }
+  function closeTool() {
+    const search = openTool === library;
+    showTool(null);
+    const target = search ? selectedCell() || searchToggle : presenceToggle;
+    target.focus({preventScroll:true});
+    if (search) requestAnimationFrame(revealSelection);
+  }
+  function installEditorTools() {
+    const bar = root.closest('main')?.querySelector('.sb-viewbar');
+    if (!bar || !searchToggle || !presenceToggle) return;
+    const wide = matchMedia('(min-width:640px)'), desktop = matchMedia('(min-width:1024px)');
+    const header=document.querySelector('[data-sidebar-open]')?.closest('header');
+    const tabletBar=header?.querySelector(':scope > div');
+    const searchClose = q('#search-close'), presenceClose = q('#presence-close');
+    function updateBarHeight(){
+      if(!desktop.matches && wide.matches && header)
+        root.style.setProperty('--sb-bar-height',header.offsetHeight+'px');
+      else root.style.removeProperty('--sb-bar-height');
+    }
+    function updateLayout() {
+      const tablet=wide.matches && !desktop.matches && !!tabletBar;
+      header?.classList.toggle('monthly-staff-header',tablet);
+      (tablet?tabletBar:bar).append(presenceToggle, searchToggle);
+      overlayMode = desktop.matches || tablet;
+      if (overlayMode) root.dataset.layout = 'overlay';
+      else delete root.dataset.layout;
+      presence.toggleAttribute('data-popup', overlayMode);
+      searchToggle.hidden = presenceToggle.hidden = searchClose.hidden = presenceClose.hidden = !overlayMode;
+      showTool(null);
+      drawPresence();
+      updateBarHeight();
+    }
+    updateLayout();
+    wide.addEventListener('change', updateLayout);
+    desktop.addEventListener('change',updateLayout);
+    if(header)new ResizeObserver(updateBarHeight).observe(header);
+    new ResizeObserver(positionLibrary).observe(q('.sheet-scroll'));
+    presenceToggle.addEventListener('click', () => openTool === presence ? closeTool() : showTool(presence));
+    searchToggle.addEventListener('click', () => openTool === library ? closeTool() : showTool(library));
+    presenceClose.addEventListener('click', closeTool);
+    searchClose.addEventListener('click', closeTool);
+    document.addEventListener('keydown', event => {
+      if (openTool && event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        closeTool();
+      }
+    });
+    function dismissOutside(event) {
+      if (openTool && !openTool.contains(event.target) && !searchToggle.contains(event.target)
+          && !presenceToggle.contains(event.target)) showTool(null);
+    }
+    document.addEventListener('click', dismissOutside, true);
+    document.addEventListener('focusin', dismissOutside, true);
+  }
+
   function exportMonthly(kind) {
     commitEdit();
     const snapshot=clone(ctx()), mode=snapshot.editable?'current':'saved';
@@ -536,14 +793,27 @@
     if(!button)return;
     if(button.id==='print-monthly'){exportMonthly('pdf');return;}
     if(button.id==='excel-monthly'){exportMonthly('xlsx');return;}
-    if(button.id==='save'){if(!reviewing)save();return;}
+    // A browser can restore its own form values independently of our navigation entry.
+    // Do not proceed with any target-dependent action until the user explicitly reselects.
+    if(editor && (['save','request-review','history-toggle'].includes(button.id) || button.dataset.candidate!==undefined) &&
+        (switching || !matchesPickers())){
+      if(!switching){commitEdit();clearTarget();render();showTool(null);
+        q('#monthly-selection-warning').scrollIntoView({block:'center'});}
+      return;
+    }
+    if(button.id==='save'){if(!reviewing)saveAndResume();return;}
     if(button.id==='request-review'){requestReview();return;}
     if(button.id==='generate'){generateAI();return;}
-    if(button.id==='history-toggle'){commitEdit();showHistory=!showHistory;loadHistory();return;}
+    if(button.id==='history-toggle'){commitEdit();pickers();showHistory=!showHistory;loadHistory();return;}
     if(button.dataset.child){selectChild(button.dataset.child);return;}
     if(button.dataset.mode){mode=button.dataset.mode;search();return;}
     if(button.id==='more'){search(true);return;}
     if(button.dataset.candidate!==undefined && editable()){
+      if(candidateTarget!==aiKey()){
+        pickers();panel();
+        announce('入力先を確認できませんでした。対象欄を選び直してから文例を追加してください。',true);
+        return;
+      }
       commitEdit(); const row=candidateRows[Number(button.dataset.candidate)],key=current.field;
       if(!row || body(key).includes(row.text))return;
       const ta=selectedCell(); if(!ta)return;
@@ -551,7 +821,12 @@
       fields()[key]={body:(old.body.trim()?old.body.replace(/\s+$/,'')+'\n':'')+'○'+row.text,
         origins:[...old.origins.filter(o=>originKey(o)!==originKey(row)),clone(row)]};
       ta.value=body(key); autosize(ta); origins(); candidateMarks(); status();
+      if (openTool === library) {
+        showTool(null);
+        requestAnimationFrame(revealSelection);
+      }
       ta.focus({preventScroll:true});ta.setSelectionRange(ta.value.length,ta.value.length);
+      requestAnimationFrame(()=>{if(selectedCell()===ta)revealField(ta,null,true);});
       announce('セルに反映しました。セル内で修正・削除できます。');return;
     }
     if(button.id==='undo' && editable()){
@@ -569,11 +844,12 @@
     else if(el.id==='child')selectChild(el.value);
     else if(el.id==='page'){
       const start=pages().slice(0,Number(el.value)).reduce((a,b)=>a+b,0);
-      selectChild(ctx().sheet.children[start].ref);
+      if(ctx().sheet.children[start])selectChild(ctx().sheet.children[start].ref);
     }
   });
   root.addEventListener('focusin',event=>{
     const el=event.target;
+    if (searchToggle && el.matches('[data-cell],[data-owner]')) setOwnerTarget(el.hasAttribute('data-owner'));
     if(el.dataset.cell){
       const previous=current.field, previousChild=current.child;
       current.field=el.dataset.cell;
@@ -584,7 +860,15 @@
     }
     if(editable() && (el.dataset.cell || el.hasAttribute('data-owner')))before={fields:clone(fields()),owner:ctx().owner_name};
   });
+  for(const event of ['focusin','focusout','select','input'])
+    root.addEventListener(event,e=>capturePosition(e.target));
   root.addEventListener('focusout',event=>{if(event.target.dataset.cell || event.target.hasAttribute('data-owner'))commitEdit();});
+  // Keep the single-line name value even though the field now wraps visually.
+  root.addEventListener('beforeinput',event=>{
+    if(event.target.hasAttribute('data-owner') && ['insertLineBreak','insertParagraph'].includes(event.inputType)) {
+      event.preventDefault();
+    }
+  });
   root.addEventListener('input',event=>{
     const el=event.target;
     if(el.id==='keyword'){
@@ -598,7 +882,15 @@
       // Retain provenance after edits; remove it only when the entire cell is cleared.
       if(el.value)fields()[key]={...old,body:el.value};else delete fields()[key];
       autosize(el);candidateMarks();origins();status();
-    }else if(el.hasAttribute('data-owner')){ctx().owner_name=el.value;status();}
+    }else if(el.hasAttribute('data-owner')){
+      if(el.value.includes('\n')){
+        const caret=el.value.slice(0,el.selectionStart).replace(/\n/g,'').length;
+        el.value=el.value.replace(/\n/g,'');
+        el.setSelectionRange(caret,caret);
+      }
+      ctx().owner_name=el.value;
+      autosize(el);status();
+    }
   });
   window.addEventListener('beforeunload',event=>{
     if(saving || reviewing || [...cache.values()].some(dirty)){event.preventDefault();event.returnValue='';}
@@ -618,18 +910,21 @@
     current.page=oldPage;
     printRoot.innerHTML=paperPages.map((html,i)=>`<section class="print-sheet">${html}<p class="print-footer">${i+1} / ${paperPages.length}</p></section>`).join('');
     printRoot.querySelectorAll('textarea').forEach(el=>{
-      const text=document.createElement('div');text.className='print-text';text.textContent=body(el.dataset.cell);el.replaceWith(text);
-    });
-    printRoot.querySelectorAll('input').forEach(el=>{
-      const text=document.createElement('div');text.className='print-text';text.textContent=el.value;el.replaceWith(text);
+      const text=document.createElement('div');text.className='print-text';
+      text.textContent=el.hasAttribute('data-owner') ? ctx().owner_name : body(el.dataset.cell);
+      el.replaceWith(text);
     });
     document.body.append(printRoot);
   });
   window.addEventListener('afterprint',()=>document.querySelector('#monthly-print-root')?.remove());
 
+  installEditorReturn();
   render();
   const initialField=new URLSearchParams(location.search).get('field');
-  if(initialField)focusReviewField(initialField);
+  if(editor && initialField && !history.state?.monthly)focusReviewField(initialField);
   refreshPresence();
-  new ResizeObserver(()=>all('textarea.cell').forEach(autosize)).observe(q('.paper'));
+  new ResizeObserver(sizeSheetFields).observe(q('.paper'));
+  // sidebar-preferences.js is deferred after this script and creates the bar.
+  if (document.readyState === 'complete') installEditorTools();
+  else document.addEventListener('DOMContentLoaded', installEditorTools, {once:true});
 })();

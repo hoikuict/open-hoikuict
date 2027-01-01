@@ -49,7 +49,7 @@
   </div>
 
   <div class="mb-5 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-    <h2 class="mb-4 text-lg font-semibold text-gray-800">変更内容</h2>
+    <h2 class="mb-4 text-lg font-semibold text-gray-800">{{ "個別QR登録時の連絡先変更" if qr_contact else "変更内容" }}</h2>
     <div class="grid gap-3 md:grid-cols-2">
       {% for detail in display_change_details.values() %}
       <div class="rounded-lg border border-gray-200 p-4">

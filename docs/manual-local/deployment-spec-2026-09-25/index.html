@@ -1,0 +1,83 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>名前表示・メモ共有・出欠訂正の本番反映 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">名前表示・メモ共有・出欠訂正の本番反映</h1>
+<p>2026-09-25。ユーザーが操作できるモックと実装を確認した後、「本番にも実装して」と依頼した。対象の動作は <code>docs/implementation-2026-09-25.md</code> に記載。</p>
+<h2 id="_2">現在の状態</h2>
+<p>2026-09-25 17:08:11 JSTに本番反映が完了。17:09:09 JSTに実機メタデータとの独立照合、17:09:20 JSTに公開ヘルスチェックのHTTP 200・<code>status: ok</code>を確認した。配備開始は17:00:01 JST。</p>
+<p><code>sudo -n true</code> が <code>sudo: a password is required</code> を返したため、管理者認証だけをユーザーに依頼した。その後、実機の <code>status.json</code> で処理開始を確認した。起動コマンドの再実行は不要。</p>
+<h2 id="_3">本番反映の結果</h2>
+<ul>
+<li>稼働commit：<code>d7df60d658f3d066783c537cd5c26866911d4722</code>。</li>
+<li>実機イメージ：<code>sha256:6c628855795df8d7dce3c461826dcac23e788b28dd8e52273b1fc144d69f5d83</code>。</li>
+<li>本番ソース：<code>/mnt/main/open-hoikuict-pilot/releases/d7df60d658f3-20260925T080001Z</code>。</li>
+<li>更新後deployment.json SHA256：<code>6efc76f22783ecb33ac905b90246164dbbed25e42fd685e516acb77fe1258f0e</code>。</li>
+<li>実機の隔離環境でも577テストすべて成功。失敗・スキップ・収集エラーなし。復元演習、本番DBコピーでの移行と読み取り専用画面検査、既存バックアップ10件の互換性検査も成功した。</li>
+<li>アプリ・gateway・backup-worker・restore-workerが正常。公開接続を再開し、公開 <code>/healthz</code> のHTTP 200・<code>status: ok</code>を独立確認した。</li>
+<li>既存78テーブルの記録、添付13ファイル、設定、Composeの内容を保持。園児100人、家庭134件、保護者アカウント8件、園児との紐づけ104件を保持した。</li>
+<li>在籍98人のキオスク表示と出欠確認（選択済み43件・未選択55件）、33種類の職員権限による記録関連3,234ページを本番DBで読み取り専用検査。検証による記録の書き込みは0件。</li>
+<li>既存の連絡詳細98ページ、園連絡9件（公開8件）、閉園時刻19:00、家庭アーカイブ52件と履歴、初期台帳38項目、保護者アカウントの利用中7件・停止中1件を検査。配備による登録・アーカイブ・削除・アカウント状態変更・検査メール送信は0件。</li>
+<li>定期バックアップの「有効・毎日02:00 JST・weekday=0」を保持した。</li>
+<li>直前退避：<code>/mnt/main/open-hoikuict-pilot/backups/before-spec25-20260925T080001Z</code>。</li>
+<li>スナップショット：<code>main/open-hoikuict-pilot/runtime@before-spec25-20260925T080001Z</code>。</li>
+</ul>
+<p>完了記録は <code>.local-dev/truenas-spec-20260925/bundle/</code> の <code>completed-status.json</code>、<code>live-after.json</code>、<code>verified-completion.json</code>、<code>public-health-after.json</code> に保存した。</p>
+<p>本番の出欠確認：<code>https://hikarinomori.hoikuict.net/attendance-checks/</code>。名前一覧：<code>https://hikarinomori.hoikuict.net/attendance-checks/roster</code>。</p>
+<h2 id="_4">基準と配備内容</h2>
+<ul>
+<li>最新の配備記録：<code>docs/deployment-spec-2026-09-24.md</code>。</li>
+<li>基準commit：<code>79bd070a720f9546558a768026567f72168edd10</code>。</li>
+<li>基準イメージ：<code>sha256:8d0631611e54ee3135b469a6dfe94da005d3dcef86eee5bd416e44d62b585942</code>。</li>
+<li>基準本番ソース：<code>/mnt/main/open-hoikuict-pilot/releases/79bd070a720f-20260924T111618Z</code>。</li>
+<li>基準deployment.json SHA256：<code>09f3133b574cd36eba010db5d8edd50dff4650a2b771987debdd9154d7172c86</code>。</li>
+<li>Compose SHA256：<code>a15583b8d1edf8b23827986068b6e95af2eba17992ef91c6ab212cf128a2db3b</code>。内容を保持する。</li>
+<li>配備commit：<code>d7df60d658f3d066783c537cd5c26866911d4722</code>。</li>
+<li>ローカルブランチ：<code>codex/spec-20260925-production</code>。</li>
+<li>本番基準の専用作業コピー：<code>.local-dev/truenas-spec-20260925/source</code>。</li>
+<li>固定配備ファイル：<code>.local-dev/truenas-spec-20260925/bundle</code>。</li>
+<li>実機ディレクトリ：<code>/home/truenas_admin/spec-20260925-d7df60d</code>。</li>
+<li>systemdサービス：<code>hoikuict-spec-20260925-d7df60d</code>。</li>
+</ul>
+<p>現行本番commitから、承認済みの実装・テスト・実装記録の20ファイルだけを取り込んだ。既存の家庭アーカイブ、初期台帳、保護者アカウント停止・再開、復元・定期バックアップなどの本番機能を保持する。同じ作業ツリーにある別の開発中変更は配備対象に含めていない。</p>
+<h2 id="_5">配備前の検証</h2>
+<ul>
+<li>本番基準の作業コピーで45モジュール・577テストがすべて成功（435.90秒）。失敗・スキップ・収集エラーなし。</li>
+<li>配備手順の8テストがWindows・実機Linuxともに成功。設定保持、復元／バックアップとの排他、失敗時の両ワーカー復旧、DBを巻き戻さない処理、新しい共有範囲の書き込み後に旧コードへ戻さない保護を含む。</li>
+<li>架空100人のDBで、既存画面と今回の読み取り専用画面検査を実行。初回未選択20件・入力済み80件、キオスク100名、記録関連400ページと4種類の職員権限を確認し、検査前後のDB全体のダンプが同一であることを確認した。</li>
+<li>本番に許可する移行は <code>child_observation_logs</code> のnullableな <code>visibility VARCHAR</code> と <code>shared_staff_ids JSON</code> の2列追加のみ。既存記録のNULLは従来の閲覧範囲を保つ。</li>
+<li>固定配備入力18ファイル、UPDATE.json、SHA256SUMSを転送し、実機でハッシュ・構文・配備手順テストを確認。ソース392ファイルのハッシュを固定した。</li>
+<li>準備前と転送後に実機の稼働版・Compose・deployment.jsonを照合し、基準と一致した。転送後の証跡は <code>bundle/live-before.json</code>。</li>
+<li>配備前の公開 <code>/healthz</code> はHTTP 200・<code>status: ok</code>。証明書検証を維持したcurlで確認した。</li>
+</ul>
+<h2 id="_6">実機での処理</h2>
+<ol>
+<li>更新ロックを取得し、現行イメージ・ソース・設定・復元／バックアップ状態を照合する。</li>
+<li>新しいイメージを構築し、ネットワークなしの使い捨てコンテナで復元演習と577テストを実行する。</li>
+<li>本番DBのコピーへ移行を2回適用し、許可されたスキーマ追加と既存記録、新旧の画面・権限、既存バックアップとの互換性を検証する。</li>
+<li>公開接続を短時間停止してバックアップ・復元と排他し、アプリと両ワーカーを停止。ZFSスナップショット、主DB・施設DB・設定を退避して切り替える。</li>
+<li>起動、ソース、既存記録・添付・設定・定期バックアップ、新旧の画面・権限を照合し、更新記録を保存して公開を再開する。</li>
+<li>完了記録と独立取得した実機メタデータを照合し、公開 <code>/healthz</code> を再確認する。</li>
+</ol>
+<p>実データへの試験登録・検査メール送信は行わない。DBを古いコピーへ戻す復旧は行わない。公開再開前の失敗時は、既知の追加だけであることを確認して旧アプリと両ワーカーを復旧する。ただし新しい共有範囲が既に保存されている場合は、共有範囲を扱えない旧コードへの復旧を拒否し、保守状態と退避物を保持する。公開再開後は自動で巻き戻さない。</p>
+<p>配備処理・検証の証跡は <code>.local-dev/truenas-spec-20260925/bundle/</code> に保持する。実機の詳細診断ログは管理者だけが読める状態で保持し、個別の園児・家庭情報をこの記録に転記しない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

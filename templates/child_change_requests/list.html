@@ -27,6 +27,9 @@
       <div class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="text-lg font-semibold text-gray-800">{{ change_request.child.full_name if change_request.child else "園児不明" }}</h2>
+          {% if is_qr_contact_request(change_request) %}
+          <span class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">個別QR</span>
+          {% endif %}
           <span class="rounded-full px-3 py-1 text-xs font-medium {% if change_request.status.value == 'pending' %}bg-amber-50 text-amber-700{% elif change_request.status.value == 'approved' %}bg-emerald-50 text-emerald-700{% else %}bg-rose-50 text-rose-700{% endif %}">
             {{ change_request.status.label }}
           </span>

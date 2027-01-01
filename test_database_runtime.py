@@ -8,9 +8,29 @@ from sqlalchemy import event, text
 from sqlmodel import create_engine
 
 import database
+from scripts.backup_validation import BackupError, STANDARD_CONTRACT, load_contract
 
 
 class DatabaseRuntimeTests(unittest.TestCase):
+    def test_standard_startup_stops_before_modifying_an_unconfigured_extension(self):
+        contract, _ = load_contract(STANDARD_CONTRACT)
+        self.assertFalse(any(table.startswith("ext_") for table in contract["main"]))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runtime.db"
+            engine = self._engine(path)
+            try:
+                with engine.begin() as connection:
+                    connection.exec_driver_sql("CREATE TABLE ext_example (id INTEGER PRIMARY KEY)")
+                    connection.exec_driver_sql("INSERT INTO ext_example VALUES (1)")
+                original = path.read_bytes()
+                with patch.object(database, "engine", engine), patch.dict(
+                    "os.environ", {"HOIKUICT_PRIVATE_EXTENSIONS_ENABLED": "0"}
+                ), self.assertRaisesRegex(BackupError, "追加機能"):
+                    database.create_db_and_tables()
+                self.assertEqual(path.read_bytes(), original)
+            finally:
+                engine.dispose()
+
     def _engine(self, path: Path):
         engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 15})
         event.listen(engine, "connect", database._set_sqlite_connection_pragmas)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import selectinload
 from sqlalchemy import update
 from sqlmodel import Session, select
@@ -28,6 +28,7 @@ from models import (
     ParentAccountStatus,
     ParentChildLink,
     ParentChildLinkAudit,
+    ParentTestRegistration,
     ProfileChangeNotification,
 )
 from parent_auth import cancel_open_parent_registrations, list_pending_parent_registrations, suspend_parent_authentication
@@ -158,8 +159,15 @@ def parent_account_list(
         .order_by(ProfileChangeNotification.created_at.desc())
     ).all()
     pending_registrations = []
+    test_registration_ids = set()
     if current_user.is_admin and parent_auth_is_local_password():
         pending_registrations = list_pending_parent_registrations(session)
+        if pending_registrations:
+            test_registration_ids = {str(key) for key in session.exec(
+                select(ParentTestRegistration.current_registration_id).where(
+                    ParentTestRegistration.current_registration_id.in_([r.registration_id for r in pending_registrations])
+                )
+            )}
     return templates.TemplateResponse(
         request,
         "parent_accounts/list.html",
@@ -169,6 +177,7 @@ def parent_account_list(
             "lifecycle_states": parent_lifecycle_states(session, accounts),
             "notifications": notifications,
             "pending_registrations": pending_registrations,
+            "test_registration_ids": test_registration_ids,
             "parent_mock_login_available": parent_auth_is_mock(),
             "current_user": current_user,
         },
@@ -405,6 +414,7 @@ def update_parent_account(
 @router.post("/notifications/{notification_id}/read")
 def mark_profile_notification_read(
     notification_id: int,
+    request: Request,
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
@@ -417,6 +427,8 @@ def mark_profile_notification_read(
     notification.read_at = utc_now()
     session.add(notification)
     session.commit()
+    if request.headers.get("prefer") == "return=minimal":
+        return Response(status_code=204)
     return RedirectResponse(url="/parent-accounts/", status_code=303)
 
 

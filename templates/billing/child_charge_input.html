@@ -13,7 +13,7 @@
     {% if can_manage_billing_accounts %}
     <a href="/billing/accounts{% if contract_mode %}?cycle_id={{ cycle.id }}{% endif %}" class="rounded border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100">口座情報一覧へ戻る</a>
     {% endif %}
-    <a href="/billing/cycles/{{ cycle.id }}/child-charges" class="rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">園児選択へ戻る</a>
+    <a href="/billing/cycles/{{ cycle.id }}/child-charges{% if return_month %}?return_month={{ return_month }}{% endif %}#billing-child-{{ child.id }}" class="rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">園児選択へ戻る</a>
   </div>
 </div>
 
@@ -30,6 +30,7 @@
       <h2 class="text-lg font-semibold text-slate-900">明細を追加</h2>
       {% if editable and current_user and current_user.can_edit %}
       <form data-billing-edit method="post" action="/billing/cycles/{{ cycle.id }}/child-charges/{{ child.id }}" class="mt-4 space-y-4">
+        {% if return_month %}<input type="hidden" name="return_month" value="{{ return_month }}">{% endif %}
         <label class="block">
           <span class="text-sm font-medium text-slate-700">内容</span>
           <input name="description" value="写真代" class="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" required>
@@ -153,6 +154,7 @@
   </div>
   {% if can_manage_billing_accounts %}
   <form data-billing-edit method="post" action="/billing/cycles/{{ cycle.id }}/child-charges/{{ child.id }}/profile" class="grid gap-4 p-5 md:grid-cols-2 lg:grid-cols-4">
+        {% if return_month %}<input type="hidden" name="return_month" value="{{ return_month }}">{% endif %}
     <label class="block">
       <span class="text-sm font-medium text-slate-700">支払方法</span>
       <select name="payment_method" class="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">

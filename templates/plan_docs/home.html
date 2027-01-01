@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}指導計画 | open-hoikuict{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1"><script defer src="/static/js/reflection-reminders.js?v=20261208-r1"></script>{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/css/reflection-reminders.css?v=20261208-r1">
+<script defer src="/static/js/reflection-reminders.js?v=20261208-r1"></script>
+{% if review_notifications %}<script defer src="{{ static_asset_url('js/notification-dismiss.js') }}"></script>{% endif %}
+{% endblock %}
 {% block content %}
 <div class="plan-index">
   <header><h1>指導計画</h1><p>{{ user.nursery_label }}　／　{{ user.classroom_label }}</p></header>
@@ -18,26 +22,29 @@
       {% endfor %}
     </div>
     <a class="text-link" href="/plans/monthly-library">月案の帳票を直接開く</a>
+    {% if user.can_edit or user.is_admin %}
+      <p><a class="text-link" href="/plans/date-change-requests">日案の日付変更の依頼{% if date_change_request_count %}（要対応 {{ date_change_request_count }}件）{% endif %}</a></p>
+    {% endif %}
   </section>
   <a class="legacy-entry" href="/plans/legacy/"><div><strong>旧式の帳票</strong><span>以前の帳票を探す{% if user.can_edit %}・旧式で年案や月案を作る{% endif %}</span></div><b aria-hidden="true">›</b></a>
   {% include "plan_docs/_reflection_reminders.html" %}
 
   {% if user.is_admin or review_notifications %}
-    <section class="section-block" aria-labelledby="review-notification-heading">
+    <section data-notification-list="unread" class="section-block" aria-labelledby="review-notification-heading">
       <div class="section-heading">
         <div>
           <p class="eyebrow">{% if user.is_admin %}承認・確認{% else %}レビュー結果{% endif %}</p>
           <h2 id="review-notification-heading">帳票通知</h2>
         </div>
         {% if unread_review_notification_count %}
-          <span class="status status--in_review">未読 {{ unread_review_notification_count }}件</span>
+          <span data-notification-count class="status status--in_review">未読 {{ unread_review_notification_count }}件</span>
         {% endif %}
       </div>
       {% if review_notifications %}
         {% from 'plan_docs/_review_notifications.html' import message %}
-        <div class="review-notification-list">
+        <div class="review-notification-list" data-notification-nonempty>
           {% for notification in review_notifications %}
-            <article class="review-notification{% if notification.read_at is none %} review-notification--unread{% endif %}">
+            <article data-notification-card {% if notification.read_at is none %}data-notification-unread{% endif %} class="review-notification{% if notification.read_at is none %} review-notification--unread{% endif %}">
               <div>
                 <div class="review-notification__meta">
                   {% if notification.read_at is none %}<strong>未読</strong>{% else %}<span>確認済み</span>{% endif %}
@@ -54,7 +61,7 @@
                   <button class="button button--primary" type="submit">帳票を確認</button>
                 </form>
                 {% if notification.notification_kind == 'review_outcome' %}
-                <form method="post" action="/plans/notifications/{{ notification.id }}/dismiss">
+                <form method="post" action="/plans/notifications/{{ notification.id }}/dismiss" data-notification-dismiss>
                   <input type="hidden" name="redirect_to" value="/plans/">
                   <button class="button button--secondary" type="submit">確認済みにして消す</button>
                 </form>
@@ -63,8 +70,9 @@
             </article>
           {% endfor %}
         </div>
-      {% else %}
-        <div class="empty-state">
+      {% endif %}
+      {% if user.is_admin %}
+        <div class="empty-state" data-notification-empty {% if review_notifications %}hidden{% endif %}>
           <strong>新しい帳票通知はありません</strong>
           <span>レビュー依頼や結果が届くと、この欄に表示されます。</span>
         </div>

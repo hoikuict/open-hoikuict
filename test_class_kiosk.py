@@ -25,6 +25,7 @@ from time_utils import utc_now, local_today
 class ClassKioskTests(unittest.TestCase):
     def setUp(self):
         self.env = patch.dict(os.environ, {"HOIKUICT_ENV":"test", "HOIKUICT_CLASS_KIOSK_ENABLED":"1", "HOIKUICT_CLASS_KIOSK_NETWORKS":"127.0.0.1/32",
+            "HOIKUICT_CLASS_KIOSK_ACCESS_MODE":"private_ingress",
             "HOIKUICT_CSRF_ENFORCE":"1", "HOIKUICT_COOKIE_SECURE":"1", "HOIKUICT_SECRET_KEY":"kiosk-tests-" * 8, "HOIKUICT_CLASS_KIOSK_PUSH":"webpush", "HOIKUICT_CLASS_KIOSK_VAPID_PUBLIC_KEY":"testing"})
         self.env.start()
         self.temp = tempfile.TemporaryDirectory()
@@ -68,6 +69,169 @@ class ClassKioskTests(unittest.TestCase):
         response=self.client.get("/class-kiosk/api/state")
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
+
+    def test_photo_preview_metadata_and_authenticated_inline_delivery(self):
+        from models import MessageAttachment
+        root = Path(self.temp.name) / 'photos'
+        root.mkdir()
+        samples = [('photo.png', 'image/png', True, b'\x89PNG\r\n\x1a\n'),
+                   ('drawing.svg', 'image/svg+xml', True, b'<svg xmlns="http://www.w3.org/2000/svg"/>'),
+                   ('memo.txt', 'text/plain', False, b'memo')]
+        with Session(self.engine) as session:
+            message = Message(room_id=1, author_name='photo fixture', body='写真の連絡')
+            session.add(message); session.flush()
+            message_id = message.id
+            for name, content_type, is_image, content in samples:
+                (root / name).write_bytes(content)
+                session.add(MessageAttachment(message_id=message_id, original_filename=name, storage_path=name,
+                    content_type=content_type, is_image=is_image, file_size=len(content)))
+            session.commit()
+        with patch('routers.staff_rooms.MESSAGE_UPLOAD_ROOT', root):
+            response = self.client.get('/class-kiosk/api/messages/page?q=写真')
+            self.assertEqual(response.status_code, 200)
+            files = response.json()['messages'][0]['attachments']
+            self.assertEqual([f['is_image'] for f in files], [True, False, False])
+            for index, item in enumerate(files):
+                response = self.client.get('/class-kiosk/api/attachments/' + str(item['id']))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, samples[index][3])
+                self.assertEqual(response.headers['content-type'], 'image/png' if index == 0 else 'application/octet-stream')
+                self.assertTrue(response.headers['content-disposition'].startswith('inline;' if index == 0 else 'attachment;'))
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+                self.assertEqual(response.headers['x-content-type-options'], 'nosniff')
+            url = '/class-kiosk/api/attachments/' + str(files[0]['id'])
+            with TestClient(self.app, base_url='https://testserver', client=('127.0.0.1', 50000)) as anonymous:
+                self.assertEqual(anonymous.get(url).status_code, 401)
+            self.post('/settings/class-kiosk/devices/1/revoke', {})
+            self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_uploaded_photo_parent_and_reply_show_on_staff_and_kiosk(self):
+        from io import BytesIO
+        from PIL import Image
+        from lxml import html
+        from models import MessageAttachment
+        from routers import staff_rooms
+        self.app.include_router(staff_rooms.router)
+        image = BytesIO()
+        Image.new('RGB', (48, 32), '#6080a0').save(image, format='JPEG')
+        jpeg = image.getvalue()
+        root = Path(self.temp.name) / 'uploaded-photos'
+        parent_id = None
+        with patch('routers.staff_rooms.MESSAGE_UPLOAD_ROOT', root):
+            for replying in (False, True):
+                with self.subTest(replying=replying):
+                    data = {'request_id': str(uuid4()), 'body': '写真投稿の回帰確認'}
+                    if replying:
+                        data['parent_id'] = str(parent_id)
+                    files = [('files', ('photo.jpg', jpeg, 'image/jpeg')),
+                             ('files', ('not-a-photo.jpg', b'memo', 'text/plain')),
+                             ('files', ('drawing.svg', b'<svg/>', 'image/svg+xml'))]
+                    posted = self.client.post('/class-kiosk/api/messages', data=data, files=files, headers=self.headers)
+                    self.assertEqual(posted.status_code, 200, posted.text)
+                    message_id = posted.json()['message_id']
+                    if not replying:
+                        parent_id = message_id
+                    repeated = self.client.post('/class-kiosk/api/messages', data=data, files=files, headers=self.headers)
+                    self.assertEqual(repeated.status_code, 200, repeated.text)
+                    self.assertEqual(repeated.json(), posted.json())
+                    with Session(self.engine) as session:
+                        stored = session.exec(select(MessageAttachment).where(MessageAttachment.message_id == message_id).order_by(MessageAttachment.id)).all()
+                        self.assertEqual(len(stored), 3)
+                        self.assertEqual([f.is_image for f in stored], [True, False, False])
+                        ids = [f.id for f in stored]
+                        self.assertEqual((root / stored[0].storage_path).read_bytes(), jpeg)
+                    thread = self.client.get(f'/class-kiosk/api/messages/{parent_id}').json()
+                    message = thread['replies'][0] if replying else thread['parent']
+                    self.assertEqual([f['is_image'] for f in message['attachments']], [True, False, False])
+                    staff_url = f'/staff-rooms/threads/{parent_id}' if replying else '/staff-rooms/'
+                    rendered = self.client.get(staff_url)
+                    self.assertEqual(rendered.status_code, 200, rendered.text)
+                    tree = html.fromstring(rendered.text)
+                    self.assertTrue(tree.xpath(f'//img[@data-timeline-photo][@src="/staff-rooms/attachments/{ids[0]}"]'))
+                    for attachment_id in ids[1:]:
+                        self.assertFalse(tree.xpath(f'//img[@src="/staff-rooms/attachments/{attachment_id}"]'))
+                    for prefix in ('/staff-rooms/attachments/', '/class-kiosk/api/attachments/'):
+                        delivered = self.client.get(prefix + str(ids[0]))
+                        self.assertEqual(delivered.status_code, 200)
+                        self.assertEqual(delivered.content, jpeg)
+                        self.assertEqual(delivered.headers['content-type'], 'image/jpeg')
+                        self.assertTrue(delivered.headers['content-disposition'].startswith('inline;'))
+                        for attachment_id in ids[1:]:
+                            self.assertTrue(self.client.get(prefix + str(attachment_id)).headers['content-disposition'].startswith('attachment;'))
+
+    def test_legacy_kiosk_photos_display_without_rewriting_records(self):
+        from io import BytesIO
+        from PIL import Image
+        from lxml import html
+        from models import MessageAttachment
+        from routers import staff_rooms
+        self.app.include_router(staff_rooms.router)
+        root = Path(self.temp.name) / 'legacy-photos'
+        root.mkdir()
+        ids = []
+        with Session(self.engine) as session:
+            parent = Message(room_id=1, author_name='テストクラス', body='以前の写真')
+            session.add(parent); session.flush()
+            parent_id = parent.id
+            reply = Message(room_id=1, parent_message_id=parent_id, author_name='テストクラス', body='以前の返信写真')
+            session.add(reply); session.flush()
+            for message, kind, mime in [(parent, 'JPEG', 'image/jpeg'), (reply, 'PNG', 'IMAGE/PNG; charset=binary')]:
+                data = BytesIO()
+                Image.new('RGB', (24, 32), '#a0c080').save(data, format=kind)
+                name = 'legacy-' + kind.lower()
+                (root / name).write_bytes(data.getvalue())
+                item = MessageAttachment(message_id=message.id, original_filename=name, storage_path=name,
+                    content_type=mime, is_image=False, file_size=len(data.getvalue()))
+                session.add(item); session.flush(); ids.append(item.id)
+            session.commit()
+            before = [f.model_dump() for f in session.exec(select(MessageAttachment).order_by(MessageAttachment.id)).all()]
+        with patch('routers.staff_rooms.MESSAGE_UPLOAD_ROOT', root):
+            thread = self.client.get(f'/class-kiosk/api/messages/{parent_id}').json()
+            self.assertTrue(thread['parent']['attachments'][0]['is_image'])
+            self.assertTrue(thread['replies'][0]['attachments'][0]['is_image'])
+            for role in (Role.ADMIN, Role.CAN_EDIT, Role.VIEW_ONLY):
+                self.user = StaffUser(role=role, name='テスト職員')
+                rendered = self.client.get(f'/staff-rooms/threads/{parent_id}')
+                self.assertEqual(rendered.status_code, 200)
+                tree = html.fromstring(rendered.text)
+                for item_id in ids:
+                    self.assertTrue(tree.xpath(f'//img[@data-timeline-photo][@src="/staff-rooms/attachments/{item_id}"]'))
+            for prefix in ('/staff-rooms/attachments/', '/class-kiosk/api/attachments/'):
+                for item_id, mime in zip(ids, ['image/jpeg', 'image/png']):
+                    response = self.client.get(prefix + str(item_id))
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers['content-type'], mime)
+                    self.assertTrue(response.headers['content-disposition'].startswith('inline;'))
+            with Session(self.engine) as session:
+                after = [f.model_dump() for f in session.exec(select(MessageAttachment).order_by(MessageAttachment.id)).all()]
+                self.assertEqual(before, after)
+
+    def test_photo_delivery_rejects_deleted_missing_and_outside_storage(self):
+        from models import MessageAttachment
+        root = Path(self.temp.name) / 'photo-scope'
+        root.mkdir()
+        (root / 'photo.png').write_bytes(b'photo')
+        (root.parent / 'outside.png').write_bytes(b'outside')
+        with Session(self.engine) as session:
+            message = Message(room_id=1, author_name='photo fixture', body='写真')
+            session.add(message); session.flush()
+            message_id = message.id
+            attachments = []
+            for path in ['photo.png', 'missing.png', '../outside.png']:
+                item = MessageAttachment(message_id=message_id, original_filename='photo.png', storage_path=path,
+                    content_type='image/png', is_image=True, file_size=5)
+                session.add(item); session.flush(); attachments.append(item.id)
+            session.commit()
+        with patch('routers.staff_rooms.MESSAGE_UPLOAD_ROOT', root):
+            for item_id in attachments[1:]:
+                self.assertEqual(self.client.get(f'/class-kiosk/api/attachments/{item_id}').status_code, 404)
+            with Session(self.engine) as session:
+                message = session.get(Message, message_id)
+                message.deleted_at = utc_now()
+                session.add(message); session.commit()
+            self.assertEqual(self.client.get(f'/class-kiosk/api/attachments/{attachments[0]}').status_code, 404)
+            thread = self.client.get(f'/class-kiosk/api/messages/{message_id}').json()
+            self.assertEqual(thread['parent']['attachments'], [])
 
     def test_existing_registration_has_no_expiry_and_cookie_is_renewed(self):
         from class_kiosk.security import DEVICE_COOKIE_SECONDS, cookie_name
@@ -250,7 +414,7 @@ class ClassKioskTests(unittest.TestCase):
         self.assertEqual(preview['total'], 8)
         self.assertEqual([m['body'] for m in preview['messages']], [f'recent-{i}' for i in range(5)])
 
-    def test_new_reply_does_not_promote_old_parent_and_remains_readable(self):
+    def test_new_reply_promotes_old_parent_and_remains_readable(self):
         from class_kiosk import service
         now = utc_now()
         with Session(self.engine) as session:
@@ -260,7 +424,10 @@ class ClassKioskTests(unittest.TestCase):
             session.commit()
             before = [(m.id, m.body, m.is_deleted) for m in session.exec(select(Message).order_by(Message.id)).all()]
         with patch.object(service, 'utc_now', return_value=now):
-            self.assertEqual(self.state()['home_timeline'], {'messages': [], 'total': 0})
+            preview = self.state()['home_timeline']
+            self.assertEqual(preview['total'], 1)
+            self.assertEqual(preview['messages'][0]['id'], parent_id)
+            self.assertTrue(preview['messages'][0]['activity_is_reply'])
         full = self.client.get('/class-kiosk/api/messages').json()
         self.assertEqual(len(full), 1); self.assertEqual(full[0]['replies'], 1)
         thread = self.client.get(f'/class-kiosk/api/messages/{parent_id}').json()
@@ -289,6 +456,30 @@ class ClassKioskTests(unittest.TestCase):
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
 
+    def test_message_page_uses_snapshot_cursor_from_state_and_validates_it(self):
+        now = utc_now()
+        with Session(self.engine) as session:
+            for i in range(65):
+                session.add(Message(room_id=1, author_name='職員', body=str(i), created_at=now-timedelta(minutes=i)))
+            session.commit()
+        state = self.state()
+        self.assertEqual(len(state['messages']), 30)
+        cursor = state['timeline_cursor']
+        self.assertTrue(cursor)
+        with Session(self.engine) as session:
+            session.add(Message(room_id=1, author_name='職員', parent_message_id=60, body='途中の返信', created_at=utc_now()))
+            session.commit()
+        seen = [m['id'] for m in state['messages']]
+        while cursor:
+            response = self.client.get('/class-kiosk/api/messages/page', params={'cursor': cursor})
+            self.assertEqual(response.status_code, 200, response.text)
+            page = response.json()
+            seen.extend(m['id'] for m in page['messages'])
+            cursor = page['next_cursor']
+        self.assertEqual(seen, list(range(1, 66)))
+        self.assertEqual(self.state()['messages'][0]['id'], 60)
+        self.assertEqual(self.client.get('/class-kiosk/api/messages/page?cursor=bad!').status_code, 422)
+
     def test_registration_is_one_use_and_revocation_is_immediate(self):
         self.assertEqual(self.post("/class-kiosk/enroll",{"code":self.code}).status_code,400)
         self.assertEqual(self.post("/settings/class-kiosk/devices/1/revoke",{}).status_code,200)
@@ -315,6 +506,132 @@ class ClassKioskTests(unittest.TestCase):
             self.assertEqual(self.client.get("/class-kiosk/api/state",headers={"X-Forwarded-For":"192.168.1.5"}).status_code,403)
         with patch.dict(os.environ,{"HOIKUICT_CLASS_KIOSK_NETWORKS":"192.168.0.0/24"}):
             self.assertEqual(self.client.get("/class-kiosk/api/state").status_code,403)
+
+    def public_connection(self, **overrides):
+        return patch.dict(os.environ, {
+            "HOIKUICT_ENV": "production", "HOIKUICT_CLASS_KIOSK_ACCESS_MODE": "registered_device",
+            "HOIKUICT_PUBLIC_ORIGIN": "https://testserver", "HOIKUICT_CLASS_KIOSK_INGRESS_KEY": "",
+            "HOIKUICT_CLASS_KIOSK_NETWORKS": "", "HOIKUICT_CLASS_KIOSK_ORIGIN": "https://old-private.example:8443",
+            **overrides,
+        })
+
+    def test_public_https_retains_device_class_csrf_and_revocation_checks(self):
+        from class_kiosk.security import cookie_name
+        token = self.client.cookies.get(cookie_name())
+        with self.public_connection():
+            response = self.client.get('/class-kiosk/api/state')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual([row['id'] for row in response.json()['rows']], [1, 2])
+            self.assertEqual(self.client.cookies.get(cookie_name()), token)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertEqual(self.client.get('/class-kiosk/api/children/3').status_code, 404)
+            self.assertEqual(self.client.post('/class-kiosk/api/attendance/review', json={'day':str(local_today()),'rows':[]}).status_code, 403)
+            review = self.review()
+            self.assertEqual(self.post('/class-kiosk/api/attendance/send', {'request_id':str(uuid4()),'token':review['token']}).status_code, 200)
+            self.post('/settings/class-kiosk/devices/1/revoke', {})
+            self.assertEqual(self.client.get('/class-kiosk/api/state').status_code, 401)
+
+    def test_public_https_unregistered_device_cannot_read_or_write(self):
+        with self.public_connection(), TestClient(self.app, base_url='https://testserver', client=('203.0.113.20', 50000)) as client:
+            html = client.get('/class-kiosk/')
+            self.assertEqual(html.status_code, 200)
+            headers = {'X-CSRF-Token':re.search(r'name="csrf-token" content="([^"]+)"', html.text)[1],
+                       'X-Class-Kiosk-Ingress':'forged', 'X-Forwarded-For':'127.0.0.1', 'Tailscale-User-Login':'forged'}
+            for path in ('state','history','children/1','messages','messages/page','messages/1','attachments/1','operations/example'):
+                response = client.get('/class-kiosk/api/'+path, headers=headers)
+                self.assertEqual(response.status_code, 401, path)
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+            response = client.post('/class-kiosk/api/messages', data={'request_id':str(uuid4()),'body':'未登録投稿'}, headers=headers)
+            self.assertEqual(response.status_code, 401)
+            for _ in range(10):
+                self.assertEqual(client.post('/class-kiosk/enroll', json={'code':'INVALID'}, headers=headers).status_code, 400)
+            self.assertEqual(client.post('/class-kiosk/enroll', json={'code':'INVALID'}, headers=headers).status_code, 429)
+
+    def test_stale_csrf_can_be_refreshed_without_losing_review_or_duplicate_save(self):
+        from csrf import CSRF_COOKIE_NAME, csrf_token_is_valid
+        from class_kiosk.security import cookie_name
+        with self.public_connection():
+            review = self.review()
+            body = {'request_id':str(uuid4()), 'token':review['token']}
+            device = self.client.cookies.get(cookie_name())
+            self.client.cookies.delete(CSRF_COOKIE_NAME)
+            self.assertEqual(self.client.get('/class-kiosk/api/state').status_code, 200)
+            rejected = self.post('/class-kiosk/api/attendance/send', body)
+            self.assertEqual(rejected.status_code, 403)
+            self.assertEqual(rejected.json()['detail'], 'CSRFトークンが不正です')
+            with Session(self.engine) as session:
+                self.assertEqual(session.exec(select(KioskOperation)).all(), [])
+                self.assertEqual(session.exec(select(AttendanceVerificationHistory)).all(), [])
+            response = self.client.get('/class-kiosk/csrf')
+            token = response.json()['csrf_token']
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertTrue(csrf_token_is_valid(token))
+            self.assertEqual(token, self.client.cookies.get(CSRF_COOKIE_NAME))
+            self.headers['X-CSRF-Token'] = token
+            sent = self.post('/class-kiosk/api/attendance/send', body)
+            self.assertEqual(sent.status_code, 200)
+            self.assertEqual(sent.json()['saved'], 2)
+            self.assertEqual(self.post('/class-kiosk/api/attendance/send', body).json(), sent.json())
+            self.assertEqual(self.client.cookies.get(cookie_name()), device)
+            with Session(self.engine) as session:
+                self.assertEqual(len(session.exec(select(KioskOperation)).all()), 1)
+                self.assertEqual(len(session.exec(select(AttendanceVerificationHistory)).all()), 2)
+
+    def test_csrf_refresh_before_enrollment_does_not_grant_device_access(self):
+        from csrf import CSRF_COOKIE_NAME
+        with self.public_connection(), TestClient(self.app, base_url='https://testserver') as client:
+            response = client.get('/class-kiosk/csrf')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(set(response.json()), {'csrf_token'})
+            token = response.json()['csrf_token']
+            self.assertEqual(token, client.cookies.get(CSRF_COOKIE_NAME))
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertNotIn('access-control-allow-origin', response.headers)
+            denied = client.post('/class-kiosk/api/attendance/send',
+                json={'request_id':str(uuid4()), 'token':'invalid'}, headers={'X-CSRF-Token':token})
+            self.assertEqual(denied.status_code, 401)
+            with self.public_connection(HOIKUICT_PUBLIC_ORIGIN='https://another.example.invalid'):
+                self.assertEqual(client.get('/class-kiosk/csrf').status_code, 403)
+
+    def test_public_https_management_and_qr_use_the_normal_origin(self):
+        from routers import settings
+        self.app.include_router(settings.router)
+        with self.public_connection(), patch('qrcode.make') as qr:
+            response = self.client.get('/settings')
+            self.assertIn('href="https://testserver/settings/class-kiosk/"', response.text)
+            self.assertNotIn('old-private.example', response.text)
+            self.assertNotIn('園内または専用の接続', response.text)
+            registration = self.post('/settings/class-kiosk/enrollments', {'classroom_id':1,'name':'HTTPS端末'})
+            self.assertEqual(registration.status_code, 200)
+            code = registration.json()['code']
+            qr.assert_called_once_with('https://testserver/class-kiosk/#enroll='+code)
+            with TestClient(self.app, base_url='https://testserver', client=('203.0.113.21',50000)) as device:
+                html = device.get('/class-kiosk/').text
+                headers = {'X-CSRF-Token':re.search(r'name="csrf-token" content="([^"]+)"', html)[1]}
+                self.assertEqual(device.post('/class-kiosk/enroll', json={'code':code}, headers=headers).status_code, 200)
+                self.assertEqual(device.get('/class-kiosk/api/state').status_code, 200)
+                self.assertEqual(device.post('/class-kiosk/enroll', json={'code':code}, headers=headers).status_code, 400)
+            self.user = StaffUser(role=Role.VIEW_ONLY, name='閲覧者')
+            self.assertNotIn('/settings/class-kiosk/', self.client.get('/settings').text)
+            for path in ('/settings/class-kiosk/', '/settings/class-kiosk/api'):
+                self.assertEqual(self.client.get(path).status_code, 403)
+            self.assertEqual(self.post('/settings/class-kiosk/devices/1/revoke', {}).status_code, 403)
+
+    def test_public_https_rejects_other_origins_http_and_forged_forwarding(self):
+        with self.public_connection():
+            for url in ('http://testserver', 'https://old-private.example:8443', 'https://evil.example'):
+                with TestClient(self.app, base_url=url, client=('127.0.0.1',50000)) as client:
+                    response = client.get('/class-kiosk/', headers={'X-Forwarded-Proto':'https', 'X-Forwarded-Host':'testserver', 'X-Class-Kiosk-Ingress':'forged'})
+                    self.assertEqual(response.status_code, 403, url)
+
+    def test_public_https_missing_security_settings_fail_closed(self):
+        for override in ({'HOIKUICT_PUBLIC_ORIGIN':''}, {'HOIKUICT_PUBLIC_ORIGIN':'http://testserver'},
+                         {'HOIKUICT_CLASS_KIOSK_ACCESS_MODE':'typo'}, {'HOIKUICT_COOKIE_SECURE':'0'},
+                         {'HOIKUICT_CSRF_ENFORCE':'0'}, {'HOIKUICT_SECRET_KEY':'short'}):
+            with self.public_connection(**override):
+                self.assertEqual(self.client.get('/class-kiosk/').status_code, 503, override)
+        with self.public_connection(HOIKUICT_CLASS_KIOSK_ENABLED='0'):
+            self.assertEqual(self.client.get('/class-kiosk/').status_code, 404)
 
     def test_bulk_review_does_not_save_and_retries_are_idempotent(self):
         review=self.review()
@@ -538,6 +855,33 @@ class ClassKioskTests(unittest.TestCase):
             self.post("/settings/class-kiosk/devices/1/revoke",{})
             push.deliver_one(Transport())
         self.assertEqual(len(calls),1)
+
+
+    def test_search_api_pages_full_history_and_binds_cursor_to_query(self):
+        with Session(self.engine) as session:
+            for i in range(37):
+                parent = Message(room_id=1, author_name='見本職員', body='過去の連絡', created_at=utc_now()-timedelta(days=i+10))
+                session.add(parent); session.flush()
+                session.add(Message(room_id=1, author_name='給食室', body='遠足のＡＢＣ', parent_message_id=parent.id,
+                                    created_at=utc_now()-timedelta(days=i+9)))
+            session.commit()
+        response = self.client.get('/class-kiosk/api/messages/page', params={'q': '遠足 abc'})
+        self.assertEqual(response.status_code, 200, response.text)
+        first = response.json()
+        self.assertEqual(len(first['messages']), 30)
+        self.assertEqual(first['total'], 37)
+        self.assertEqual(first['messages'][0]['search_replies'][0]['author'], '給食室')
+        second = self.client.get('/class-kiosk/api/messages/page', params={'q': '遠足 abc', 'cursor': first['next_cursor']}).json()
+        self.assertEqual(len(second['messages']), 7)
+        self.assertEqual(len({m['id'] for m in first['messages']+second['messages']}), 37)
+        self.assertEqual(self.client.get('/class-kiosk/api/messages/page', params={'q': '別検索', 'cursor': first['next_cursor']}).status_code, 422)
+        self.assertEqual(self.client.get('/class-kiosk/api/messages/page', params={'q': 'x'*201}).status_code, 422)
+        self.assertEqual(self.state()['home_timeline']['messages'], [])
+
+    def test_search_endpoint_requires_registered_device(self):
+        self.client.cookies.clear()
+        response = self.client.get('/class-kiosk/api/messages/page?q=遠足')
+        self.assertIn(response.status_code, (401, 403))
 
 
 if __name__ == "__main__":

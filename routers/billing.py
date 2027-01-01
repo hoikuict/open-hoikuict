@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar
+import json
 from datetime import date
 from urllib.parse import urlencode
 
@@ -11,7 +12,7 @@ from sqlmodel import Session, select
 from auth import get_current_staff_user, require_admin, require_can_edit
 from billing_calculation_service import BillingCalculationError, recalculate_claim_total, validate_charge_amount
 from billing_bank_service import (
-    bank_values, family_test_issue, get_billing_setting, has_contracts, kana_issue, list_billing_settings, setting_issue,
+    bank_values, family_test_issue, get_billing_setting, has_contracts, kana_issue, list_billing_settings, setting_issue, valid_month,
 )
 from billing_family_contracts import assignment_summary, contracts_by_id, family_form
 from routers.billing_family import router as billing_family_router
@@ -195,8 +196,12 @@ def _cycle_redirect(cycle_id: int, *, message: str = "", error: str = "") -> Red
     return RedirectResponse(url=f"/billing/cycles/{cycle_id}/child-charges{suffix}", status_code=303)
 
 
-def _child_charge_redirect(cycle_id: int, child_id: int, *, message: str = "", error: str = "") -> RedirectResponse:
-    query = urlencode({key: value for key, value in {"message": message, "error": error}.items() if value})
+def _child_charge_redirect(cycle_id: int, child_id: int, *, message: str = "", error: str = "",
+                           return_month: str = "") -> RedirectResponse:
+    params = {"message": message, "error": error}
+    if valid_month(return_month):
+        params["return_month"] = return_month
+    query = urlencode({key: value for key, value in params.items() if value})
     suffix = f"?{query}" if query else ""
     return RedirectResponse(url=f"/billing/cycles/{cycle_id}/child-charges/{child_id}{suffix}", status_code=303)
 
@@ -393,6 +398,8 @@ def _parse_table_amount(raw_value: str, *, child: Child, column: dict) -> int:
         raise BillingCalculationError(f"{child.full_name} の {column['label']} は整数で入力してください") from exc
     if amount < 0 and column["category"] != "adjustment":
         raise BillingCalculationError(f"{child.full_name} の {column['label']} は0円以上で入力してください")
+    if abs(amount) > 2_147_483_647:
+        raise BillingCalculationError(f"{child.full_name} の {column['label']} の金額が大きすぎます")
     validate_charge_amount(column["source_type"], amount, allow_zero_note=True)
     return amount
 
@@ -694,7 +701,12 @@ def child_charge_form(
     cycle = session.get(BillingCycle, cycle_id)
     if cycle is None:
         raise HTTPException(status_code=404, detail="請求月が見つかりません")
+    context = _charge_table_context(request, session, current_user, cycle)
+    return templates.TemplateResponse(request, "billing/child_charges.html", context, headers=BANK_PAGE_HEADERS)
 
+
+def _charge_table_context(request, session, current_user, cycle):
+    cycle_id = cycle.id
     children = session.exec(
         select(Child)
         .where(Child.status == ChildStatus.enrolled)
@@ -774,30 +786,36 @@ def child_charge_form(
         BillingCycleStatus.generated,
         BillingCycleStatus.confirmed,
     }
-    return templates.TemplateResponse(
-        request,
-        "billing/child_charges.html",
-        {
-            "private_billing": True,
-            "request": request,
-            "current_user": current_user,
-            "cycle": cycle,
-            "cycle_status_label": BILLING_CYCLE_STATUS_LABELS.get(cycle.status, cycle.status.value),
-            "children": children,
-            "claims_by_family": claims_by_family,
-            "charge_columns": TABLE_CHARGE_COLUMNS,
-            "charge_column_groups": TABLE_CHARGE_GROUPS,
-            "table_rows": table_rows,
-            "line_rows": line_rows,
-            "editable": editable,
-            "reopen_export": reopenable_export(cycle, list(session.exec(select(ZenginExport).where(ZenginExport.billing_cycle_id == cycle_id)).all())),
-            "can_manage_billing_accounts": can_manage_billing_accounts(session, current_user),
-            "message": request.query_params.get("message", ""),
-            "error": request.query_params.get("error", ""),
-            "return_month": request.query_params.get("return_month", ""),
-        },
-        headers=BANK_PAGE_HEADERS,
-    )
+    month = request.query_params.get("return_month")
+    return {
+        "private_billing": True,
+        "request": request,
+        "current_user": current_user,
+        "cycle": cycle,
+        "cycle_status_label": BILLING_CYCLE_STATUS_LABELS.get(cycle.status, cycle.status.value),
+        "children": children,
+        "claims_by_family": claims_by_family,
+        "charge_columns": TABLE_CHARGE_COLUMNS,
+        "charge_column_groups": TABLE_CHARGE_GROUPS,
+        "table_rows": table_rows,
+        "charge_baseline": _charge_baseline(cycle, table_rows),
+        "line_rows": line_rows,
+        "editable": editable,
+        "reopen_export": reopenable_export(cycle, list(session.exec(select(ZenginExport).where(ZenginExport.billing_cycle_id == cycle_id)).all())),
+        "can_manage_billing_accounts": can_manage_billing_accounts(session, current_user),
+        "message": request.query_params.get("message", ""),
+        "error": request.query_params.get("error", ""),
+        "return_month": month if valid_month(month) else "",
+    }
+
+
+def _charge_baseline(cycle, rows) -> str:
+    # The baseline is solely for comparison. All permissions, current amounts
+    # and the identities of editable rows are reloaded under the cycle lock.
+    return json.dumps({
+        "cycle": cycle.id, "review": cycle.bank_review_required,
+        "rows": {str(row["child"].id): [row["child"].family_id, row["amounts"]] for row in rows},
+    }, separators=(",", ":"))
 
 
 @router.post("/cycles/{cycle_id}/child-charges/table")
@@ -815,55 +833,107 @@ async def update_child_charge_table(
     if cycle.status not in {BillingCycleStatus.draft, BillingCycleStatus.generated, BillingCycleStatus.confirmed}:
         return _cycle_redirect(cycle_id, error="Zengin出力後の請求月は表入力できません")
 
-    children = session.exec(
-        select(Child)
-        .where(Child.status == ChildStatus.enrolled)
-        .order_by(Child.last_name_kana, Child.first_name_kana, Child.id)
-    ).all()
-    children_by_id = {child.id: child for child in children if child.id is not None}
-    return_month = str(form.get("return_month", "")).strip()
-    touched_claims: list[BillingClaim] = []
-
+    context = _charge_table_context(request, session, current_user, cycle)
+    month = form.get("return_month")
+    return_month = month if valid_month(month) else ""
+    rows = context["table_rows"]
     try:
-        for child_id, child in children_by_id.items():
-            for column in TABLE_CHARGE_COLUMNS:
-                field_name = f"amount_{column['code']}_{child_id}"
-                if field_name not in form:
-                    continue
-                raw_value = str(form.get(field_name, ""))
-                amount = _parse_table_amount(raw_value, child=child, column=column)
-                touched_claim = _upsert_table_charge(
-                    session,
-                    cycle=cycle,
-                    child=child,
-                    column=column,
-                    amount=amount,
-                )
-                if touched_claim is not None:
-                    touched_claims.append(touched_claim)
-        _recalculate_touched_claims(session, cycle=cycle, claims=touched_claims)
-        was_reopened = cycle.bank_review_required
-        if was_reopened:
-            if not any(f"amount_{column['code']}_{child_id}" in form
-                       for child_id in children_by_id for column in TABLE_CHARGE_COLUMNS):
-                raise BillingCalculationError("取消後の請求金額を確認して保存してください。")
-            cycle.bank_review_required = False
-        cycle.updated_at = utc_now()
-        session.add(cycle)
-        session.commit()
-    except BillingCalculationError as exc:
-        session.rollback()
-        response = child_charge_form(cycle_id, request, session, current_user)
-        context = dict(response.context, error=str(exc), return_month=return_month)
-        for row in context["table_rows"]:
-            for column in TABLE_CHARGE_COLUMNS:
-                field = f"amount_{column['code']}_{row['child'].id}"
-                if field in form and column['code'] not in row['locked_codes']:
-                    row['amounts'][column['code']] = str(form[field])
-        return templates.TemplateResponse(request, "billing/child_charges.html", context, status_code=400,
-                                          headers=BANK_PAGE_HEADERS)
+        baseline = json.loads(str(form.get("charge_baseline", "")))
+        if (not isinstance(baseline, dict) or baseline.get("cycle") != cycle_id
+                or baseline.get("review") != cycle.bank_review_required
+                or not isinstance(baseline.get("rows"), dict)
+                or not isinstance(baseline.get("conflicts", []), list)):
+            raise ValueError
+        original = baseline["rows"]
+        # An old form with no baseline cannot distinguish an intentional
+        # deletion from a stale blank. Never apply it as a full replacement.
+        for row in rows:
+            family, amounts = original[str(row["child"].id)]
+            if (family != row["child"].family_id or not isinstance(amounts, dict)
+                    or any(type(amounts.get(col["code"])) is not int for col in TABLE_CHARGE_COLUMNS)):
+                raise ValueError
+        if len(original) != len(rows):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, RecursionError):
+        context.update(return_month=return_month, stale_table=True,
+                       error="画面が古いか、対象園児・請求状態が変わりました。保存していません。入力を控えて最新の表を開き直してください。",
+                       unsaved=True)
+        for row in rows:
+            for code in row["amounts"]:
+                name = f"amount_{code}_{row['child'].id}"
+                if name in form and code not in row["locked_codes"]:
+                    row["amounts"][code] = str(form[name])
+        return templates.TemplateResponse(request, "billing/child_charges.html", context,
+                                          status_code=409 if form else 400, headers=BANK_PAGE_HEADERS)
 
-    if len(return_month) == 7 and return_month[4] == "-":
+    changes = []
+    errors = {}
+    conflicts = {}
+    submitted = False
+    for row in rows:
+        child = row["child"]
+        previous = original[str(child.id)][1]
+        for column in TABLE_CHARGE_COLUMNS:
+            code = column["code"]
+            name = f"amount_{code}_{child.id}"
+            if name not in form:
+                continue
+            submitted = True
+            current = row["amounts"][code]
+            raw = str(form[name])
+            try:
+                amount = _parse_table_amount(raw, child=child, column=column)
+            except BillingCalculationError as exc:
+                errors[name] = str(exc)
+                amount = None
+            confirmation = form.get(f"confirm_{name}")
+            resolving = name in baseline.get("conflicts", []) or confirmation is not None
+            if amount == current or (amount == previous[code] and not resolving):
+                # Untouched or already saved elsewhere. Keep the latest value,
+                # including when another editor deleted their amount.
+                previous[code] = current
+                continue
+            if code in row["locked_codes"]:
+                errors[name] = f"{child.full_name} の {column['label']} はロック済みです。入力値 {raw or '0'} 円は保存されません。"
+                continue
+            row["amounts"][code] = raw
+            if (resolving or current != previous[code]) and confirmation != str(current):
+                conflicts[name] = current
+                errors[name] = f"{child.full_name} の {column['label']} は別の画面で変更されました。"
+            else:
+                # A different field may still fail. Keep the amount explicitly
+                # reviewed here as the comparison point for the next attempt.
+                previous[code] = current
+                if amount is not None:
+                    changes.append((child, column, amount, name))
+
+    was_reopened = cycle.bank_review_required
+    if was_reopened and not submitted:
+        errors[""] = "取消後の請求金額を確認して保存してください。"
+    if not errors:
+        touched_claims = []
+        try:
+            for child, column, amount, name in changes:
+                claim = _upsert_table_charge(session, cycle=cycle, child=child, column=column, amount=amount)
+                if claim is not None:
+                    touched_claims.append(claim)
+            _recalculate_touched_claims(session, cycle=cycle, claims=touched_claims)
+            cycle.bank_review_required = False
+            cycle.updated_at = utc_now()
+            session.add(cycle)
+            session.commit()
+        except BillingCalculationError as exc:
+            errors[name] = str(exc)
+    if errors:
+        session.rollback()
+        baseline["conflicts"] = list(conflicts)
+        context.update(error=next(iter(errors.values())), field_errors=errors, conflicts=conflicts,
+                       return_month=return_month, unsaved=True,
+                       charge_baseline=json.dumps(baseline, separators=(",", ":")))
+        return templates.TemplateResponse(request, "billing/child_charges.html", context,
+                                          status_code=409 if conflicts else 400, headers=BANK_PAGE_HEADERS)
+
+    if return_month:
         return RedirectResponse(
             url=(
                 "/extended-care-fees/billing-transfer?"
@@ -959,11 +1029,13 @@ def child_charge_input(
             )
         ),
     }
+    month = request.query_params.get("return_month")
     return templates.TemplateResponse(
         request,
         "billing/child_charge_input.html",
         {
             "private_billing": True,
+            "return_month": month if valid_month(month) else "",
             "request": request,
             "current_user": current_user,
             "cycle": cycle,
@@ -1008,6 +1080,7 @@ def update_child_billing_profile(
     new_code: str = Form("0"),
     mandate_received_on: str = Form(""),
     note: str = Form(""),
+    return_month: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
@@ -1021,7 +1094,7 @@ def update_child_billing_profile(
     if child is None:
         raise HTTPException(status_code=404, detail="園児が見つかりません")
     if child.family_id is None:
-        return _child_charge_redirect(cycle_id, child_id, error="園児に家族が紐づいていません")
+        return _child_charge_redirect(cycle_id, child_id, return_month=return_month, error="園児に家族が紐づいていません")
 
     try:
         try:
@@ -1126,9 +1199,9 @@ def update_child_billing_profile(
             )
         session.commit()
     except (BillingCalculationError, ValueError) as exc:
-        return _child_charge_redirect(cycle_id, child_id, error=str(exc))
+        return _child_charge_redirect(cycle_id, child_id, return_month=return_month, error=str(exc))
 
-    return _child_charge_redirect(cycle_id, child_id, message="口座情報を保存しました")
+    return _child_charge_redirect(cycle_id, child_id, return_month=return_month, message="口座情報を保存しました")
 
 
 @router.post("/cycles/{cycle_id}/child-charges/{child_id}")
@@ -1140,11 +1213,12 @@ def add_child_charge_for_child(
     quantity: int = Form(default=1),
     unit_label: str = Form(default="式"),
     source_date: date | None = Form(default=None),
+    return_month: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
-    cycle = session.get(BillingCycle, cycle_id)
+    cycle = lock_billing_cycle(session, cycle_id)
     if cycle is None:
         raise HTTPException(status_code=404, detail="請求月が見つかりません")
     child = session.get(Child, child_id)
@@ -1162,9 +1236,9 @@ def add_child_charge_for_child(
             source_date=source_date,
         )
     except BillingCalculationError as exc:
-        return _child_charge_redirect(cycle_id, child_id, error=str(exc))
+        return _child_charge_redirect(cycle_id, child_id, return_month=return_month, error=str(exc))
     session.commit()
-    return _child_charge_redirect(cycle_id, child_id, message="請求明細を追加しました")
+    return _child_charge_redirect(cycle_id, child_id, return_month=return_month, message="請求明細を追加しました")
 
 
 @router.post("/child-charges/new-editable-cycle")

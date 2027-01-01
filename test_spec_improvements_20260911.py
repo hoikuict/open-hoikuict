@@ -1,10 +1,12 @@
 from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
 import re
 from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.testclient import TestClient
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
@@ -20,6 +22,8 @@ from models import (
     ExtendedCareChargeStatus,
     ExtendedCareFeeRule,
     GuardianTerminalStatus,
+    HandwritingDraft,
+    HandwritingSubmission,
     ParentAccount,
     ParentChildLink,
     ParentEmailPreference,
@@ -119,7 +123,8 @@ def test_direct_thread_and_safe_clickable_links(fixture):
     assert "<html" not in fragment.text and "https://example.test/form" in fragment.text
 
 
-def test_review_attachment_is_private_and_decision_is_final(fixture):
+@pytest.mark.parametrize("minimal", [False, True])
+def test_review_attachment_is_private_and_decision_is_final(fixture, minimal):
     client, engine, state = fixture
     response = client.post(
         "/document-reviews/",
@@ -154,14 +159,16 @@ def test_review_attachment_is_private_and_decision_is_final(fixture):
         ).status_code
         == 400
     )
-    assert (
-        client.post(
-            url + "/decision",
-            data={"decision": "approved", "note": "確認しました"},
-            follow_redirects=False,
-        ).status_code
-        == 303
+    decision = client.post(
+        url + "/decision",
+        data={"decision": "approved", "note": "確認しました"},
+        headers={"Prefer": "return=minimal"} if minimal else {},
+        follow_redirects=False,
     )
+    if minimal:
+        assert decision.status_code == 204 and decision.content == b""
+    else:
+        assert decision.status_code == 303 and decision.headers["location"] == url
     assert (
         client.post(
             url + "/decision", data={"decision": "returned", "note": "二重操作"}
@@ -185,6 +192,80 @@ def test_review_rejects_unsupported_upload_without_record(fixture):
     )
     with Session(engine) as session:
         assert not session.exec(select(DocumentReviewRequest)).all()
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [(0,), (10 * 1024**2 + 1,), (10 * 1024**2, 10 * 1024**2), (1,) * 5],
+)
+def test_staged_review_limits_include_first_attachment(fixture, sizes):
+    _, engine, state = fixture
+    files = [UploadFile(BytesIO(b"image"), filename="原稿.png")]
+    files.extend(UploadFile(BytesIO(bytes(size)), filename="追加.txt") for size in sizes)
+    with Session(engine) as session:
+        with pytest.raises(HTTPException) as error:
+            with reviews.staged_review(session, state["actor"], "件名", "", files):
+                pytest.fail("invalid attachments accepted")
+        assert error.value.status_code == 400
+        assert not session.exec(select(DocumentReviewRequest)).all()
+    assert not list(reviews.UPLOAD_ROOT.glob("*"))
+
+
+def test_staged_review_rolls_back_flushed_request_and_only_new_files(fixture):
+    client, engine, state = fixture
+    response = client.post(
+        "/document-reviews/",
+        data={"title": "既存依頼"},
+        files={"attachments": ("既存.png", b"existing", "image/png")},
+        follow_redirects=False,
+    )
+    url = response.headers["location"]
+    assert "/handwriting/reviews/" not in client.get(url).text
+    before = list(reviews.UPLOAD_ROOT.iterdir())
+    files = [UploadFile(BytesIO(b"new"), filename="新規.png")]
+    with Session(engine) as session:
+        with pytest.raises(IntegrityError):
+            with reviews.staged_review(session, state["actor"], "新規", "", files) as item:
+                assert item.id is not None
+                assert (reviews.UPLOAD_ROOT / item.attachments[0]["path"]).is_file()
+                # Fail the caller's commit after the review has already been flushed.
+                session.add(DocumentReviewRequest(
+                    title="存在しない依頼者", requested_by_user_id=uuid4(), requested_by_name="見本"
+                ))
+                session.commit()
+        assert session.exec(select(DocumentReviewRequest)).one().title == "既存依頼"
+    assert list(reviews.UPLOAD_ROOT.iterdir()) == before
+    assert client.get(url + "/attachments/0").content == b"existing"
+
+
+def test_review_shows_submitted_image_but_only_author_can_open_own_draft(fixture):
+    client, engine, state = fixture
+    author = state["actor"]
+    files = [UploadFile(BytesIO(b"test image"), filename="お便り.png")]
+    with Session(engine) as session:
+        draft = HandwritingDraft(
+            owner_id=author.user_id, title="お便り", kind="letter",
+            width=1132, height=1600, thumbnail=b"thumbnail",
+        )
+        session.add(draft)
+        with reviews.staged_review(session, author, "提出時の件名", "", files) as item:
+            review_id, draft_id = item.id, draft.id
+            session.add(HandwritingSubmission(
+                review_id=review_id, draft_id=draft_id, kind=draft.kind, version=draft.version,
+            ))
+            session.commit()
+    url = f"/document-reviews/{review_id}"
+    image = f'src="/handwriting/reviews/{review_id}/image"'
+    link = f'href="/handwriting/?draft={draft_id}"'
+    page = client.get(url)
+    assert image in page.text and link in page.text
+    assert client.get(url + "/attachments/0").content == b"test image"
+    state["actor"] = StaffUser(role=Role.CAN_EDIT, name="別職員", user_id=uuid4())
+    assert client.get(url).status_code == 404
+    state["actor"] = StaffUser(role=Role.ADMIN, name="園長", user_id=uuid4())
+    admin_page = client.get(url)
+    assert image in admin_page.text and str(draft_id) not in admin_page.text
+    assert 'name="decision"' in admin_page.text
 
 
 @pytest.mark.parametrize("operation", ["all", "check_out"])

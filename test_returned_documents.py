@@ -128,7 +128,8 @@ def test_returned_review_is_private_and_acknowledgement_keeps_decision(portal, c
     assert "日付を直してください。" in home.text
     assert "<script>alert('unsafe')</script>" not in home.text
     assert "&lt;script&gt;" in home.text
-    assert home.text.index('id="returned-documents"') < home.text.index('id="attendance"')
+    # Compare the home sections, not the sidebar's data-menu-id="attendance".
+    assert home.text.index('<section id="returned-documents"') < home.text.index('<section id="attendance"')
     assert "no-store" in home.headers["cache-control"]
     assert client.get(url).status_code == 200
     assert "提出文書の差し戻し検証" in client.get("/").text

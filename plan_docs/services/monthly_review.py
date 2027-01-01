@@ -2,7 +2,8 @@
 from copy import deepcopy
 
 from models import Classroom
-from .monthly_library import COLUMNS, DOMAINS, PERSONAL, field_definitions, new_sheet
+from .monthly_library import COLUMNS, DOMAINS, PERSONAL, field_definitions
+from .monthly_roster import reconcile_roster
 
 
 class MonthlyReviewIncompleteError(ValueError):
@@ -36,16 +37,15 @@ def missing_fields(sheet, target_month, owner_name):
 def validate_review(session, document):
     """Run under the document's write lock, before revisions or notifications.
 
-    Include new enrolments just as the editor does, retaining historical members.
-    Validation never rewrites the saved draft or its roster.
+    Return the reconciled snapshot only after validation succeeds. The caller saves
+    it with the review revision; merely viewing or rejecting a request never writes.
     """
     sheet = deepcopy(document.monthly_sheet)
-    if sheet["age"] < 3:
+    if sheet["age"] < 3 and document.can_edit_body:
         classroom = session.get(Classroom, sheet["classroom_id"])
         if classroom is not None:
-            known = {child["ref"] for child in sheet["children"]}
-            roster = new_sheet(session, classroom, document.target_month, sheet["age"])["children"]
-            sheet["children"].extend(child for child in roster if child["ref"] not in known)
+            sheet = reconcile_roster(session, classroom, sheet, document.target_month)
     missing = missing_fields(sheet, document.target_month, document.owner_name)
     if missing:
         raise MonthlyReviewIncompleteError(missing)
+    return sheet

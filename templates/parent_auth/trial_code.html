@@ -1,0 +1,24 @@
+{% extends "parent_auth/base.html" %}
+{% set trial_mode = true %}
+{% block title %}【テスト用】確認コードを入力{% endblock %}
+{% block content %}
+<h1>確認コードを入力</h1>
+<p class="practice-status">テスト登録です。普段のパスワード、ログイン状態、閲覧権限、園児台帳は変わりません。</p>
+<p>園から届いたテスト用メールの6桁を入力してください。</p>
+{% if form_error %}<p class="error" role="alert">{{ form_error }}</p>{% endif %}
+{% if notice %}<p class="success" role="status">{{ notice }}</p>{% endif %}
+<form id="named-code" action="/parent-portal/register/trial/code" method="post" autocomplete="off" data-trial-code>
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="token" value="{{ token or '' }}">
+  <label>確認コード
+    <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+           pattern="[0-9]{6}" placeholder="数字6桁" required>
+  </label>
+  <p id="code-message" role="alert" class="error" hidden>テスト用紙のQRコードをもう一度読み取ってください。</p>
+  <button name="action" value="verify" disabled>確認する</button>
+  <p class="muted">メールが見つからないときは、迷惑メールもご確認ください。再送は前回の送信から60秒以上あけてください。</p>
+  <button class="secondary" name="action" value="resend" formnovalidate disabled>コードを再送</button>
+</form>
+<noscript>スマホのブラウザでJavaScriptを有効にして、テスト用紙のQRコードをもう一度読み取ってください。</noscript>
+<script src="{{ static_asset_url('js/parent-trial-token.js') }}"></script>
+{% endblock %}

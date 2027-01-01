@@ -14,9 +14,11 @@ from sqlmodel import Session, select
 from database import get_session
 from time_utils import utc_now
 
+from .auth_adapter import CurrentUser
 from .contracts import DocumentStatus, DocumentType, normalize_status
 from .db_models import (
     PlanDocumentAction,
+    PlanDailyDateChangeRequestRow,
     PlanDocumentHeadRow,
     PlanDocumentRow,
     PlanExecutionChangeRow,
@@ -29,9 +31,11 @@ from .models import (
     ScheduleColumn,
     ScheduleRow,
     SectionBlock,
+    daily_plan_title,
 )
 from .serializers import document_to_dict
 from .services.daily_plan_revisions import reopened_daily_ids
+from .services.child_progress_lifecycle import archive_restore_status, reopened_child_ids
 from .services.review_notifications import (
     create_review_outcome_notification,
     create_review_notifications,
@@ -58,6 +62,11 @@ class ExecutionChangeError(RuntimeError):
 
 class InvalidScheduleEditError(ValueError):
     pass
+
+
+def _date_request_membership(document_id: int):
+    requests = PlanDailyDateChangeRequestRow
+    return (requests.source_document_id == document_id) | (requests.destination_document_id == document_id)
 
 
 def _insert_daily_rows(
@@ -152,11 +161,15 @@ def _schedule_from_dict(payload: dict | None) -> PlanSchedule | None:
     return PlanSchedule(layout=str(payload.get("layout") or ""), columns=columns, rows=rows)
 
 
-def _document_from_row(row: PlanDocumentRow) -> PlanDocument:
+def _document_from_row(row: PlanDocumentRow, *, current_title: bool = False) -> PlanDocument:
+    # Live views use the actual date. Historical baselines must keep the saved wording.
+    title = row.title
+    if current_title and row.document_type == DocumentType.DAILY_PLAN.value and row.target_date:
+        title = daily_plan_title(row.target_date, row.classroom_ref)
     return PlanDocument(
         id=int(row.id or 0),
         document_type=DocumentType(row.document_type),
-        title=row.title,
+        title=title,
         status=normalize_status(row.status),
         nursery_ref=row.nursery_ref,
         classroom_ref=row.classroom_ref,
@@ -257,10 +270,13 @@ def _snapshot_hash(snapshot: dict) -> str:
 
 
 class SqlModelDocumentRepository:
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, *, nursery_ref: str | None = None):
         self.session = session
+        self._nursery_ref = nursery_ref
 
     def create(self, document: PlanDocument, *, commit: bool = True) -> PlanDocument:
+        if document.document_type == DocumentType.DAILY_PLAN and document.target_date:
+            document.title = daily_plan_title(document.target_date, document.classroom_ref)
         now = utc_now()
         document.created_at = now
         document.updated_at = now
@@ -288,16 +304,19 @@ class SqlModelDocumentRepository:
 
     def get(self, document_id: int) -> PlanDocument | None:
         row = self.session.get(PlanDocumentRow, document_id)
-        if row is None:
+        # 旧帳票の初回取得は改訂を保存するため、移行前に所属園を確認する。
+        if row is None or (self._nursery_ref is not None and row.nursery_ref != self._nursery_ref):
             return None
         head = self._head(document_id)
         if head is None:
             head = self._bootstrap_head(row)
         if head is not None and head.deleted_at is not None:
             return None
-        document = _document_from_row(row)
+        document = _document_from_row(row, current_title=True)
         if document.document_type == DocumentType.DAILY_PLAN:
             document.daily_plan_reopened = bool(reopened_daily_ids(self.session, [document_id]))
+        elif document.document_type == DocumentType.CHILD_PROGRESS_RECORD:
+            document.child_progress_reopened = bool(reopened_child_ids(self.session, [document_id]))
         return document
 
     def get_by_public_id(self, public_id: str) -> PlanDocument | None:
@@ -332,12 +351,17 @@ class SqlModelDocumentRepository:
                 select(PlanDocumentHeadRow.document_id).where(PlanDocumentHeadRow.deleted_at.is_not(None))
             ).all()
         )
-        documents = [_document_from_row(row) for row in rows if row.id not in deleted_ids]
+        documents = [_document_from_row(row, current_title=True) for row in rows if row.id not in deleted_ids]
         reopened = reopened_daily_ids(self.session, (
             doc.id for doc in documents if doc.document_type == DocumentType.DAILY_PLAN
         ))
         for document in documents:
             document.daily_plan_reopened = document.id in reopened
+        reopened_children = reopened_child_ids(self.session, (
+            doc.id for doc in documents if doc.document_type == DocumentType.CHILD_PROGRESS_RECORD
+        ))
+        for document in documents:
+            document.child_progress_reopened = document.id in reopened_children
         return documents
 
     def head(self, document_id: int) -> PlanDocumentHeadRow | None:
@@ -395,23 +419,28 @@ class SqlModelDocumentRepository:
         if row is None:
             return None
         self._claim_lock(document_id, expected_lock_version)
-        document = _document_from_row(row)
+        if row.document_type == DocumentType.DAILY_PLAN.value:
+            self._prevent_daily_date_request_write(document_id)
+        document = _document_from_row(row, current_title=True)
         head = self._required_head(document_id)
         repairing = document.document_type == DocumentType.DAILY_PLAN and head.approved_revision_id is not None
-        if document.document_type == DocumentType.DAILY_PLAN and not document.can_edit_body:
+        child_repairing = document.document_type == DocumentType.CHILD_PROGRESS_RECORD and bool(reopened_child_ids(self.session, [document_id]))
+        if document.document_type in {DocumentType.DAILY_PLAN, DocumentType.CHILD_PROGRESS_RECORD} and not document.can_edit_body:
             self.session.rollback()
-            raise InvalidStatusTransitionError("この状態の日案は修正できません")
+            raise InvalidStatusTransitionError("この状態の文書は修正できません")
         if repairing and actor_ref != document.actor_ref:
             self.session.rollback()
             raise InvalidStatusTransitionError("承認後の修正は日案の作成者が行います")
         document.daily_plan_reopened = repairing
+        document.child_progress_reopened = child_repairing
         if daily_row_keys is not None:
             try:
                 _insert_daily_rows(document, daily_row_keys, schedule_form or {})
             except InvalidScheduleEditError:
                 self.session.rollback()
                 raise
-        document.title = title
+        if document.document_type != DocumentType.DAILY_PLAN:
+            document.title = title
         document.owner_name = owner_name
         document.confirmation_items = confirmation_items
         if weekly_document is not None:
@@ -452,11 +481,17 @@ class SqlModelDocumentRepository:
                     if cell.needs_confirmation and cell.body:
                         cell.needs_confirmation = False
                         cell.editor_note = None
+        if document.document_type == DocumentType.CHILD_PROGRESS_RECORD:
+            try:
+                self._validate_child_body(document)
+            except InvalidStatusTransitionError:
+                self.session.rollback()
+                raise
         document.updated_at = utc_now()
         _apply_document_to_row(document, row)
         self.session.add(row)
         revision = self._create_revision(document, reason="edited", actor_ref=actor_ref)
-        if repairing:
+        if repairing or child_repairing:
             self.session.add(PlanDocumentAction(
                 document_id=document_id, document_type=row.document_type, action="repair_saved",
                 actor_ref=actor_ref, actor_name=actor_name, revision_id=revision.id,
@@ -471,11 +506,33 @@ class SqlModelDocumentRepository:
         self.session.refresh(row)
         updated = _document_from_row(row)
         updated.daily_plan_reopened = repairing
+        updated.child_progress_reopened = child_repairing
         return updated
 
     def reopen_daily_plan(
         self, document_id: int, *, reason: str, expected_lock_version: int,
+        actor_ref: str, actor_name: str, commit: bool = True,
+        date_change_request_id: int | None = None,
+    ) -> PlanDocument | None:
+        return self._reopen_approved_document(
+            document_id, document_type=DocumentType.DAILY_PLAN, reason=reason,
+            expected_lock_version=expected_lock_version, actor_ref=actor_ref, actor_name=actor_name,
+            commit=commit, date_change_request_id=date_change_request_id,
+        )
+
+    def reopen_child_progress_record(
+        self, document_id: int, *, reason: str, expected_lock_version: int,
         actor_ref: str, actor_name: str,
+    ) -> PlanDocument | None:
+        return self._reopen_approved_document(
+            document_id, document_type=DocumentType.CHILD_PROGRESS_RECORD, reason=reason,
+            expected_lock_version=expected_lock_version, actor_ref=actor_ref, actor_name=actor_name,
+        )
+
+    def _reopen_approved_document(
+        self, document_id: int, *, document_type: DocumentType, reason: str,
+        expected_lock_version: int, actor_ref: str, actor_name: str, commit: bool = True,
+        date_change_request_id: int | None = None,
     ) -> PlanDocument | None:
         reason = reason.strip()
         if not reason or len(reason) > 500:
@@ -484,10 +541,12 @@ class SqlModelDocumentRepository:
         if row is None:
             return None
         self._claim_lock(document_id, expected_lock_version)
+        if document_type == DocumentType.DAILY_PLAN:
+            self._prevent_daily_date_request_write(document_id, allow_request_id=date_change_request_id)
         document = _document_from_row(row)
-        if document.document_type != DocumentType.DAILY_PLAN or document.status != DocumentStatus.APPROVED:
+        if document.document_type != document_type or document.status != DocumentStatus.APPROVED:
             self.session.rollback()
-            raise InvalidStatusTransitionError("承認済みの日案の計画だけを修正に戻せます")
+            raise InvalidStatusTransitionError("承認済みの文書だけを修正に戻せます")
         head = self._required_head(document_id)
         # A legacy approved plan can have no distinct review revision or decision record.
         original = self.session.exec(select(PlanRevisionRow).where(
@@ -503,7 +562,8 @@ class SqlModelDocumentRepository:
             previous.revision_id = approved_id
             self.session.add(previous)
         document.status = DocumentStatus.DRAFT
-        document.daily_plan_reopened = True
+        document.daily_plan_reopened = document_type == DocumentType.DAILY_PLAN
+        document.child_progress_reopened = document_type == DocumentType.CHILD_PROGRESS_RECORD
         document.updated_at = utc_now()
         row.status = document.status.value
         row.updated_at = document.updated_at
@@ -524,9 +584,59 @@ class SqlModelDocumentRepository:
         )
         if notification is None:
             self.session.rollback()
-            raise InvalidStatusTransitionError("日案の作成者に修正依頼を通知できません。作成者の職員アカウントを確認してください")
+            raise InvalidStatusTransitionError("作成者に修正依頼を通知できません。作成者の職員アカウントを確認してください")
+        if commit:
+            self.session.commit()
+        else:
+            self.session.flush()
+        return document
+
+    def restore_child_progress_record(
+        self, document_id: int, *, expected_lock_version: int, actor_ref: str, actor_name: str,
+    ) -> PlanDocument | None:
+        row = self.session.get(PlanDocumentRow, document_id)
+        if row is None:
+            return None
+        self._claim_lock(document_id, expected_lock_version)
+        document = _document_from_row(row)
+        target = archive_restore_status(self.session, document_id)
+        if (document.document_type != DocumentType.CHILD_PROGRESS_RECORD
+                or document.status != DocumentStatus.ARCHIVED or target is None):
+            self.session.rollback()
+            raise InvalidStatusTransitionError("アーカイブ直前の状態を確認できないため、取り消しを保留しています")
+        head = self._required_head(document_id)
+        document.status = target
+        document.child_progress_reopened = bool(reopened_child_ids(self.session, [document_id]))
+        document.updated_at = utc_now()
+        # Legacy approved records can predate the document-head migration.
+        if target == DocumentStatus.APPROVED and head.approved_revision_id is None:
+            approved = self._create_revision(document, reason="approved_baseline", actor_ref="system:migration")
+            head.approved_revision_id = approved.id
+            previous = self.latest_action(document_id, "approved")
+            if previous is not None and previous.revision_id is None:
+                previous.revision_id = approved.id
+                self.session.add(previous)
+        row.status = target.value
+        row.updated_at = document.updated_at
+        self.session.add(row)
+        revision = self._create_revision(document, reason="archive_restored", actor_ref=actor_ref)
+        head.current_revision_id = revision.id
+        head.updated_at = document.updated_at
+        self.session.add(head)
+        self.session.add(PlanDocumentAction(
+            document_id=document_id, document_type=row.document_type, action="archive_restored",
+            actor_ref=actor_ref, actor_name=actor_name, revision_id=revision.id,
+            comment="復元後：" + document.status_label,
+        ))
         self.session.commit()
         return document
+
+    @staticmethod
+    def _validate_child_body(document: PlanDocument) -> None:
+        if not any(s.section_key == "progress_children_overview" and s.body.strip() for s in document.sections):
+            raise InvalidStatusTransitionError("対象期間の子どもの姿を入力して保存してください")
+        if any(len(s.body) > 5000 for s in document.sections):
+            raise InvalidStatusTransitionError("児童票の本文は各項目5000文字以内で入力してください")
 
     def update_status(
         self,
@@ -542,20 +652,28 @@ class SqlModelDocumentRepository:
         if row is None:
             return None
         is_daily = row.document_type == DocumentType.DAILY_PLAN.value
-        if not is_daily:
+        is_child = row.document_type == DocumentType.CHILD_PROGRESS_RECORD.value
+        if not is_daily and not is_child:
             self._validate_transition(normalize_status(row.status), status)
         if status == DocumentStatus.REJECTED and not (comment or "").strip():
             raise InvalidStatusTransitionError("差戻し理由を入力してください")
         self._claim_lock(document_id, expected_lock_version)
+        if is_daily:
+            self._prevent_daily_date_request_write(document_id)
         document = _document_from_row(row)
         head = self._required_head(document_id)
-        repairing = is_daily and head.approved_revision_id is not None and document.status != DocumentStatus.APPROVED
+        child_reopened = is_child and bool(reopened_child_ids(self.session, [document_id]))
+        repairing = (is_daily and head.approved_revision_id is not None or child_reopened) and document.status != DocumentStatus.APPROVED
         try:
-            if is_daily:
+            if is_daily or is_child:
                 self._validate_transition(document.status, status)
                 if document.status == status:
-                    raise InvalidStatusTransitionError("日案は既にこの状態です。画面を再読み込みしてください")
-            if repairing:
+                    raise InvalidStatusTransitionError("文書は既にこの状態です。画面を再読み込みしてください")
+            if is_child and status == DocumentStatus.IN_REVIEW:
+                self._validate_child_body(document)
+            if is_child and len(comment or "") > 500:
+                raise InvalidStatusTransitionError("承認コメント・差戻し理由は500文字以内で入力してください")
+            if repairing and is_daily:
                 if status == DocumentStatus.ARCHIVED:
                     raise InvalidStatusTransitionError("修正中の日案はアーカイブできません")
                 if status in {DocumentStatus.DRAFT, DocumentStatus.IN_REVIEW} and actor_ref != document.actor_ref:
@@ -565,13 +683,15 @@ class SqlModelDocumentRepository:
         except InvalidStatusTransitionError:
             self.session.rollback()
             raise
-        document.daily_plan_reopened = repairing
+        document.daily_plan_reopened = is_daily and repairing
+        document.child_progress_reopened = child_reopened
         if (status == DocumentStatus.IN_REVIEW
                 and document.document_type == DocumentType.MONTHLY_PLAN
                 and document.monthly_sheet is not None):
             from .services.monthly_review import MonthlyReviewIncompleteError, validate_review
             try:
-                validate_review(self.session, document)
+                document.monthly_sheet = validate_review(self.session, document)
+                row.monthly_sheet = document.monthly_sheet
             except MonthlyReviewIncompleteError:
                 self.session.rollback()
                 raise
@@ -584,6 +704,10 @@ class SqlModelDocumentRepository:
             except WeeklyReviewIncompleteError:
                 self.session.rollback()
                 raise
+        archive_revision = None
+        if is_child and status == DocumentStatus.ARCHIVED:
+            archive_revision = self._create_revision(document, reason="before_archive", actor_ref=actor_ref)
+            head.current_revision_id = archive_revision.id
         document.status = status
         document.updated_at = utc_now()
         row.status = status.value
@@ -591,7 +715,12 @@ class SqlModelDocumentRepository:
         self.session.add(row)
         previous_review_revision_id = head.review_revision_id
         action_revision_id = previous_review_revision_id
+        if archive_revision is not None:
+            action_revision_id = archive_revision.id
         if status == DocumentStatus.IN_REVIEW:
+            # A legacy draft can be submitted directly without opening the edit form.
+            if is_daily and document.target_date:
+                row.title = document.title = daily_plan_title(document.target_date, document.classroom_ref)
             revision = self._create_revision(document, reason="resubmitted" if repairing else "submitted", actor_ref=actor_ref)
             head.current_revision_id = revision.id
             head.review_revision_id = revision.id
@@ -645,13 +774,18 @@ class SqlModelDocumentRepository:
                 comment=comment,
                 actor_ref=actor_ref,
                 actor_name=actor_name,
-                revision_id=action_revision_id if is_daily else None,
+                revision_id=action_revision_id if is_daily or is_child else None,
             )
         )
+        if is_daily and status == DocumentStatus.APPROVED:
+            from .services.daily_date_changes import complete_applied_requests
+
+            complete_applied_requests(self.session, document_id, document.updated_at)
         self.session.commit()
         self.session.refresh(row)
         updated = _document_from_row(row)
-        updated.daily_plan_reopened = repairing
+        updated.daily_plan_reopened = is_daily and repairing
+        updated.child_progress_reopened = child_reopened
         return updated
 
     def list_execution_changes(self, document_id: int) -> list[PlanExecutionChangeRow]:
@@ -688,22 +822,33 @@ class SqlModelDocumentRepository:
         if impact_level not in {"minor", "significant", "critical"}:
             raise ExecutionChangeError("重要度が不正です")
         head = self._required_head(document_id)
+        try:
+            self._claim_lock(document_id, head.lock_version)
+            self._prevent_daily_date_request_write(document_id)
+        except (ConcurrentUpdateError, InvalidStatusTransitionError) as exc:
+            raise ExecutionChangeError(str(exc)) from exc
+        document = self.get(document_id)
+        if document.status not in {DocumentStatus.IN_REVIEW, DocumentStatus.APPROVED}:
+            self.session.rollback()
+            raise ExecutionChangeError("レビュー中または承認済みの日案だけ実施変更を登録できます")
         base_revision_id = (
             head.approved_revision_id
             if document.status == DocumentStatus.APPROVED
             else head.review_revision_id
         )
         if base_revision_id is None:
+            self.session.rollback()
             raise ExecutionChangeError("基準となる固定リビジョンがありません")
         if corrects_change_id is not None:
             corrected = self.session.get(PlanExecutionChangeRow, corrects_change_id)
             if corrected is None or corrected.document_id != document_id:
+                self.session.rollback()
                 raise ExecutionChangeError("訂正元の実施変更が見つかりません")
-        before_snapshot = self._execution_before_snapshot(
-            document_id,
-            int(base_revision_id),
-            affected_block_key,
-        )
+        try:
+            before_snapshot = self._execution_before_snapshot(document_id, int(base_revision_id), affected_block_key)
+        except ExecutionChangeError:
+            self.session.rollback()
+            raise
         change = PlanExecutionChangeRow(
             document_id=document_id,
             base_revision_id=int(base_revision_id),
@@ -759,7 +904,7 @@ class SqlModelDocumentRepository:
             raise RuntimeError("文書ヘッドが見つかりません")
         return head
 
-    def _bootstrap_head(self, row: PlanDocumentRow) -> PlanDocumentHeadRow:
+    def _bootstrap_head(self, row: PlanDocumentRow, *, commit: bool = True) -> PlanDocumentHeadRow:
         document = _document_from_row(row)
         head = PlanDocumentHeadRow(
             document_id=document.id,
@@ -781,9 +926,23 @@ class SqlModelDocumentRepository:
             head.review_revision_id = revision.id
             head.approved_revision_id = revision.id
         self.session.add(head)
-        self.session.commit()
+        if commit:
+            self.session.commit()
+        else:
+            self.session.flush()
         self.session.refresh(head)
         return head
+
+    def _prevent_daily_date_request_write(self, document_id: int, *, allow_request_id: int | None = None) -> None:
+        request = PlanDailyDateChangeRequestRow
+        statement = select(request.id).where(
+            _date_request_membership(document_id), request.state.in_(("submitted", "ready")),
+        )
+        if allow_request_id is not None:
+            statement = statement.where(request.id != allow_request_id)
+        if self.session.exec(statement).first() is not None:
+            self.session.rollback()
+            raise InvalidStatusTransitionError("処理中の日付変更依頼があります。日付変更の依頼欄を確認してください")
 
     def _claim_lock(self, document_id: int, expected_lock_version: int) -> None:
         now = utc_now()
@@ -880,8 +1039,9 @@ class SqlModelDocumentRepository:
 
 def get_document_repository(
     session: Annotated[Session, Depends(get_session)],
+    user: CurrentUser,
 ) -> SqlModelDocumentRepository:
-    return SqlModelDocumentRepository(session)
+    return SqlModelDocumentRepository(session, nursery_ref=user.nursery_ref)
 
 
 DocumentRepositoryDep = Annotated[SqlModelDocumentRepository, Depends(get_document_repository)]

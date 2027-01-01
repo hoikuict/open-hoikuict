@@ -72,7 +72,7 @@
 {% if review and format_changed %}
   {% set changes.count = changes.count + 1 %}
 {% endif %}
-<div id="billing-bank">
+<div id="billing-bank"{% if contract %} data-contract{% endif %}>
   <a href="{{ back_url }}" data-action="billing" class="bb-link">{{ icon('left') }}{{ '振替契約一覧へ戻る' if contract else '請求・Zenginへ戻る' }}</a>
   <div class="bb-heading">
     <div>

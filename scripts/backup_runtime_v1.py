@@ -14,6 +14,8 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sqlalchemy.engine import make_url
+
 
 BACKUP_FORMAT_VERSION = 1
 JST = timezone(timedelta(hours=9), name="JST")
@@ -60,7 +62,8 @@ def _sqlite_path_from_url(database_url: str) -> Path:
     prefix = "sqlite:///"
     if not database_url.startswith(prefix):
         raise BackupError("HOIKUICT_DATABASE_URLはfile-based SQLiteである必要があります")
-    raw_path = database_url[len(prefix) :].split("?", 1)[0].split("#", 1)[0]
+    # SQLAlchemy treats '#' as part of a SQLite filename.
+    raw_path = make_url(database_url).database
     if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:"):
         raise BackupError("memory DBまたはSQLite URIはbackup対象にできません")
     return Path(raw_path).expanduser().resolve()
@@ -205,7 +208,7 @@ def _copy_attachment_tree(source_root: Path, destination_root: Path) -> None:
 def _sqlite_integrity(database_path: Path, *, check_foreign_keys: bool) -> dict[str, Any]:
     try:
         with closing(
-            sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True)
+            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
             integrity_rows = [row[0] for row in connection.execute("PRAGMA integrity_check")]
             foreign_key_rows = (
@@ -235,7 +238,7 @@ def _table_names(connection: sqlite3.Connection) -> set[str]:
 def _table_counts(database_path: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
     with closing(
-        sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True)
+        sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
     ) as connection:
         for table_name in sorted(_table_names(connection)):
             escaped_name = table_name.replace('"', '""')
@@ -262,7 +265,7 @@ def _all_regular_files(root: Path) -> set[str]:
 def _attachment_verification(database_path: Path, storage_root: Path) -> dict[str, Any]:
     results: dict[str, Any] = {}
     with closing(
-        sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True)
+        sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
     ) as connection:
         tables = _table_names(connection)
         for table_name, directory_name in ATTACHMENT_TABLES.items():
@@ -315,6 +318,9 @@ def _attachment_verification(database_path: Path, storage_root: Path) -> dict[st
                 "unsafe_paths": sorted(unsafe_paths),
                 "orphan_files": orphan_files,
             }
+        if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") == "1" or any(t.startswith("ext_") for t in tables):
+            from scripts.backup_validation import private_checks
+            results.update(private_checks(connection, storage_root))
     return results
 
 
@@ -449,6 +455,10 @@ def create_backup(config: BackupConfig) -> Path:
             _copy_sqlite_database(facility_db, backup_facility_db)
             _copy_attachment_tree(storage_root, backup_storage)
 
+        if os.getenv("HOIKUICT_PRIVATE_EXTENSIONS_ENABLED") == "1":
+            from scripts.backup_validation import CURRENT_CONTRACT, schema_check
+            if schema_check(backup_main_db, backup_facility_db, CURRENT_CONTRACT)["status"] != "ok":
+                raise BackupError("追加機能を含む必須schemaが不足しています。")
         verification = _verification_payload(
             backup_main_db,
             backup_facility_db,

@@ -1,0 +1,762 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>open-hoikuict への hoiku-plan-docs 統合仕様 v2.1 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="open-hoikuict-hoiku-plan-docs-v21">open-hoikuict への hoiku-plan-docs 統合仕様 v2.1</h1>
+<ul>
+<li>文書種別: 統合設計の履歴</li>
+<li>現況再確認: 2026-08-11</li>
+<li>実装状況: Phase 1・2完了、Phase 3一部実装</li>
+</ul>
+<p>2026-11-15、記入漏れで保存・送信できない理由を操作ボタンの直近に表示する要望について、指導計画から点検を開始した。対象操作ごとの課題（ローカル資料: <code>docs/staff-manual-findings.md#plan-validation-20261115</code>）／<a href="/manual/spec-decisions/#sd-056">試用合意・実装・検証 SD-056</a>。日案の作成画面はモック試用後に実装・検証し、同日07:11 JSTに実機へ反映した。配備記録（ローカル資料: <code>docs/deployment-daily-validation-2026-11-15.md</code>）。他の画面への展開は未実施。</p>
+<p>2026-11-08、一般職員向けに、園の帳票と従来の文書作成の入口を現行配備版で照合した。指導計画トップの現状と整理案（ローカル資料: <code>docs/staff-plan-navigation-review.md</code>）／<a href="/manual/spec-decisions/#sd-033">案内の優先方針 SD-033</a></p>
+<p>同日、自園の様式を標準にし、旧式の入口を残して実機検証を先行する方針を確認した。<a href="/manual/spec-decisions/#sd-034">入口の確認用モックと検証段階 SD-034</a></p>
+<p>同日07:17 JSTに光の原保育園の実機へ反映した。<a href="/manual/spec-decisions/#sd-035">実機での確認 SD-035</a>／配備記録（ローカル資料: <code>docs/deployment-plan-navigation-2026-11-08.md</code>）</p>
+<p>帳票一覧の検索項目と、詳細から検索結果へ戻る操作は<a href="/manual/spec-decisions/#sd-036">帳票検索の決定記録 SD-036</a>を参照。</p>
+<blockquote>
+<p><code>plan_docs/</code>へのコード統合、<code>/plans</code>マウント、職員セッション統合、SQLite永続化、<code>/healthz</code>は完了している。Phase 3のうち児童票・観察ログは<a href="/manual/child-records-spec/">児童記録仕様</a>として実装し、個別指導計画の双方向参照は未実装である。本書のPhase 1・2本文は移行時の設計記録として残す。</p>
+</blockquote>
+<p>対象リポジトリ: <code>hoikuict/open-hoikuict</code>（統合先）、<code>hoikuict/hoiku-plan-docs</code>（統合元）
+前提段階: アルファ。本物の認証（パスワード、外部 IdP 等）は実装しない。</p>
+<p>本書は <code>spec-plan-docs-integration-v2.md</code> の修正版である。主な修正点は次のとおり。</p>
+<ul>
+<li>コンテナ healthcheck 用エンドポイントを <code>/health</code> ではなく <code>/healthz</code> に変更する。<code>/health</code> は open-hoikuict 既存の健康管理画面で使われているため。</li>
+<li>本体モック認証の実際の cookie 名（<code>mock_role</code> / <code>mock_staff_name</code> / <code>mock_calendar_user_id</code>）に合わせて、職員選択と actor_ref 解決を明確化する。</li>
+<li>HTMX POST 時の職員未選択リダイレクトは <code>HX-Redirect</code> を返す仕様にする。</li>
+<li><code>SQLModel.metadata.create_all()</code> 前に <code>plan_docs.db_models</code> が import されることを明記する。</li>
+<li>個別指導計画の記録参照期間を「対象月の前月」に統一する。</li>
+<li>出欠集計の定義、一括下書き作成の重複防止、DB unique 制約を追加する。</li>
+<li><code>facility.sqlite</code> seed の配置と runtime file 初期化責務を明確化する。</li>
+<li><code>routers/database.py</code> の旧 DB モジュールを削除対象として明記する。</li>
+</ul>
+<h2 id="_1">目的</h2>
+<ol>
+<li>hoiku-plan-docs（年案・月案・週案・日案の文書作成機能）を open-hoikuict 本体に取り込み、単一アプリ・単一セッションとして動かす。</li>
+<li>0・1・2歳児向けの個別指導計画（<code>individual_plan</code>）を新しい文書種別として追加し、本体に蓄積される記録と将来連動できる形にする。</li>
+<li><code>docs/integration-contract.md</code> の契約を破壊しない。追加のみ行う。</li>
+<li>コンテナ再作成時にも本体 DB と園文例 DB が失われない配置にする。</li>
+</ol>
+<h2 id="_2">対象外</h2>
+<ul>
+<li>本物の認証・認可の実装。モックの統合までを行い、将来の差し替えポイントは維持する。</li>
+<li>JSON 書き込み API（<code>POST /api/annual-plans</code> 等）。参照 API のみ移設する。</li>
+<li>hoiku-plan-writer 実用版への生成サービス差し替え。</li>
+<li>多園（マルチテナント）対応。</li>
+<li>記録からの本文自動生成・自動要約。Phase 3 では記録の参照と根拠引用までとし、生成は後続とする。</li>
+<li>アプリ内バックアップ機能。volume 化はバックアップではなく、コンテナ再作成への耐性である。</li>
+</ul>
+<h2 id="_3">統合方式</h2>
+<p>コードマージとする。reverse proxy / 別プロセス方式は採らない。</p>
+<p>個別指導計画は園児マスタ・日次連絡・出欠・健康記録との連携が本質であり、同一プロセス・同一 DB で読めることが利点になるため。hoiku-plan-docs リポジトリは履歴が浅いため単純コピーで取り込み、完了後に移転先を README に明記して archive する。</p>
+<h2 id="phase-1">Phase 1: コード移設・マウント・モック認証統合</h2>
+<h3 id="_4">ディレクトリ配置</h3>
+<div class="highlight"><pre><span></span><code>open-hoikuict/
+  plan_docs/
+    __init__.py
+    contracts.py
+    models.py
+    store.py              # DocumentRepositoryとSQLModel / テスト用in-memory実装
+    auth_adapter.py       # 本体モックセッションから plan_docs StaffUser を組み立てる
+    serializers.py
+    runtime.py            # facility.sqlite seed-copy 等の起動時初期化
+    services/
+      __init__.py / bunrei.py / generators.py / text.py
+    routers/
+      __init__.py / home.py / plans.py / documents.py / bunrei.py
+  templates/
+    plan_docs/
+  gen_bunnrei/
+    bunrei.sqlite         # 共通文例。読み取り専用シード
+    facility.sqlite       # 園文例の初期 seed
+  data/                   # 実行時の書き込みファイル置き場（.gitignore 対象）
+  docs/
+    integration-contract.md
+    spec-weekly-daily-plans.md
+  Dockerfile
+  deploy/
+    dockge/compose.yaml
+</code></pre></div>
+<p>移設しないもの:</p>
+<ul>
+<li>plan-docs の <code>main.py</code>（create_app）</li>
+<li><code>web/templating.py</code></li>
+<li><code>static/styles.css</code></li>
+<li>独自 <code>base.html</code></li>
+<li><code>auth.py</code>（CookieStaffAuthBackend）</li>
+<li>統合元の<code>web/routers/staff_auth.py</code>（本体の<code>routers/staff_auth.py</code>を使用）</li>
+</ul>
+<p>アプリ生成・テンプレート基盤・セッションは open-hoikuict 側に一本化する。</p>
+<h3 id="_5">ルーティング</h3>
+<p>plan_docs の全ルーターを <code>/plans</code> プレフィックスで本体 <code>main.py</code> に登録する。</p>
+<table>
+<thead>
+<tr>
+<th>旧</th>
+<th>新</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/</code></td>
+<td><code>/plans/</code></td>
+</tr>
+<tr>
+<td><code>/annual-plans/new</code> ほか各計画</td>
+<td><code>/plans/annual-plans/new</code> ほか</td>
+</tr>
+<tr>
+<td><code>/bunrei/*</code></td>
+<td><code>/plans/bunrei/*</code></td>
+</tr>
+<tr>
+<td><code>/documents/*</code></td>
+<td><code>/plans/documents/*</code></td>
+</tr>
+<tr>
+<td><code>/api/documents/{id}</code></td>
+<td><code>/plans/api/documents/{id}</code></td>
+</tr>
+<tr>
+<td><code>/staff/login</code> <code>/staff/session</code> <code>/staff/logout</code></td>
+<td>廃止。本体の <code>/staff/login</code> を使う</td>
+</tr>
+<tr>
+<td><code>/health</code></td>
+<td>移設しない。既存の健康管理画面として維持する</td>
+</tr>
+<tr>
+<td>コンテナ healthcheck</td>
+<td>新規 <code>/healthz</code> を使う</td>
+</tr>
+</tbody>
+</table>
+<p><code>/healthz</code> は HTML テンプレートを使わず、DB 接続を必須としない軽量 JSON を返す。</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ok"</span><span class="p">}</span>
+</code></pre></div>
+<p>テンプレート内の <code>href</code> / <code>action</code> / <code>hx-*</code> パスは <code>/plans</code> 前提に全置換する。置換漏れは次の検索で機械的に潰す。</p>
+<div class="highlight"><pre><span></span><code><span class="n">rg</span> <span class="n">-n</span> <span class="s1">'href="/|action="/|hx-get="/|hx-post="/|hx-put="/|hx-delete="/'</span> <span class="n">templates</span><span class="p">/</span><span class="n">plan_docs</span> <span class="n">plan_docs</span>
+</code></pre></div>
+<h3 id="_6">モック認証の統合</h3>
+<p>方針: 職員の選択・ロール切り替えは本体の <code>/staff/login</code> だけで行う。plan-docs 独自 cookie（<code>staff_role</code>, <code>staff_actor_id</code>, <code>staff_nursery_id</code>, <code>staff_classrooms</code>, <code>staff_name</code>）は全廃する。</p>
+<p>open-hoikuict 側のモック認証 cookie は次を正とする。</p>
+<table>
+<thead>
+<tr>
+<th>cookie</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mock_role</code></td>
+<td><code>view_only</code> / <code>can_edit</code> / <code>admin</code></td>
+</tr>
+<tr>
+<td><code>mock_staff_name</code></td>
+<td>職員表示名</td>
+</tr>
+<tr>
+<td><code>mock_calendar_user_id</code></td>
+<td><code>users.id</code> の UUID。職員選択済み判定にも使う</td>
+</tr>
+</tbody>
+</table>
+<p><code>plan_docs/auth_adapter.py</code> に <code>resolve_plan_docs_staff_user</code> を置く。plan_docs ルーターはこの依存関数から plan_docs 用 StaffUser を受け取る。</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">resolve_plan_docs_staff_user</span><span class="p">(</span>
+    <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">Session</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_session</span><span class="p">),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StaffUser</span><span class="p">:</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p>plan-docs 由来の <code>StaffAuthBackend</code> Protocol を残す場合でも、DB を読む処理は FastAPI dependency 経由に寄せる。<code>request</code> だけで <code>classrooms</code> を読む設計にはしない。テストでは <code>resolve_plan_docs_staff_user</code> と <code>get_session</code> を dependency override できることを完了条件に含める。</p>
+<table>
+<thead>
+<tr>
+<th>plan_docs フィールド</th>
+<th>解決方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>role</code></td>
+<td>本体モックセッションの role</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>本体セッションの職員表示名</td>
+</tr>
+<tr>
+<td><code>actor_ref</code></td>
+<td>職員選択済みなら <code>staff:{users.id}</code>。未選択時は <code>None</code></td>
+</tr>
+<tr>
+<td><code>nursery_ref</code></td>
+<td>環境変数 <code>HOIKU_NURSERY_REF</code>。既定値 <code>ひかり保育園</code></td>
+</tr>
+<tr>
+<td><code>classroom_refs</code></td>
+<td><code>classrooms</code> テーブルの全クラス名</td>
+</tr>
+</tbody>
+</table>
+<p>決定事項と帰結:</p>
+<ul>
+<li>職員未選択時の扱い: 閲覧は未選択でも許す。文書の作成・編集・ステータス操作・園文例取り込みなどの POST 系操作は actor_ref を必須とする。</li>
+<li>通常リクエストで actor_ref が必要なのに未選択の場合、<code>/staff/login?redirect=元URL</code> へ 303 リダイレクトする。</li>
+<li>HTMX リクエストで actor_ref が必要なのに未選択の場合、レスポンスヘッダー <code>HX-Redirect: /staff/login?redirect=元URL</code> を返す。部分 HTML としてログイン画面を差し込まない。</li>
+<li>クラススコープはアルファでは全権付与とする。本体に職員とクラスの割り当てモデルが存在しないため。<code>can_access_classroom</code> と文書側の <code>classroom_ref</code> 保存は維持する。</li>
+<li><code>classroom_ref</code> は自由入力をやめる。作成フォームのクラス欄は <code>classrooms</code> テーブルからの select にする。</li>
+<li>旧形式 <code>職員:担任</code> 等の actor_ref 互換変換は不要。Phase 2 永続化より前に統合を終え、DB には <code>staff:{uuid}</code> 形式のみを入れる。</li>
+</ul>
+<p><code>contracts.py</code> の <code>Role</code> / <code>ROLE_LABELS</code> は plan_docs 側に残してよい。ただし値の正は本体 <code>auth.py</code> とし、import 時 assert で不一致を検出する。</p>
+<h3 id="_7">テンプレートの再親付け</h3>
+<ul>
+<li>plan-docs の <code>base.html</code> / <code>styles.css</code> を破棄し、全テンプレートを本体 <code>templates/base.html</code> の extends に書き換える。</li>
+<li>テンプレート名は <code>plan_docs/...</code> 形式へ全修正する。</li>
+<li>plan_docs 画面のヘッダ職員名・ロール表示は本体セッション由来の一つだけにする。</li>
+<li>帳票印刷 CSS は documents/detail.html の <code>{% block head %}</code> に閉じて持たせる。</li>
+<li>本体サイドバーに <code>指導計画</code>（<code>/plans/</code>）リンクを 1 つ追加する。</li>
+</ul>
+<h3 id="bunrei-db-runtime-file">bunrei DB と runtime file 初期化</h3>
+<ul>
+<li>読み取り専用シード <code>bunrei.sqlite</code> は <code>gen_bunnrei/bunrei.sqlite</code> に置き、<code>HOIKU_BUNREI_DB_PATH</code> で上書き可。</li>
+<li>園文例の初期 seed は <code>gen_bunnrei/facility.sqlite</code> に置く。</li>
+<li>書き込みが発生する園文例 DB の既定パスは <code>./data/facility.sqlite</code> とし、<code>HOIKU_FACILITY_BUNREI_DB_PATH</code> で上書き可。</li>
+<li>アプリ起動時に <code>plan_docs.runtime.ensure_runtime_files()</code> を呼び、<code>HOIKU_FACILITY_BUNREI_DB_PATH</code> のファイルが存在しなければ <code>gen_bunnrei/facility.sqlite</code> からコピーする。</li>
+<li>seed-copy の責務はアプリ起動時に一本化する。Docker entrypoint には同じ処理を重複実装しない。</li>
+<li><code>bunrei.py</code> の <code>REPO_ROOT = parents[3]</code> は移設で階層が変わるため修正し、パス解決のテストを追加する。</li>
+</ul>
+<h3 id="_8">テスト</h3>
+<ul>
+<li><code>tests/test_plan_docs.py</code> を追加する。</li>
+<li>対象は本体 <code>main.app</code> または plan_docs ルーターを含むテスト用 FastAPI app とする。</li>
+<li>全パスに <code>/plans</code> を付与する。</li>
+<li>認証は本体モック cookie（<code>mock_role</code>, <code>mock_staff_name</code>, <code>mock_calendar_user_id</code>）でセットアップする。</li>
+<li>HTMX POST の未ログイン時に <code>HX-Redirect</code> が返ることをテストする。</li>
+<li><code>/healthz</code> が 200 を返し、既存 <code>/health</code> 健康管理画面を壊していないことを確認する。</li>
+</ul>
+<h3 id="phase-1_1">Phase 1 完了条件</h3>
+<ul>
+<li><code>uvicorn main:app</code> 一本で本体機能と <code>/plans/</code> 配下が動く。</li>
+<li><code>/health</code> は既存の健康管理画面として維持され、コンテナ healthcheck は <code>/healthz</code> を参照する。</li>
+<li>職員の選択・ロール切り替えが本体 <code>/staff/login</code> の一箇所で済み、plan_docs 側の権限に反映される。</li>
+<li>年案〜日案の作成・一覧・詳細・印刷・ステータス操作、文例選択 UI、園文例取り込みが移設前と同等に動く。</li>
+<li>HTMX 操作で職員未選択時にログイン画面が部分差し替えされない。</li>
+<li>全テスト pass。</li>
+</ul>
+<h2 id="phase-2-sqlite">Phase 2: SQLite 永続化</h2>
+<p>in-memory の <code>DocumentStore</code> を本体 <code>hoikuict.db</code> への保存に差し替える。契約 JSON（serializers.py の出力形）を JSON カラムにそのまま格納し、sections / schedule は正規化しない。検索要件はスカラー列で足りるため。</p>
+<h3 id="sqlmodelplan_docsdb_modelspy">テーブル（SQLModel、plan_docs/db_models.py）</h3>
+<div class="highlight"><pre><span></span><code>plan_documents
+  id int PK
+  document_type str (index)
+  status str (index)
+  title str
+  nursery_ref str
+  classroom_ref str (index)
+  actor_ref str
+  owner_name str
+  school_year int? (index)
+  target_month str?
+  target_week str?
+  week_start_date str?
+  target_date str?
+  age_class str?
+  child_id int? (FK children.id, index)
+  child_ref str?
+  child_name str?
+  parent_document_id int?
+  related_document_ids JSON
+  sections JSON
+  schedule JSON?
+  confirmation_items JSON
+  created_at datetime
+  updated_at datetime
+
+plan_document_actions
+  id int PK
+  document_id int (FK plan_documents.id, index)
+  document_type str
+  action str
+  comment str?
+  actor_ref str
+  created_at datetime
+</code></pre></div>
+<p><code>plan_document_actions.action</code> は <code>submit</code> / <code>approve</code> / <code>reject</code> / <code>archive</code> のみとする。</p>
+<p>Phase 3 用に、次の unique 制約を最初から入れる。</p>
+<div class="highlight"><pre><span></span><code>UniqueConstraint("document_type", "child_id", "target_month", name="uq_plan_document_child_month")
+</code></pre></div>
+<p>この制約は <code>individual_plan</code> で <code>child_id</code> と <code>target_month</code> が必須になるため、一括下書きの重複防止に効く。SQLite では NULL を含む unique が重複扱いにならないため、既存の年案・月案・週案・日案で <code>child_id</code> が NULL の文書には影響しない。</p>
+<p>child_id（内部 FK）と child_ref（契約文字列）を両方持つ。外部契約 JSON に出すのは child_ref のみ。内部 FK は記録との JOIN 用で、契約には含めない。</p>
+<h3 id="_9">実装方針</h3>
+<ul>
+<li><code>DocumentStore</code> のメソッド群を Protocol として固定し、<code>SqlDocumentStore</code> を実装する。</li>
+<li>ルーターはモジュールグローバル参照をやめ、<code>Depends(get_document_store)</code> に変更する。</li>
+<li>テストは in-memory 実装またはテスト用 SQLite 実装を注入する。</li>
+<li>dataclass と DB 行の変換は serializers.py を双方向に拡張する。</li>
+<li>契約値の検証は serializers.py または contracts.py の層で行う。</li>
+<li>ステータス変更時に <code>plan_document_actions</code> へ 1 行追加し、詳細画面に操作履歴を表示する。</li>
+<li>テーブル作成は本体 <code>create_db_and_tables()</code> に乗る。</li>
+<li><code>SQLModel.metadata.create_all()</code> の前に <code>plan_docs.db_models</code> が import 済みであることを保証する。</li>
+</ul>
+<p>実装例:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">create_db_and_tables</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">plan_docs.db_models</span>  <span class="c1"># noqa: F401</span>
+
+    <span class="n">SQLModel</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p>または <code>main.initialize_application()</code> の最初で import してもよい。ただし、テストで <code>database.create_db_and_tables()</code> だけを呼んだ場合にも plan_docs テーブルが作られる方が安全なので、<code>database.py</code> 側での import を推奨する。</p>
+<h3 id="db">DB 設定の環境変数化</h3>
+<p><code>database.py</code> の <code>DATABASE_URL</code> を環境変数化する。</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+
+<span class="n">DATABASE_URL</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"HOIKUICT_DATABASE_URL"</span><span class="p">,</span> <span class="s2">"sqlite:///./hoikuict.db"</span><span class="p">)</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">DATABASE_URL</span><span class="p">,</span> <span class="n">echo</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><code>routers/database.py</code> は旧構成の残骸であり、現行ルーターから参照されていない。Phase 2 で削除する。削除できない事情が見つかった場合は、同じ環境変数化を適用して二重定義の差異をなくす。</p>
+<h3 id="phase-2">Phase 2 完了条件</h3>
+<ul>
+<li>再起動後も文書が残る。</li>
+<li>承認ログが残り、詳細画面で参照できる。</li>
+<li><code>plan_docs.db_models</code> の import 漏れでテーブルが作られない問題が起きない。</li>
+<li>contract JSON の round-trip テスト（無劣化で往復）を追加し pass。</li>
+<li><code>HOIKUICT_DATABASE_URL</code> で DB パスを変更できる。</li>
+<li>未使用の <code>routers/database.py</code> が削除されている、または環境変数化済みである。</li>
+</ul>
+<h2 id="phase-3-012">Phase 3: 個別指導計画（0・1・2歳児）と記録連動の拡張点</h2>
+<p>保育所保育指針が 3歳未満児に求める個別的な計画を、月単位・園児単位の文書として追加する。本体 DB（children / classrooms、および記録テーブル）への読み取り依存がここで初めて発生する。</p>
+<h3 id="integration-contractmd">契約追加（integration-contract.md に追記）</h3>
+<p>document_type:</p>
+<table>
+<thead>
+<tr>
+<th>document_type</th>
+<th>label</th>
+<th>互換 alias</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>individual_plan</code></td>
+<td>個別指導計画</td>
+<td><code>individual</code></td>
+</tr>
+</tbody>
+</table>
+<p>追加フィールド:</p>
+<table>
+<thead>
+<tr>
+<th>field</th>
+<th>type</th>
+<th>required</th>
+<th>note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>child_ref</code></td>
+<td>string</td>
+<td>individual_plan で必須</td>
+<td><code>child:{children.id}</code> 形式</td>
+</tr>
+<tr>
+<td><code>child_name</code></td>
+<td>string</td>
+<td>任意</td>
+<td>作成時点スナップショット。表示専用</td>
+</tr>
+</tbody>
+</table>
+<p>child_ref に内部 PK を埋め込むのは「安定した外部識別情報」原則からの逸脱である。ただし、アルファ段階の単一園・単一 SQLite では children.id は事実上安定なので許容する。園児マスタへ外部 ID を導入する時点で <code>child_ref</code> の再設計または互換 alias を追加する。</p>
+<p>section_key（個別指導計画）:</p>
+<table>
+<thead>
+<tr>
+<th>section_key</th>
+<th>title</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>individual_children_snapshot</code></td>
+<td>前月までの子どもの姿</td>
+</tr>
+<tr>
+<td><code>individual_goal_care</code></td>
+<td>養護のねらい</td>
+</tr>
+<tr>
+<td><code>individual_goal_education</code></td>
+<td>教育のねらい</td>
+</tr>
+<tr>
+<td><code>individual_life_rhythm</code></td>
+<td>生活リズム（食事・睡眠・排泄・遊び）</td>
+</tr>
+<tr>
+<td><code>individual_environment_support</code></td>
+<td>環境構成・援助</td>
+</tr>
+<tr>
+<td><code>individual_family_collaboration</code></td>
+<td>家庭との連携</td>
+</tr>
+<tr>
+<td><code>individual_reflection_viewpoint</code></td>
+<td>評価・反省</td>
+</tr>
+</tbody>
+</table>
+<p>0歳児（3つの視点）と 1・2歳児（5領域）の違いは section_key を分けず、フォームの placeholder と文例候補の年齢絞り込みで吸収する。キーを分けると横断集計が壊れるため。</p>
+<h3 id="_10">記録連動の契約（拡張点の定義）</h3>
+<p>連動の仕組みは source_refs の prefix 拡張として定義する。文書のどの記述が本体のどの記録を根拠にしているかを、レコード単位で指せるようにする。</p>
+<table>
+<thead>
+<tr>
+<th>prefix</th>
+<th>evidence tag</th>
+<th>形式</th>
+<th>参照先</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>individual.*</code></td>
+<td><code>入力</code></td>
+<td><code>individual.{form_field}</code></td>
+<td>フォーム入力</td>
+</tr>
+<tr>
+<td><code>record.daily_contact</code></td>
+<td><code>記録</code></td>
+<td><code>record.daily_contact:{id}</code></td>
+<td>daily_contact_entries</td>
+</tr>
+<tr>
+<td><code>record.attendance</code></td>
+<td><code>記録</code></td>
+<td><code>record.attendance:{child_id}:{YYYY-MM}</code></td>
+<td>月次出欠集計</td>
+</tr>
+<tr>
+<td><code>record.health_check</code></td>
+<td><code>記録</code></td>
+<td><code>record.health_check:{id}</code></td>
+<td>health_check_records</td>
+</tr>
+</tbody>
+</table>
+<p><code>record.{type}:{key}</code> は拡張可能な形式とし、type の追加（例: 将来の発達記録、ヒヤリハット）は非破壊的変更として contract 文書の表に行を足すだけで済む。</p>
+<p>source_refs は表示タグと根拠ポインタであり、記録本文を文書へ自動転記しない。記述は職員が書き、引用はポインタとして残す。引用された記録の存在チェックは表示時に行い、削除済みなら「参照先なし」と表示する。文書側は壊さない。</p>
+<p>参照の逆引き（「この記録を根拠にした計画の一覧」）が必要になった時点で <code>plan_document_references(document_id, record_type, record_key)</code> テーブルを追加する。Phase 3 では sections JSON 内の source_refs のみとし、テーブルは作らない。</p>
+<h3 id="_11">対象月と参照月</h3>
+<p>個別指導計画は <code>target_month</code> の計画である。</p>
+<p>記録参照パネルは <code>target_month</code> の前月を参照する。例: <code>target_month = 2026-06</code> の場合、記録参照パネルは <code>2026-05-01</code> から <code>2026-05-31</code> を表示する。</p>
+<p>理由:</p>
+<ul>
+<li><code>individual_children_snapshot</code> が「前月までの子どもの姿」であるため。</li>
+<li>計画作成時点で対象月の記録はまだ揃っていないことが多いため。</li>
+</ul>
+<p>健康記録は参照月末日以前の直近レコードを表示する。</p>
+<h3 id="_12">出欠集計の定義</h3>
+<p>現行の <code>attendance_records</code> は登降園打刻レコードであり、欠席種別を直接持たない。そのため Phase 3 の月次出欠集計は次の定義で行う。</p>
+<ul>
+<li>出席日数: 参照月内に <code>attendance_records</code> が存在し、<code>check_in_at</code> または <code>check_out_at</code> がある日数。</li>
+<li>欠席日数: 参照月内に <code>daily_contact_entries.contact_type</code> が欠席系の値で登録された日数。</li>
+<li>未記録日数: 園の開所日カレンダーが未整備のため Phase 3 では算出しない。</li>
+</ul>
+<p>欠席系 contact_type の具体値は既存 enum に合わせる。enum に欠席を表す値がない場合は、Phase 3 の前提タスクとして日次連絡側に欠席値を追加するか、出欠集計から欠席日数を外して「出席記録日数」のみ表示する。</p>
+<p><code>record.attendance:{child_id}:{YYYY-MM}</code> は上記集計結果への参照を表す。個別の attendance_records ID 群は source_refs には展開しない。</p>
+<h3 id="_13">画面と動線</h3>
+<table>
+<thead>
+<tr>
+<th>path</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/plans/individual-plans/new</code></td>
+<td>単票作成。クラス select → 在籍 0〜2歳児 select → 対象月・各セクション入力</td>
+</tr>
+<tr>
+<td><code>/plans/individual-plans/bulk</code></td>
+<td>クラス一括下書き作成。クラス×対象月で在籍児全員分の draft を冪等生成</td>
+</tr>
+<tr>
+<td><code>/plans/bunrei/individual</code></td>
+<td>文例を選んで個別指導計画を作成</td>
+</tr>
+<tr>
+<td><code>/plans/documents/</code></td>
+<td>一覧に種別フィルタ individual_plan と園児フィルタを追加</td>
+</tr>
+</tbody>
+</table>
+<p>学年齢判定:</p>
+<ul>
+<li>school_year の 4月1日時点の満年齢で判定する。</li>
+<li><code>birth_date</code> から算出するユーティリティを services に置く。</li>
+<li>0・1・2歳児のみ候補に出す。</li>
+<li><code>withdrawal_date</code> が対象月開始日より前の園児は除外する。</li>
+<li><code>enrollment_date</code> が対象月末日より後の園児は除外する。</li>
+</ul>
+<p>テスト seed は実行日依存で 0〜2歳児候補が消えないよう、固定 birth_date だけに頼らず、対象 school_year に対して動的に 0〜2歳児を作る。</p>
+<h3 id="_14">記録参照パネル</h3>
+<p>単票作成・編集画面の脇に、選択中の園児×参照月（対象月の前月）の記録を読み取り専用で表示する。</p>
+<ul>
+<li>日次連絡: 参照月内の sleep_notes / breakfast_status / mood / condition_note / contact_type の一覧</li>
+<li>出欠: 参照月の出席日数と欠席日数の集計</li>
+<li>健康記録: 参照月末日以前の直近の身長・体重等</li>
+</ul>
+<p>各記録行に「根拠に追加」操作を置き、編集中セクションの source_refs へ <code>record.*</code> を挿入する。Phase 3 の実装対象は日次連絡と出欠の 2 種とする。健康記録パネルは読み取りクエリまで用意し、根拠追加 UI は後続でもよい。</p>
+<h3 id="_15">一括作成の仕様</h3>
+<p>対象クラス×対象月で、未作成の園児分のみ draft を生成する。</p>
+<p>既存判定:</p>
+<ul>
+<li><code>document_type = individual_plan</code></li>
+<li><code>child_id = 対象園児 ID</code></li>
+<li><code>target_month = 対象月</code></li>
+</ul>
+<p>上記に一致する文書があれば、status に関係なく既存としてスキップする。承認済み文書やアーカイブ済み文書がある場合も自動再作成しない。再作成・複製は別機能の対象とする。</p>
+<p>生成結果には、生成 n 件 / スキップ m 件を表示する。各セクションは空本文 + <code>needs_confirmation: true</code>、source_refs に <code>individual.bulk_seed</code> を入れる。</p>
+<p>DB 側でも <code>UniqueConstraint("document_type", "child_id", "target_month")</code> により同時実行時の重複を防ぐ。unique violation が発生した場合は再検索してスキップ扱いにする。</p>
+<h3 id="_16">文例連携</h3>
+<p>新カテゴリは作らず、既存の月案文例を年齢で絞って候補に出す。</p>
+<p>item → section の対応:</p>
+<table>
+<thead>
+<tr>
+<th>月案 item</th>
+<th>individual section_key</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>前月末の子どもの姿</td>
+<td>individual_children_snapshot</td>
+</tr>
+<tr>
+<td>養護のねらい</td>
+<td>individual_goal_care</td>
+</tr>
+<tr>
+<td>教育のねらい</td>
+<td>individual_goal_education</td>
+</tr>
+<tr>
+<td>健康・安全への配慮 / 食育</td>
+<td>individual_life_rhythm</td>
+</tr>
+<tr>
+<td>環境構成・保育者の援助</td>
+<td>individual_environment_support</td>
+</tr>
+<tr>
+<td>家庭との連携</td>
+<td>individual_family_collaboration</td>
+</tr>
+<tr>
+<td>評価・反省</td>
+<td>individual_reflection_viewpoint</td>
+</tr>
+</tbody>
+</table>
+<p>候補は選択 age_class（0歳児 / 1歳児 / 2歳児）で必ず絞る。園文例取り込みの <code>計画種別</code> 列に <code>個別指導計画</code>（英語値 <code>individual_plan</code>）を追加受理する。</p>
+<h3 id="phase-3">Phase 3 完了条件</h3>
+<ul>
+<li>0〜2歳児を選んで個別指導計画を作成・編集・承認フローに乗せられる。</li>
+<li>記録参照パネル（日次連絡・出欠）が対象月の前月分を表示する。</li>
+<li><code>record.*</code> の根拠引用が source_refs / evidence_tags に反映される。</li>
+<li>一括下書き作成がアプリロジックと DB 制約の両方で冪等。</li>
+<li>文例候補の年齢絞り込みをテストで担保する。</li>
+<li>integration-contract.md への追記が反映され、既存キー・値の削除/意味変更がない。</li>
+</ul>
+<h2 id="dockge">データ永続化とコンテナ運用（Dockge）</h2>
+<h3 id="_17">背景</h3>
+<p>コンテナのファイルシステムは使い捨てであり、イメージ更新や compose 変更でコンテナを作り直すと内部に書いたファイルは消える。消えては困るファイルは volume（ホスト側に実体を持つ領域）に置き、コンテナ内のパスへマウントする必要がある。</p>
+<p>統合後に消えては困る書き込みファイルは次の 2 つである。</p>
+<table>
+<thead>
+<tr>
+<th>ファイル</th>
+<th>内容</th>
+<th>対応</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>hoikuict.db</td>
+<td>本体の全データ + Phase 2 以降の指導計画</td>
+<td><code>HOIKUICT_DATABASE_URL</code> で <code>/data</code> 配下に向ける</td>
+</tr>
+<tr>
+<td>facility.sqlite</td>
+<td>園文例（職員が画面・CSV から追加）</td>
+<td><code>HOIKU_FACILITY_BUNREI_DB_PATH</code> で <code>/data</code> 配下に向ける</td>
+</tr>
+</tbody>
+</table>
+<p><code>bunrei.sqlite</code> は共通文例シードで読み取り専用のため、イメージ同梱でよい。volume は不要。</p>
+<h3 id="_18">仕様</h3>
+<p>原則: 書き込みが発生するファイルは全て一つのディレクトリに集め、そのディレクトリだけを volume にする。</p>
+<p>環境変数の一覧:</p>
+<table>
+<thead>
+<tr>
+<th>変数</th>
+<th>ベアメタル既定</th>
+<th>コンテナ設定値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOIKUICT_DATABASE_URL</code></td>
+<td><code>sqlite:///./hoikuict.db</code></td>
+<td><code>sqlite:////data/hoikuict.db</code></td>
+</tr>
+<tr>
+<td><code>HOIKU_FACILITY_BUNREI_DB_PATH</code></td>
+<td><code>./data/facility.sqlite</code></td>
+<td><code>/data/facility.sqlite</code></td>
+</tr>
+<tr>
+<td><code>HOIKU_BUNREI_DB_PATH</code></td>
+<td><code>./gen_bunnrei/bunrei.sqlite</code></td>
+<td>未設定（イメージ同梱を使用）</td>
+</tr>
+<tr>
+<td><code>HOIKU_NURSERY_REF</code></td>
+<td><code>ひかり保育園</code></td>
+<td>園名</td>
+</tr>
+</tbody>
+</table>
+<p><code>plan_docs.runtime.ensure_runtime_files()</code> は次を行う。</p>
+<ol>
+<li><code>HOIKU_FACILITY_BUNREI_DB_PATH</code> の親ディレクトリを作成する。</li>
+<li><code>facility.sqlite</code> が存在しなければ <code>gen_bunnrei/facility.sqlite</code> からコピーする。</li>
+<li>seed が存在しない場合は文例書き込み機能だけを無効化し、アプリ起動は継続する。</li>
+</ol>
+<h3 id="dockerfile">Dockerfile</h3>
+<p>plan-docs の Dockerfile を本体用に書き換えて移設する。CMD は次とする。</p>
+<div class="highlight"><pre><span></span><code><span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"uvicorn"</span><span class="p">,</span><span class="w"> </span><span class="s2">"main:app"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--host"</span><span class="p">,</span><span class="w"> </span><span class="s2">"0.0.0.0"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"8000"</span><span class="p">]</span>
+</code></pre></div>
+<p>entrypoint で runtime file 初期化を重複実装しない。アプリ lifespan の <code>initialize_application()</code> で <code>ensure_runtime_files()</code> を呼ぶ。</p>
+<h3 id="dockge-compose">Dockge 用 compose</h3>
+<p><code>deploy/dockge/compose.yaml</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">app</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">build</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">../..</span>
+<span class="w">      </span><span class="nt">dockerfile</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Dockerfile</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">open-hoikuict:local</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">build</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKU_NURSERY_REF</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${NURSERY_REF:-ひかり保育園}</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">hoikuict_data:/data</span>
+<span class="w">    </span><span class="nt">ports</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"${APP_PORT:-8000}:8000"</span>
+<span class="w">    </span><span class="nt">healthcheck</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">test</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CMD</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">python</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">-c</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"import</span><span class="nv"> </span><span class="s">urllib.request;</span><span class="nv"> </span><span class="s">urllib.request.urlopen('http://127.0.0.1:8000/healthz',</span><span class="nv"> </span><span class="s">timeout=3).read()"</span>
+<span class="w">      </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30s</span>
+<span class="w">      </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5s</span>
+<span class="w">      </span><span class="nt">retries</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+
+<span class="nt">volumes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">hoikuict_data</span><span class="p">:</span>
+</code></pre></div>
+<p>cloudflared を併用する場合は既存 plan-docs compose の cloudflared サービス定義をそのまま足す。</p>
+<h3 id="gitignore">.gitignore</h3>
+<p><code>.gitignore</code> に次を追加する。</p>
+<div class="highlight"><pre><span></span><code>data/
+hoikuict.db
+</code></pre></div>
+<p><code>gen_bunnrei/bunrei.sqlite</code> と <code>gen_bunnrei/facility.sqlite</code> は seed としてリポジトリ管理対象にする。</p>
+<h3 id="_19">バックアップに関する注記</h3>
+<p>volume 化はコンテナ再作成への耐性であり、バックアップではない。<code>hoikuict.db</code> は園の実データになるため、TrueNAS 側で当該 dataset の snapshot 対象に volume の実体パスを含めることを運用前提とする。アプリ側のバックアップ機能は本仕様の対象外。</p>
+<h2 id="_20">実施順序</h2>
+<ol>
+<li>Phase 1: コード移設、ルーティング、テンプレート再親付け、モック認証統合、<code>/healthz</code> 追加。</li>
+<li>Phase 2: SQLite 永続化、DB パス環境変数化、runtime file 初期化、Dockerfile / compose 移設。</li>
+<li>Phase 3: 個別指導計画、記録参照パネル、source_refs 拡張、一括下書き作成。</li>
+</ol>
+<p>認証統合を Phase 1 に含めることで、Phase 2 の永続化時点から actor_ref が <code>staff:{uuid}</code> 形式で統一され、旧形式の互換変換が不要になる。Phase 3 は永続化に依存する。</p>
+<h2 id="_21">主なリスクと対策</h2>
+<table>
+<thead>
+<tr>
+<th>リスク</th>
+<th>対策</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/health</code> ルート衝突</td>
+<td>healthcheck は <code>/healthz</code> に固定する</td>
+</tr>
+<tr>
+<td>テンプレートのリンク全置換漏れ</td>
+<td><code>rg</code> で絶対パス・HTMX 属性を検出する</td>
+</tr>
+<tr>
+<td>HTMX POST 時にログイン画面が部分差し替えされる</td>
+<td><code>HX-Redirect</code> を使う</td>
+</tr>
+<tr>
+<td>plan_docs DB モデルが import されずテーブル未作成</td>
+<td><code>database.create_db_and_tables()</code> 内で import 保証する</td>
+</tr>
+<tr>
+<td>出欠の欠席日数定義が既存 DB と合わない</td>
+<td>Phase 3 の前提として contact_type の欠席値を確認し、なければ表示を「出席記録日数」に縮退する</td>
+</tr>
+<tr>
+<td>一括作成の同時実行で重複する</td>
+<td>アプリ側チェックと DB unique 制約を併用する</td>
+</tr>
+<tr>
+<td>固定 seed の園児が時間経過で 0〜2歳児でなくなる</td>
+<td>Phase 3 テストでは school_year に対して動的な birth_date を作る</td>
+</tr>
+<tr>
+<td>facility.sqlite seed がない環境で起動失敗する</td>
+<td>文例書き込みのみ無効化し、アプリ起動は継続する</td>
+</tr>
+</tbody>
+</table>
+<p>月案の保存・レビュー依頼・取り下げで操作の直近に失敗理由を表示する変更は、<a href="/manual/spec-decisions/#sd-056">SD-056</a> と 月案の配備記録（ローカル資料: <code>docs/deployment-monthly-validation-2026-11-15.md</code>） を参照する。担任名の初期入力、保存済みの担任名、本文全欄を必須にしない条件、保存→文書詳細→レビュー依頼という既存の導線は維持する。</p>
+<p>2026-11-15の追加要望では、月案の編集画面で保存の隣にレビュー依頼を置き、依頼時は評価・反省と行事・活動を除く計画欄が未記入なら止める条件へ変更する。下書き保存の本文空欄許容は維持。<a href="/manual/spec-decisions/#sd-056">追加合意 SD-056</a> と 試用案（ローカル資料: <code>docs/monthly-review-button-preview-2026-11-15.md</code>） を参照。この追加要望はモック検証済み・利用者試用待ちで、本実装・実機配備は未了。</p>
+<p>2026-11-15 JST追記：月案レビュー依頼ボタンのモックは、利用者の「これでいいと思うよ」で試用合意済み。計画欄だけを必須にし、未記入は依頼停止、下書き保存は途中入力を許容する。<a href="/manual/spec-decisions/#sd-056">SD-056</a> と 配備・検証記録（ローカル資料: <code>docs/deployment-monthly-review-2026-11-15.md</code>） を最新の状態として参照する。他帳票の状態は変更しない。</p>
+<p>配備完了追記：2026-11-15 09:27:07 JST、月案レビュー追加を <code>9549c0c88a2f</code> で実機反映・検証済み。今回の配備記録（ローカル資料: <code>docs/deployment-monthly-review-2026-11-15.md</code>） を参照。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

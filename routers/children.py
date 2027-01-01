@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
-from auth import get_current_staff_user, require_can_edit, require_child_record_manager
+from auth import get_current_staff_user, require_admin, require_can_edit, require_child_record_manager
 from child_records.access import (
     can_view_observation_records,
     can_view_progress_records,
@@ -16,7 +16,7 @@ from child_records.access import (
 from child_records.settings import effective_config
 from child_health_service import sync_health_records_from_legacy_extra_data
 from child_care_certification_service import current_certification, list_certifications
-from child_profile_changes import RELATIONSHIP_OPTIONS
+from child_profile_changes import RELATIONSHIP_OPTIONS, submitted_health_fields
 from child_profile_history import (
     allergy_change_labels,
     allergy_items_for_history,
@@ -45,18 +45,18 @@ from models import (
     CareNeedReason,
     CareTimeCategory,
     Child,
-    ChildEmergencyOrder,
     ChildSex,
     ChildCareCertification,
     ChildProfileHistory,
     ChildStatus,
     Classroom,
+    DailyContactEntry,
     Family,
     ParentChildLink,
     ParentRegistrationRequest,
 )
 from time_utils import format_jst_datetime, local_today, utc_now
-from family_emergency import base_editor_context, child_orders, load_orders, save_order
+from family_emergency import load_orders, save_order, staff_editor_context, staff_order_context
 
 router = APIRouter(prefix="/children", tags=["children"])
 from template_utils import create_templates
@@ -975,7 +975,6 @@ def child_detail(
 ):
     child = _load_child(session, child_id)
     family_children = _sorted_family_children(child)
-    emergency_day = local_today()
     from parent_account_lifecycle import parent_lifecycle_states
     family_parent_accounts = (
         sorted(
@@ -1008,10 +1007,7 @@ def child_detail(
             "care_message": care_message,
             "care_error": care_error,
             "family_children": family_children,
-            "emergency_day": emergency_day,
-            "emergency": load_orders(session, child, emergency_day),
-            "emergency_history": session.exec(child_orders(child).order_by(None).order_by(
-                ChildEmergencyOrder.updated_at.desc(), ChildEmergencyOrder.revision.desc())).all(),
+            **staff_order_context(session, child),
             "family_parent_accounts": family_parent_accounts,
             "parent_lifecycle_states": parent_lifecycle_states(session, family_parent_accounts),
             "family_parent_accounts_by_id": {
@@ -1030,6 +1026,7 @@ def child_detail(
             ),
             "child_records_denied": child_records_denied,
         },
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -1062,6 +1059,7 @@ def update_child(
     request: Request,
     child_id: int,
     current_user=Depends(get_current_staff_user),
+    posted_health_fields: set[str] = Depends(submitted_health_fields),
     last_name: str = Form(...),
     first_name: str = Form(...),
     last_name_kana: str = Form(...),
@@ -1202,7 +1200,11 @@ def update_child(
     child.withdrawal_date = parsed_withdrawal_date
     child.status = normalized_status
     child.classroom_id = selected_classroom.id if selected_classroom else None
-    child.extra_data = {"allergy": allergies, "medical_notes": medical_notes or ""}
+    previous_extra_data = child.extra_data if isinstance(child.extra_data, dict) else {}
+    health_fields = {"allergy": allergies, "medical_notes": medical_notes or ""}
+    child.extra_data = {
+        **previous_extra_data, **{key: value for key, value in health_fields.items() if key in posted_health_fields},
+    }
     child.updated_at = utc_now()
     session.add(child)
     session.flush()
@@ -1282,7 +1284,9 @@ def update_child(
         child.photo_id = save_photo(session, photo_edits["child"], child_id=child.id)
         session.add(child)
     apply_family_photo_edits(session, family, photo_edits)
-    sync_health_records_from_legacy_extra_data(session, child, actor_name=current_user.name)
+    sync_health_records_from_legacy_extra_data(
+        session, child, actor_name=current_user.name, previous_extra_data=previous_extra_data,
+    )
     record_child_profile_history(
         session,
         child,
@@ -1296,19 +1300,16 @@ def update_child(
 @router.get("/photos/{photo_id}")
 def get_profile_photo(photo_id: str, current_user=Depends(get_current_staff_user), session: Session = Depends(get_session)):
     return photo_response(session, photo_id)
+
+
 def _oral_order_page(request, session, staff, child, target_day, *, use_usual=False, attempted=None,
                      informant="", error="", status=200):
     state = load_orders(session, child, target_day)
-    editor = base_editor_context(child, state, True)
-    if target_day:
-        usual, answer = state["usual"], state["answer"]
-        candidates = usual.contacts if usual else []
-        initial = answer.contacts if answer and answer.mode != "withdraw" and not use_usual else candidates
-        editor = dict(candidates=candidates, initial=initial or [{"label": "", "phone": ""}])
+    editor = staff_editor_context(child, state, target_day, use_usual=use_usual)
     today_answer = load_orders(session, child, local_today())["answer"] if not target_day else None
     return templates.TemplateResponse(request, "children/emergency_oral.html", dict(
         current_user=staff, child=child, emergency=state, target_day=target_day,
-        has_today_answer=today_answer and today_answer.mode != "withdraw", informant=informant,
+        has_today_answer=today_answer and today_answer.mode == "change", informant=informant,
         form_data=attempted or {}, error=error, **editor),
         status_code=status, headers={"Cache-Control": "private, no-store"})
 
@@ -1326,19 +1327,20 @@ def oral_order(request: Request, child_id: int, scope: str = "day", day: Optiona
 
 @router.post("/{child_id}/emergency-contacts/oral")
 def save_oral_order(request: Request, child_id: int, scope: str = Form(...), day: Optional[date] = Form(None),
-                    informant: str = Form(""), base_revision: int = Form(...), day_revision: int = Form(0),
+                    family_key: int = Form(...), informant: str = Form(""),
+                    base_revision: int = Form(...), day_revision: int = Form(0),
                     emergency_label: list[str] = Form(default=[]), emergency_phone: list[str] = Form(default=[]),
                     session: Session = Depends(get_session), staff=Depends(get_current_staff_user)):
     require_can_edit(staff)
     child = _load_child(session, child_id)
+    if family_key != (child.family_id or 0):
+        raise HTTPException(409, "園児の家族登録が変わりました。画面を開き直してください。")
     if scope not in ("base", "day") or (scope == "day") != (day is not None):
         raise HTTPException(400, "記録する日と連絡順を選んでください。")
     informant = informant.strip()
     try:
-        if not informant or len(informant) > 80:
-            raise HTTPException(400, "伝えてくれた方を80文字以内で入力してください。")
-        save_order(session, child, day, "change" if day else "base", emergency_label, emergency_phone,
-                   base_revision, day_revision, author=staff.name, actor_id=staff.staff_id, source="oral", informant=informant)
+        _save_staff_order(session, child, staff, scope, day, informant, emergency_label, emergency_phone,
+                          base_revision, day_revision)
         session.commit()
     except HTTPException as exc:
         session.rollback()
@@ -1347,3 +1349,64 @@ def save_oral_order(request: Request, child_id: int, scope: str = Form(...), day
                                                base_revision=base_revision, day_revision=day_revision),
                                 error=str(exc.detail), status=exc.status_code)
     return RedirectResponse(f"/children/{child_id}#family-emergency", status_code=303)
+
+
+def _check_order_scope(staff, scope):
+    if scope == "usual":  # Direct correction, distinct from recording an oral request.
+        require_admin(staff)
+    elif scope in ("base", "day"):
+        require_can_edit(staff)
+    else:
+        raise HTTPException(400, "記録する連絡順を選んでください。")
+
+
+def _save_staff_order(session, child, staff, scope, day, informant, labels, phones,
+                      base_revision, day_revision, *, withdraw=False):
+    if (scope == "day") != (day is not None) or (withdraw and not day):
+        raise HTTPException(400, "記録する日と連絡順を選んでください。")
+    direct = scope == "usual"
+    informant = "" if direct else informant.strip()
+    if not direct and not 1 <= len(informant) <= 80:
+        raise HTTPException(400, "伝えてくれた方を80文字以内で入力してください。")
+    mode = "withdraw" if withdraw else "change" if day else "base"
+    save_order(session, child, day, mode, labels, phones, base_revision, day_revision,
+               author=staff.name, actor_id=staff.staff_id, source="admin" if direct else "oral",
+               informant=informant)
+
+
+@router.get("/{child_id}/emergency-contacts/editor", response_class=HTMLResponse)
+def emergency_editor(request: Request, child_id: int, scope: str, day: date,
+                     session: Session = Depends(get_session), staff=Depends(get_current_staff_user)):
+    _check_order_scope(staff, scope)
+    child = _load_child(session, child_id)
+    state = load_orders(session, child, day)
+    target_day = day if scope == "day" else None
+    return templates.TemplateResponse(request, "children/_emergency_dialog.html", dict(
+        current_user=staff, child=child, emergency=state, scope=scope, editor_day=day,
+        target_day=target_day, base_editor=not target_day, form_data={}, in_dialog=True,
+        **staff_editor_context(child, state, target_day)),
+        headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/{child_id}/emergency-contacts/editor", response_class=HTMLResponse)
+def save_emergency_editor(
+    request: Request, child_id: int, scope: str = Form(...), family_key: int = Form(...),
+    base_revision: int = Form(...), day_revision: int = Form(0), day: Optional[date] = Form(None),
+    panel_day: Optional[date] = Form(None), informant: str = Form(""), withdraw: bool = Form(False),
+    emergency_label: list[str] = Form(default=[]), emergency_phone: list[str] = Form(default=[]),
+    session: Session = Depends(get_session), staff=Depends(get_current_staff_user),
+):
+    _check_order_scope(staff, scope)
+    child = _load_child(session, child_id)
+    if family_key != (child.family_id or 0):
+        raise HTTPException(409, "園児の家族登録が変わりました。画面を開き直してください。")
+    _save_staff_order(session, child, staff, scope, day, informant, emergency_label, emergency_phone,
+                      base_revision, day_revision, withdraw=withdraw)
+    session.commit()
+    # Only replace the call list. In particular, preserve unsaved daily replies.
+    entry = session.exec(select(DailyContactEntry).where(
+        DailyContactEntry.child_id == child_id, DailyContactEntry.target_date == panel_day,
+    )).first() if panel_day else None
+    context = staff_order_context(session, child, day=panel_day, entry=entry)
+    return templates.TemplateResponse(request, "shared/_staff_emergency.html", dict(
+        current_user=staff, child=child, **context), headers={"Cache-Control": "private, no-store"})

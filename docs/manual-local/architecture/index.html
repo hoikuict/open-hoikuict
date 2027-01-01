@@ -1,0 +1,157 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>コード構成・データ保存 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">コード構成・データ保存</h1>
+<p>確認日: 2026年9月13日。起動入口はリポジトリ直下の <strong><code>main:app</code></strong> です。<code>routers/main.py</code> を本体の入口として起動しません。</p>
+<h2 id="_2">リクエストの流れ</h2>
+<div class="highlight"><pre><span></span><code>ブラウザー
+  → main.py（FastAPI、CSRF、認証例外処理、ルーター登録）
+    → routers/・child_records/・plan_docs/routers/
+      → 各サービス、認証・権限判定
+        → SQLModel / SQLite、文例DB、storage内の添付
+    ← Jinja2テンプレート、部分HTML、JSON、各種出力
+</code></pre></div>
+<p>画面はJinja2とHTMX等を使うサーバー側のHTML描画です。アプリを起動するための独立したnpmビルド手順はありません。</p>
+<h2 id="_3">変更する場所を探す</h2>
+<table>
+<thead>
+<tr>
+<th>場所</th>
+<th>主な責務</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>main.py</code></td>
+<td>dotenv読込、起動時の初期化、background task、ルーター統合</td>
+</tr>
+<tr>
+<td><code>models.py</code> / <code>database.py</code></td>
+<td>業務モデル、エンジン、テーブル作成、組み込みスキーマ更新</td>
+</tr>
+<tr>
+<td><code>routers/</code></td>
+<td>園児・登降園・保護者・請求・職員等のHTTP入口</td>
+</tr>
+<tr>
+<td>直下の <code>*_service.py</code> など</td>
+<td>業務処理、料金計算、同期、配送、認可</td>
+</tr>
+<tr>
+<td><code>auth.py</code> / <code>local_auth.py</code> / <code>parent_auth.py</code> / <code>staff_recovery.py</code></td>
+<td>認証バックエンド、資格情報、セッション、登録・復旧</td>
+</tr>
+<tr>
+<td><code>security_config.py</code> / <code>csrf.py</code> / <code>kiosk_security.py</code></td>
+<td>起動条件、CSRF、キオスクアクセス</td>
+</tr>
+<tr>
+<td><code>child_records/</code></td>
+<td>子どもの記録、児童票、記録設定</td>
+</tr>
+<tr>
+<td><code>plan_docs/</code></td>
+<td>本体の <code>/plans/</code> に統合した保育計画・文書・文例</td>
+</tr>
+<tr>
+<td><code>templates/</code> / <code>assets/</code></td>
+<td>画面・静的アセット</td>
+</tr>
+<tr>
+<td><code>scripts/</code></td>
+<td>初期管理者CLI、デモ投入、バックアップ、通知構成確認</td>
+</tr>
+<tr>
+<td><code>deploy/truenas/</code></td>
+<td>現行の初期導入ComposeとWeb Push追加構成</td>
+</tr>
+<tr>
+<td><code>test_*.py</code> / <code>tests/</code></td>
+<td>自動テスト</td>
+</tr>
+<tr>
+<td><code>docs/</code> / <code>mkdocs.yml</code></td>
+<td>このドキュメントサイト</td>
+</tr>
+</tbody>
+</table>
+<p><code>gen_bunnrei/</code> は文例関連の資産・処理を含みます。CIのアプリテストでは <code>--ignore=gen_bunnrei</code> を指定します。</p>
+<h2 id="_4">起動時に行うこと</h2>
+<ol>
+<li>production以外でdotenvを読み、設定済みのプロセス環境変数を優先します。</li>
+<li>セキュリティ設定と認証バックエンドを検証します。</li>
+<li>古いインポート確認データの整理、施設文例ファイルの準備、DBスキーマの作成・更新を行います。</li>
+<li>通知の保存期間処理、既存の家族・健康データの整合処理を行います。</li>
+<li>設定に応じてプッシュ・保護者メール・職員復旧メールの非同期workerを起動します。</li>
+</ol>
+<p>業務デモデータや初期管理者は自動投入しません。施設文例DBは初回に配布済みファイルをコピーするため、「空DBでの起動」はすべてのSQLite資産が空という意味ではありません。</p>
+<h2 id="storage">DBと永続化先</h2>
+<table>
+<thead>
+<tr>
+<th>対象</th>
+<th>ローカルの既定・設定</th>
+<th>TrueNAS基本構成</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>業務・認証・保育計画のDB</td>
+<td><code>HOIKUICT_DATABASE_URL</code>、既定 <code>sqlite:///./hoikuict.db</code></td>
+<td><code>/data/hoikuict.db</code></td>
+</tr>
+<tr>
+<td>施設独自の文例DB</td>
+<td><code>HOIKU_FACILITY_BUNREI_DB_PATH</code>、既定 <code>data/facility.sqlite</code></td>
+<td><code>/data/facility.sqlite</code></td>
+</tr>
+<tr>
+<td>添付</td>
+<td><code>storage/</code> 配下。機能ごとの保存先はバックアップ仕様を参照</td>
+<td><code>/app/storage</code> を永続化</td>
+</tr>
+<tr>
+<td>インポート事前検証</td>
+<td><code>HOIKUICT_PREVIEW_DIR</code></td>
+<td><code>/data/data_transfer_previews</code></td>
+</tr>
+<tr>
+<td>バックアップ制御</td>
+<td><code>HOIKUICT_BACKUP_CONTROL_DIR</code></td>
+<td><code>/data/backup-control</code></td>
+</tr>
+<tr>
+<td>日案文例コーパス</td>
+<td><code>HOIKU_DAILY_PLAN_EXAMPLES_DB_PATH</code>、読み取り専用</td>
+<td>採用するコーパスを別途配置</td>
+</tr>
+</tbody>
+</table>
+<p><code>.env.example</code> の日案コーパスパスは隣接する <code>hoiku-plan-corpus</code> リポジトリ内の開発用成果物を指します。このリポジトリのcloneだけではそのファイルは揃いません。<a href="/manual/daily-plan-corpus-contract/">コーパス契約</a>に合う成果物を配置し、利用環境ごとに設定します。</p>
+<p>正式対応DBは <strong>SQLite</strong> です。WAL、外部キー制約、busy timeoutを設定し、SQLite向けの組み込み更新を起動時に行います。PostgreSQL等には正式な移行手順を提供していません。外部スキーマ管理を使う場合は <code>HOIKUICT_ALLOW_UNMANAGED_SCHEMA=1</code> が必要で、登録メタデータと実スキーマの不一致があれば停止します。</p>
+<p>バックアップ形式2は写真を含む業務DBに加えて施設文例DB・全添付・定期実行設定を保存します。旧形式1の読取りと、登録済みschema契約による追加検査・変換も可能です。秘密値は暗号化した別のrecovery kitで管理し、複製・復元試験の証跡はbackup本体の外へ置きます。稼働中コピーの制限と復元検査は<a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a>を参照してください。</p>
+<h2 id="http">HTTPルートと認証の境界</h2>
+<p>職員・保護者のログインルートは認証モードに応じて登録されます。モックは <code>HOIKUICT_ENABLE_MOCK_AUTH=1</code> と各認証モードが条件で、productionでは禁止です。development専用の通知確認ルーターも本番へは登録しません。</p>
+<p>キオスクは <code>require_kiosk_access</code> による独立した端末認証です。個人の職員・保護者セッションの代わりとして使用しません。</p>
+<p>URLを確認するときは<a href="/manual/screen-transition-list/">画面一覧</a>と、<code>main.py</code>で実際に登録するルーターのprefixを合わせて確認します。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

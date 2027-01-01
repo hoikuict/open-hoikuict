@@ -7,7 +7,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 
 from models import Child, ChildStatus, ChildEmergencyOrder, FamilyEmergencyOrder
-from time_utils import utc_now
+from time_utils import local_today, utc_now
 
 
 def may_share(parent, child=None):
@@ -52,15 +52,15 @@ def base_editor_context(child, state, directory_allowed):
     roles = [str(p.get("relationship") or "").strip() for p in profiles]
     indexes = sorted(range(len(profiles)), key=lambda i: {"母": 0, "父": 1}.get(roles[i], 2))
     candidates = []
-    for field in ("workplace_phone", "phone"):
-        for i in indexes:
-            profile = profiles[i]
+    for i in indexes:
+        profile = profiles[i]
+        name = " ".join(str(profile[k]).strip() for k in ("last_name", "first_name") if profile.get(k))
+        role = roles[i]
+        label = role if role and role != "保護者" and roles.count(role) == 1 else name or f"保護者{i+1}"
+        for field in ("workplace_phone", "phone"):
             phone = str(profile.get(field) or "").strip()
             if not phone:
                 continue
-            name = " ".join(str(profile[k]).strip() for k in ("last_name", "first_name") if profile.get(k))
-            role = roles[i]
-            label = role if role and role != "保護者" and roles.count(role) == 1 else name or f"保護者{i+1}"
             digits = re.sub(r"[\s()ー−-]", "", unicodedata.normalize("NFKC", phone))
             kind = "職場" if field == "workplace_phone" else "携帯" if re.fullmatch(r"0[789]0\d{8}", digits) else "電話"
             candidates.append({"label": f"{label}の{kind}", "phone": phone})
@@ -68,6 +68,47 @@ def base_editor_context(child, state, directory_allowed):
     if not state["usual"] and len(profiles) == 1:
         initial.append({"label": "", "phone": "", "optional_extra": True})
     return dict(initial=initial or [{"label": "", "phone": ""}], candidates=candidates)
+
+
+def staff_order_context(session, child, *, day=None, entry=None):
+    """A dated staff view and the child's profile use the same order of calls."""
+    today = local_today()
+    profile = day is None
+    day = day or today
+    if entry and (entry.extra_data or {}).get("submitted_family_id", child.family_id) != child.family_id:
+        # Do not combine a former family's submission with the new family's numbers.
+        return dict(emergency=None, emergency_day=day, emergency_profile=profile)
+    state = load_orders(session, child, day)
+    usual, answer = state["usual"], state["answer"]
+    changed = bool(answer and answer.mode == "change")
+    historical = bool(day < today and answer and answer.mode == "usual" and answer.contacts)
+    normal = usual.contacts if usual else base_editor_context(child, state, True)["candidates"]
+    # A future or current 'usual' follows edits. Never rewrite the submitted snapshot.
+    state.update(normal=normal, contacts=answer.contacts if changed or historical else normal,
+                 changed=changed, historical=historical, today=day == today, past=day < today)
+    history = session.exec(child_orders(child).order_by(None).order_by(
+        ChildEmergencyOrder.updated_at.desc(), ChildEmergencyOrder.revision.desc())).all() if profile else []
+    return dict(emergency=state, emergency_day=day, emergency_profile=profile, emergency_history=history)
+
+
+def staff_editor_context(child, state, target_day=None, *, use_usual=False):
+    editor = base_editor_context(child, state, True)
+    if not target_day:
+        return editor
+    usual, answer = state["usual"], state["answer"]
+    candidates = usual.contacts if usual else editor["candidates"]
+    snapshot = answer and (answer.mode == "change" or (answer.mode == "usual" and target_day < local_today()))
+    initial = answer.contacts if snapshot and not use_usual else candidates
+    return dict(candidates=candidates, initial=initial or [{"label": "", "phone": ""}])
+
+
+class ContactInputError(HTTPException):
+    """A validation error with a one-based contact position for the daily form."""
+
+    def __init__(self, message, position=0, field=""):
+        super().__init__(400, message)
+        self.position = position
+        self.field = field
 
 
 def contact_rows(labels, phones, *, skip_empty=False):
@@ -79,12 +120,12 @@ def contact_rows(labels, phones, *, skip_empty=False):
         if skip_empty and not label and not phone:
             continue
         if not label or len(label) > 70:
-            raise HTTPException(400, f"{index}番目の連絡先の名前を70文字以内で入れてください。")
+            raise ContactInputError(f"{index}番目の連絡先の名前を70文字以内で入れてください。", index, "emergency_label")
         if len(phone) > 30 or not re.fullmatch(r"[0-9]{9,15}", re.sub(r"[\s()ー−-]", "", phone)):
-            raise HTTPException(400, f"{index}番目の電話番号を市外局番から入れてください。")
+            raise ContactInputError(f"{index}番目の電話番号を市外局番から入れてください。", index, "emergency_phone")
         rows.append({"label": label, "phone": phone})
     if not rows:
-        raise HTTPException(400, "連絡先を一つ以上入れてください。")
+        raise ContactInputError("連絡先を一つ以上入れてください。")
     return rows
 
 
@@ -107,8 +148,15 @@ def save_order(session, child, day, mode, labels, phones, base_revision, day_rev
     elif day and mode == "change":
         rows = contact_rows(labels, phones)
         base_contacts = usual.contacts if usual else []
-        if source == "oral" and rows == base_contacts:
-            mode = "usual"
+        if source == "oral":
+            # Staff can also restore the directory order before the first usual order is saved.
+            if not usual:
+                base_contacts = base_editor_context(child, state, True)["candidates"]
+            base_contacts = [{"label": item["label"].strip(),
+                              "phone": unicodedata.normalize("NFKC", item["phone"]).strip()}
+                             for item in base_contacts]
+            if rows == base_contacts:
+                mode = "usual"
         rows = [dict(row, day_only=row not in base_contacts) for row in rows]
     elif day and mode == "withdraw" and answer:
         rows = []

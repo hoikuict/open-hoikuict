@@ -2,6 +2,7 @@
 {% block title %}振替契約 | open-hoikuict{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ static_asset_url('css/billing-bank.css') }}">
+<script src="{{ static_asset_url('js/billing-bank.js') }}" defer></script>
 <style>
 #billing-bank .contract-row {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1.2fr) auto auto;gap:14px;align-items:center;padding:18px 20px;border-top:1px solid var(--bb-rule)}
 #billing-bank .contract-row p {font-size:13px;margin-top:4px}
@@ -42,7 +43,7 @@
     <a class="bb-btn bb-primary" href="{{ path }}/new?year_month={{ year_month }}">＋ 契約を追加</a>
     {% endif %}
   </div>
-  {% if message %}<div class="bb-notice bb-good" role="status">{{ message }}</div>{% endif %}
+  {% if message %}<div class="bb-notice bb-good" role="status" data-contract-message>{{ message }}</div>{% endif %}
   {% if legacy_pending %}<div class="bb-notice bb-bad" role="alert">{{ lock_message }}</div>{% endif %}
   <form class="contract-nav contract-month" action="{{ path }}" method="get">
     <label for="contract-month">請求月</label>
@@ -53,7 +54,7 @@
     <div class="bb-strip"><h2>登録した契約</h2><span>{{ year_month }} の登録状況</span></div>
     {% for row in rows %}
       {% set v = row["values"] %}
-      <div class="contract-row">
+      <div class="contract-row" id="contract-{{ row.id }}">
         <div>
           <h3>{{ v.title or '従来の園口座設定' }}</h3>
           {% if row.state == '契約未登録' %}

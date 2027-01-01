@@ -2,28 +2,31 @@
 {% block title %}{{ submit_label }} | open-hoikuict{% endblock %}
 
 {% block content %}
+{% macro invalid(field) -%}
+  {% if field == error_field %}aria-invalid="true" aria-describedby="staff-form-error" autofocus{% endif %}
+{%- endmacro %}
 <div class="mx-auto max-w-3xl">
   <div class="mb-5 flex items-center justify-between">
     <div>
       <h1 class="text-2xl font-bold text-slate-800">{{ submit_label }}</h1>
       <p class="text-sm text-slate-500">職員情報と権限を設定します。</p>
     </div>
-    <a href="/staff/users" class="text-sm text-indigo-600 hover:underline">一覧へ戻る</a>
+    <a href="{{ list_url }}" class="text-sm text-indigo-600 hover:underline">一覧へ戻る</a>
   </div>
 
   {% if form_error %}
-  <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{{ form_error }}</div>
+  <div id="staff-form-error" role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{{ form_error }}</div>
   {% endif %}
 
   <form method="post" action="{{ action_url }}" class="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
     <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-600">表示名</label>
-        <input type="text" name="display_name" required value="{{ form_data.display_name }}" class="w-full rounded border border-slate-300 px-3 py-2">
+        <label for="staff-display-name" class="mb-1 block text-sm font-medium text-slate-600">表示名</label>
+        <input id="staff-display-name" type="text" name="display_name" required {{ invalid("display_name") }} value="{{ form_data.display_name }}" class="w-full rounded border border-slate-300 px-3 py-2 aria-invalid:border-rose-500">
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-600">メールアドレス</label>
-        <input type="email" name="email" required value="{{ form_data.email }}" class="w-full rounded border border-slate-300 px-3 py-2">
+        <label for="staff-email" class="mb-1 block text-sm font-medium text-slate-600">メールアドレス</label>
+        <input id="staff-email" type="email" name="email" required {{ invalid("email") }} value="{{ form_data.email }}" class="w-full rounded border border-slate-300 px-3 py-2 aria-invalid:border-rose-500">
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-600">権限</label>
@@ -38,12 +41,12 @@
         <div class="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
           {% if form_data.staff_role == 'admin' %}管理者{% elif form_data.staff_role == 'view_only' %}閲覧のみ{% else %}編集可{% endif %}
         </div>
-        <a href="/staff/permissions?q={{ form_data.email }}" class="mt-2 inline-block text-xs font-semibold text-indigo-600 hover:underline">基本権限・業務別権限を変更する</a>
+        <a href="/staff/permissions?target={{ form_data.user_id }}#permission-{{ form_data.user_id }}" class="mt-2 inline-block text-xs font-semibold text-indigo-600 hover:underline">基本権限・業務別権限を変更する</a>
         {% endif %}
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-600">表示順</label>
-        <input type="number" name="staff_sort_order" value="{{ form_data.staff_sort_order }}" class="w-full rounded border border-slate-300 px-3 py-2">
+        <label for="staff-order" class="mb-1 block text-sm font-medium text-slate-600">表示順</label>
+        <input id="staff-order" type="text" inputmode="numeric" name="staff_sort_order" {{ invalid("staff_sort_order") }} value="{{ form_data.staff_sort_order }}" class="w-full rounded border border-slate-300 px-3 py-2 aria-invalid:border-rose-500">
       </div>
     </div>
 
@@ -59,7 +62,7 @@
 
     <div class="flex gap-3">
       <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">{{ submit_label }}</button>
-      <a href="/staff/users" class="rounded border border-slate-300 px-4 py-2 hover:bg-slate-50">キャンセル</a>
+      <a href="{{ list_url }}" class="rounded border border-slate-300 px-4 py-2 hover:bg-slate-50">キャンセル</a>
     </div>
   </form>
 </div>

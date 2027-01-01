@@ -1,0 +1,20 @@
+<p class="sub">まだ保存していません。お子さまと日付、園への共有範囲を確認してください。</p>
+{% include "parent_portal/health_records/_summary.html" %}
+<input type="hidden" name="confirmation" value="{{ confirmation }}">
+{% set extra = ['result', 'height', 'weight', 'unit', 'head', 'follow'] if check else ['dose', 'product', 'lot'] %}
+{% for key in ['kind', 'date', 'place', 'memo'] + extra %}
+  <input type="hidden" name="{{ key }}" value="{{ r.get(key) or '' }}">
+{% endfor %}
+{% if r.kind == 'other' %}<input type="hidden" name="other" value="{{ r.other }}">{% endif %}
+{% if r.share %}<input type="hidden" name="share" value="yes">{% endif %}
+<div class="actions">
+  <button class="btn" name="action" value="edit">書き直す</button>
+  <button class="btn primary" name="action" value="save">
+    {% if r.share %}
+      {{ '保存して共有内容を更新' if was_shared else '保存して園に共有' }}
+    {% else %}
+      {{ '共有を解除して保存' if was_shared else '自分用に保存' }}
+    {% endif %}
+  </button>
+</div>
+<a class="link" href="{{ return_url }}">入力をやめる</a>

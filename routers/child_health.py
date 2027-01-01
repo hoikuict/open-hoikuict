@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import json
 from datetime import date
 from typing import Optional
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -36,7 +36,9 @@ from child_profile_history import (
     ensure_initial_child_profile_history,
     record_child_profile_history,
 )
+from child_profile_changes import submitted_health_fields
 from database import get_session
+from parent_health_record_service import HEALTH_HEADERS
 from parent_medical_service import current_values, lock_child, require_current, revision, staff_medical_context
 from models import (
     AllergenCategory,
@@ -59,12 +61,23 @@ from template_utils import create_templates
 templates = create_templates()
 
 
-def _prepare_allergy_history(session: Session, child: Child):
+def _prepare_allergy_history(session: Session, child: Child, *, registering_allergen: Optional[str] = None):
+    # A direct POST can arrive before opening the health summary.
+    sync_health_records_from_legacy_extra_data(session, child, registering_allergen=registering_allergen)
     previous_snapshot = build_child_profile_snapshot(session, child)
     ensure_initial_child_profile_history(session, child, snapshot=previous_snapshot)
     previous_allergies = build_allergy_records_snapshot(session, child.id)
     ensure_health_allergy_baseline(session, child, previous_allergies)
     return previous_snapshot, previous_allergies
+
+
+def _mark_allergy_present(session: Session, child: Child, actor_name: str) -> None:
+    profile = get_or_create_child_health_profile(session, child, actor_name=actor_name)
+    if not profile.has_allergy:
+        profile.has_allergy = True
+        profile.updated_by = actor_name
+        profile.updated_at = utc_now()
+        session.add(profile)
 
 
 def _record_allergy_history(
@@ -312,7 +325,7 @@ def _allergy_form_data(form_data: Optional[dict[str, object]] = None) -> dict[st
         "diagnosis_confirmed": False,
         "diagnosis_date": "",
         "treating_doctor": "",
-        "removal_required": True,
+        "removal_required": None,
         "substitute_food": "",
         "action_plan": "",
         "source_document": "",
@@ -344,9 +357,7 @@ def _allergy_form_data_from_record(allergy: ChildAllergy) -> dict[str, object]:
     )
 
 
-def _check_form_data(form_data: Optional[dict[str, object]] = None) -> dict[str, object]:
-    if form_data is not None:
-        return form_data
+def _check_form_data() -> dict[str, object]:
     return {
         "check_type": HealthCheckType.periodic.value,
         "checked_at": local_today().isoformat(),
@@ -387,6 +398,7 @@ def health_summary(
         request,
         "health/summary.html",
         {
+            "overview_query": _health_overview_query(request),
             "request": request,
             "current_user": current_user,
             "child": child,
@@ -440,6 +452,7 @@ def health_profile_form(
 @child_router.post("/profile")
 def update_health_profile(
     child_id: int,
+    posted_health_fields: set[str] = Depends(submitted_health_fields),
     medical_version: Optional[str] = Form(None),
     blood_type: str = Form(""),
     primary_doctor_name: str = Form(""),
@@ -473,6 +486,7 @@ def update_health_profile(
     require_can_edit(current_user)
     lock_child(session, child_id)
     child = _load_child(session, child_id)
+    sync_health_records_from_legacy_extra_data(session, child)
     profile = get_or_create_child_health_profile(session, child, actor_name=current_user.name)
     if medical_version is not None:
         require_current(revision(child_id, None, current_values(session, child_id), None, None), medical_version)
@@ -496,7 +510,14 @@ def update_health_profile(
     profile.has_medication = _checked(has_medication)
     profile.other_management_items = _none_if_blank(other_management_items)
     profile.epipen_storage_location = _none_if_blank(epipen_storage_location)
-    profile.medical_history = _none_if_blank(medical_history)
+    # Textareas can turn LF into CRLF without any edit by the staff member.
+    history_changed = (
+        "medical_history" in posted_health_fields
+        and medical_history.strip().replace("\r\n", "\n")
+        != (profile.medical_history or "").strip().replace("\r\n", "\n")
+    )
+    if history_changed:
+        profile.medical_history = _none_if_blank(medical_history)
     profile.disability_info = _none_if_blank(disability_info)
     profile.current_medications = _none_if_blank(current_medications)
     if breastfed == "yes":
@@ -516,15 +537,25 @@ def update_health_profile(
     profile.updated_by = current_user.name
     profile.updated_at = now
     session.add(profile)
-    sync_child_extra_data_from_health_records(session, child, profile=profile)
+    # An unrelated save must not copy a staff-only history into the parent ledger.
+    if history_changed:
+        sync_child_extra_data_from_health_records(session, child, profile=profile)
     session.commit()
     return RedirectResponse(url=f"/children/{child_id}/health/profile?notice=updated", status_code=303)
+
+
+def _removal_choice(values: Optional[list[str]]) -> Optional[bool]:
+    if not values or len(values) != 1:
+        return None
+    # A checked box on a form opened before the update posts "on".
+    return {"yes": True, "no": False, "on": True}.get(values[0])
 
 
 @child_router.get("/allergies", response_class=HTMLResponse)
 def allergy_list(
     request: Request,
     child_id: int,
+    saved: Optional[int] = Query(default=None),
     notice: Optional[str] = Query(default=None),
     edit: Optional[int] = Query(default=None),
     session: Session = Depends(get_session),
@@ -532,8 +563,36 @@ def allergy_list(
 ):
     child = _load_child(session, child_id)
     _ensure_health_records(session, child)
-    allergies = load_child_allergies(session, child_id, include_inactive=True)
+    return _allergy_page(request, session, child, current_user, edit=edit, notice=notice, saved=saved)
+
+
+def _allergy_page(
+    request, session, child, current_user, *, edit=None, notice=None, saved=None,
+    submitted=None, error="", conflict=False,
+):
+    allergies = load_child_allergies(session, child.id, include_inactive=True)
     editing_allergy = next((allergy for allergy in allergies if allergy.id == edit), None) if edit is not None else None
+    if edit is not None and editing_allergy is None:
+        raise HTTPException(status_code=404, detail="アレルギー情報が見つかりません")
+    # Only report the current child's saved state. A bookmarked status URL can
+    # outlive a later reactivation or deactivation.
+    notice_text = ""
+    record = next((item for item in allergies if item.id == saved), None)
+    if record is not None:
+        if notice == "deactivated" and not record.is_active:
+            notice_text = "アレルギー情報を解除しました。"
+        elif notice == "reactivated" and record.is_active:
+            notice_text = "アレルギー情報を再有効化しました。"
+        elif notice in ("created", "updated"):
+            action = "追加" if notice == "created" else "更新"
+            choice = "必要" if record.removal_required else "不要"
+            notice_text = f"{record.allergen_name}を{action}しました。"
+            if record.is_active:
+                notice_text += f"除去対応は「{choice}」です。"
+            else:
+                notice_text += "解除済みのままです。有効な品目には含まれません。"
+    if submitted is None:
+        submitted = _allergy_form_data_from_record(editing_allergy) if editing_allergy else _allergy_form_data()
     return templates.TemplateResponse(
         request,
         "health/allergies.html",
@@ -543,18 +602,30 @@ def allergy_list(
             "child": child,
             "allergies": allergies,
             "editing_allergy": editing_allergy,
-            "form_data": _allergy_form_data_from_record(editing_allergy) if editing_allergy else _allergy_form_data(),
-            "notice": {
-                "created": "アレルギー情報を追加しました。",
-                "updated": "アレルギー情報を更新しました。",
-                "deactivated": "アレルギー情報を解除しました。",
-                "reactivated": "アレルギー情報を再有効化しました。",
-            }.get(notice or "", ""),
-            "form_error": "",
+            "form_data": submitted,
+            "overview_query": _health_overview_query(request),
+            "notice": notice_text,
+            "notice_id": saved if notice != "created" else None,
+            "form_error": error,
+            "conflict": conflict,
             "allergen_categories": list(AllergenCategory),
             "allergy_severities": list(AllergySeverity),
         },
+        status_code=409 if conflict else 400 if error else 200,
     )
+
+
+def _allergy_redirect(request: Request, child_id: int, notice: str, saved: int):
+    filters = _health_overview_query(request)
+    location = f"/children/{child_id}/health/allergies?notice={notice}&saved={saved}"
+    if filters:
+        location += "&" + filters
+    if notice != "created":
+        location += f"#allergy-{saved}"
+    return RedirectResponse(url=location, status_code=303)
+
+
+_ALLERGY_CONFLICT = "別の画面で変更されたか、古い画面を開いています。保存しませんでした。"
 
 
 @child_router.post("/allergies")
@@ -562,6 +633,7 @@ def save_allergy(
     request: Request,
     child_id: int,
     allergy_id: str = Form(""),
+    allergy_version: str = Form(""),
     allergen_category: str = Form(AllergenCategory.other_food.value),
     allergen_name: str = Form(""),
     severity: str = Form(AllergySeverity.mild.value),
@@ -569,7 +641,7 @@ def save_allergy(
     diagnosis_confirmed: Optional[str] = Form(None),
     diagnosis_date: str = Form(""),
     treating_doctor: str = Form(""),
-    removal_required: Optional[str] = Form(None),
+    removal_required: Optional[list[str]] = Form(None),
     substitute_food: str = Form(""),
     action_plan: str = Form(""),
     source_document: str = Form(""),
@@ -580,8 +652,12 @@ def save_allergy(
     current_user=Depends(get_current_staff_user),
 ):
     require_can_edit(current_user)
+    # Serialize the version check, legacy sync and history write for this child.
+    lock_child(session, child_id)
     child = _load_child(session, child_id)
     allergy_id_value = _parse_optional_int(allergy_id)
+    if (allergy_id or allergy_version) and allergy_id_value is None:
+        raise HTTPException(status_code=400, detail="更新するアレルギー情報を確認してください")
     existing_allergy = None
     if allergy_id_value is not None:
         existing_allergy = session.get(ChildAllergy, allergy_id_value)
@@ -599,47 +675,43 @@ def save_allergy(
     source_document_date_value = _parse_optional_date(source_document_date)
     valid_until_value = _parse_optional_date(valid_until)
 
+    removal_value = _removal_choice(removal_required)
+    errors = []
     if not allergen_name_value:
-        allergies = load_child_allergies(session, child_id, include_inactive=True)
-        return templates.TemplateResponse(
-            request,
-            "health/allergies.html",
-            {
-                "request": request,
-                "current_user": current_user,
-                "child": child,
-                "allergies": allergies,
-                "editing_allergy": existing_allergy,
-                "form_data": _allergy_form_data(
-                    {
-                        "allergy_id": allergy_id,
-                        "allergen_category": allergen_category,
-                        "allergen_name": allergen_name,
-                        "severity": severity,
-                        "symptoms": symptoms,
-                        "diagnosis_confirmed": _checked(diagnosis_confirmed),
-                        "diagnosis_date": diagnosis_date,
-                        "treating_doctor": treating_doctor,
-                        "removal_required": _checked(removal_required),
-                        "substitute_food": substitute_food,
-                        "action_plan": action_plan,
-                        "source_document": source_document,
-                        "source_document_date": source_document_date,
-                        "valid_until": valid_until,
-                        "notes": notes,
-                    }
-                ),
-                "notice": "",
-                "form_error": "アレルゲン名は必須です。",
-                "allergen_categories": list(AllergenCategory),
-                "allergy_severities": list(AllergySeverity),
+        errors.append("アレルゲン名は必須です。")
+    if removal_value is None:
+        errors.append("除去対応の「必要」か「不要」を選んでください。")
+    conflict = existing_allergy is not None and allergy_version != existing_allergy.updated_at.isoformat()
+    if errors or conflict:
+        return _allergy_page(
+            request, session, child, current_user, edit=allergy_id_value,
+            error=_ALLERGY_CONFLICT if conflict else " ".join(errors),
+            conflict=conflict,
+            submitted={
+                "allergy_id": allergy_id,
+                "allergen_category": allergen_category,
+                "allergen_name": allergen_name,
+                "severity": severity,
+                "symptoms": symptoms,
+                "diagnosis_confirmed": _checked(diagnosis_confirmed),
+                "diagnosis_date": diagnosis_date,
+                "treating_doctor": treating_doctor,
+                "removal_required": removal_value,
+                "substitute_food": substitute_food,
+                "action_plan": action_plan,
+                "source_document": source_document,
+                "source_document_date": source_document_date,
+                "valid_until": valid_until,
+                "notes": notes,
             },
-            status_code=400,
         )
 
-    previous_snapshot, previous_allergies = _prepare_allergy_history(session, child)
+    previous_snapshot, previous_allergies = _prepare_allergy_history(
+        session, child, registering_allergen=allergen_name_value if existing_allergy is None else None,
+    )
     now = utc_now()
     if existing_allergy is None:
+        _mark_allergy_present(session, child, current_user.name)
         allergy = ChildAllergy(
             child_id=child_id,
             created_by=current_user.name,
@@ -656,7 +728,7 @@ def save_allergy(
     allergy.diagnosis_confirmed = _checked(diagnosis_confirmed)
     allergy.diagnosis_date = diagnosis_date_value
     allergy.treating_doctor = treating_doctor.strip() or None
-    allergy.removal_required = _checked(removal_required)
+    allergy.removal_required = removal_value
     allergy.substitute_food = substitute_food.strip() or None
     allergy.action_plan = action_plan.strip() or None
     allergy.source_document = source_document.strip() or None
@@ -675,71 +747,79 @@ def save_allergy(
         previous_snapshot=previous_snapshot,
         previous_allergies=previous_allergies,
     )
+    saved_id = allergy.id
     session.commit()
     notice_key = "updated" if existing_allergy is not None else "created"
-    return RedirectResponse(url=f"/children/{child_id}/health/allergies?notice={notice_key}", status_code=303)
+    return _allergy_redirect(request, child_id, notice_key, saved_id)
+
+
+def _change_allergy_status(request, session, current_user, child_id, allergy_id, version, *, active):
+    require_can_edit(current_user)
+    lock_child(session, child_id)
+    child = _load_child(session, child_id)
+    allergy = session.get(ChildAllergy, allergy_id)
+    if allergy is None or allergy.child_id != child_id:
+        raise HTTPException(status_code=404, detail="アレルギー情報が見つかりません")
+    if version != allergy.updated_at.isoformat() or allergy.is_active == active:
+        return _allergy_page(
+            request, session, child, current_user, conflict=True,
+            error=_ALLERGY_CONFLICT + "最新の登録内容を確認してください。",
+        )
+    previous_snapshot, previous_allergies = _prepare_allergy_history(session, child)
+    if active:
+        _mark_allergy_present(session, child, current_user.name)
+    allergy.is_active = active
+    allergy.updated_by = current_user.name
+    allergy.updated_at = utc_now()
+    session.add(allergy)
+    session.flush()
+    sync_child_extra_data_from_health_records(session, child)
+    _record_allergy_history(
+        session,
+        child,
+        current_user=current_user,
+        previous_snapshot=previous_snapshot,
+        previous_allergies=previous_allergies,
+    )
+    session.commit()
+    return _allergy_redirect(request, child_id, "reactivated" if active else "deactivated", allergy_id)
 
 
 @child_router.post("/allergies/{allergy_id}/deactivate")
 def deactivate_allergy(
+    request: Request,
     child_id: int,
     allergy_id: int,
+    allergy_version: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
-    require_can_edit(current_user)
-    child = _load_child(session, child_id)
-    allergy = session.get(ChildAllergy, allergy_id)
-    if allergy is None or allergy.child_id != child_id:
-        raise HTTPException(status_code=404, detail="アレルギー情報が見つかりません")
-
-    previous_snapshot, previous_allergies = _prepare_allergy_history(session, child)
-    allergy.is_active = False
-    allergy.updated_by = current_user.name
-    allergy.updated_at = utc_now()
-    session.add(allergy)
-    session.flush()
-    sync_child_extra_data_from_health_records(session, child)
-    _record_allergy_history(
-        session,
-        child,
-        current_user=current_user,
-        previous_snapshot=previous_snapshot,
-        previous_allergies=previous_allergies,
+    return _change_allergy_status(
+        request, session, current_user, child_id, allergy_id, allergy_version, active=False,
     )
-    session.commit()
-    return RedirectResponse(url=f"/children/{child_id}/health/allergies?notice=deactivated", status_code=303)
 
 
 @child_router.post("/allergies/{allergy_id}/reactivate")
 def reactivate_allergy(
+    request: Request,
     child_id: int,
     allergy_id: int,
+    allergy_version: str = Form(""),
     session: Session = Depends(get_session),
     current_user=Depends(get_current_staff_user),
 ):
-    require_can_edit(current_user)
-    child = _load_child(session, child_id)
-    allergy = session.get(ChildAllergy, allergy_id)
-    if allergy is None or allergy.child_id != child_id:
-        raise HTTPException(status_code=404, detail="アレルギー情報が見つかりません")
-
-    previous_snapshot, previous_allergies = _prepare_allergy_history(session, child)
-    allergy.is_active = True
-    allergy.updated_by = current_user.name
-    allergy.updated_at = utc_now()
-    session.add(allergy)
-    session.flush()
-    sync_child_extra_data_from_health_records(session, child)
-    _record_allergy_history(
-        session,
-        child,
-        current_user=current_user,
-        previous_snapshot=previous_snapshot,
-        previous_allergies=previous_allergies,
+    return _change_allergy_status(
+        request, session, current_user, child_id, allergy_id, allergy_version, active=True,
     )
-    session.commit()
-    return RedirectResponse(url=f"/children/{child_id}/health/allergies?notice=reactivated", status_code=303)
+
+
+def _health_overview_query(request: Request) -> str:
+    # Only carry list filters, never a caller-supplied return URL or edit/notice parameters.
+    return urlencode({
+        key: request.query_params[key]
+        for key in ("status", "attention", "classroom_id", "q")
+        if key in request.query_params
+    })
 
 
 @child_router.get("/check-records", response_class=HTMLResponse)
@@ -754,10 +834,6 @@ def health_check_list(
 ):
     child = _load_child(session, child_id)
     _ensure_health_records(session, child)
-    records = load_health_check_records(session, child_id)
-    selected_range = _normalize_range_key(range_key)
-    chart_records = build_health_check_chart_records(records, range_key=selected_range)
-    chart_payload = build_measurement_chart_payload(chart_records)
     editing_record = None
     form_data = _check_form_data()
     if edit is not None:
@@ -767,14 +843,36 @@ def health_check_list(
             raise HTTPException(404, "健診記録が見つかりません")
         values = editing_record.model_dump(mode="json")
         form_data = {key: values[key] if values[key] is not None else "" for key in form_data}
+    return _render_check_records(
+        request, session, current_user, child, _normalize_range_key(range_key), form_data,
+        editing_record=editing_record, notice=notice,
+    )
+
+
+def _render_check_records(
+    request: Request,
+    session: Session,
+    current_user,
+    child: Child,
+    selected_range: str,
+    form_data: dict[str, object],
+    *,
+    editing_record: Optional[HealthCheckRecord] = None,
+    correction_reason: str = "",
+    notice: Optional[str] = None,
+    date_error: str = "",
+):
+    records = load_health_check_records(session, child.id)
+    chart_records = build_health_check_chart_records(records, range_key=selected_range)
     corrections = session.exec(select(HealthCheckCorrection).join(
         HealthCheckRecord, HealthCheckCorrection.record_id == HealthCheckRecord.id
-    ).where(HealthCheckRecord.child_id == child_id).order_by(HealthCheckCorrection.id.desc())).all()
+    ).where(HealthCheckRecord.child_id == child.id).order_by(HealthCheckCorrection.id.desc())).all()
 
     return templates.TemplateResponse(
         request,
         "health/check_records.html",
         {
+            "private_health": True,
             "request": request,
             "current_user": current_user,
             "child": child,
@@ -783,14 +881,18 @@ def health_check_list(
             "selected_range": selected_range,
             "height_summary": latest_measurement_summary(chart_records, "height_cm"),
             "weight_summary": latest_measurement_summary(chart_records, "weight_kg"),
-            "chart_payload_json": json.dumps(chart_payload, ensure_ascii=False),
+            "chart_payload": build_measurement_chart_payload(chart_records, child=child),
             "check_types": list(HealthCheckType),
             "form_data": form_data,
             "editing_record": editing_record,
+            "correction_reason": correction_reason,
             "corrections": corrections,
+            "overview_query": _health_overview_query(request),
             "notice": {"created": "健康診断記録を追加しました。", "corrected": "健診記録を訂正し、変更履歴を保存しました。"}.get(notice, ""),
-            "form_error": "",
+            "date_error": date_error,
         },
+        status_code=400 if date_error else 200,
+        headers=HEALTH_HEADERS,
     )
 
 
@@ -799,7 +901,7 @@ def create_health_check_record(
     request: Request,
     child_id: int,
     check_type: str = Form(HealthCheckType.periodic.value),
-    checked_at: str = Form(...),
+    checked_at: str = Form(""),
     height_cm: str = Form(""),
     weight_kg: str = Form(""),
     temperature: str = Form(""),
@@ -826,8 +928,6 @@ def create_health_check_record(
             raise HTTPException(404, "健診記録が見つかりません")
         if revision != record.updated_at.isoformat():
             raise HTTPException(409, "他の職員が更新しています。画面を開き直してください")
-        if not correction_reason.strip() or len(correction_reason.strip()) > 500:
-            raise HTTPException(400, "訂正理由を500文字以内で入力してください")
 
     try:
         check_type_value = HealthCheckType(check_type)
@@ -835,12 +935,38 @@ def create_health_check_record(
         raise HTTPException(status_code=400, detail="健診種別が不正です") from exc
 
     checked_at_value = _parse_optional_date(checked_at)
+    selected_range = _normalize_range_key(range_key)
+    if checked_at_value is None:
+        return _render_check_records(
+            request, session, current_user, child, selected_range,
+            {
+                "check_type": check_type,
+                "checked_at": checked_at,
+                "height_cm": height_cm,
+                "weight_kg": weight_kg,
+                "temperature": temperature,
+                "heart_rate": heart_rate,
+                "respiratory_rate": respiratory_rate,
+                "general_condition": general_condition,
+                "overall_result": overall_result,
+                "doctor_name": doctor_name,
+                "observer_name": observer_name,
+                "requires_followup": _checked(requires_followup),
+                "followup_notes": followup_notes,
+            },
+            editing_record=record,
+            correction_reason=correction_reason,
+            date_error="測定日は YYYY-MM-DD 形式で入力してください。" if checked_at.strip() else "測定日を入力してください。",
+        )
+
+    if record is not None and not 1 <= len(correction_reason.strip()) <= 500:
+        raise HTTPException(400, "訂正理由を500文字以内で入力してください")
+
     height_value = _parse_optional_float(height_cm)
     weight_value = _parse_optional_float(weight_kg)
     temperature_value = _parse_optional_float(temperature)
     heart_rate_value = _parse_optional_int(heart_rate)
     respiratory_rate_value = _parse_optional_int(respiratory_rate)
-    selected_range = _normalize_range_key(range_key)
 
     for raw, parsed, label in ((height_cm, height_value, "身長"), (weight_kg, weight_value, "体重"),
                                (temperature, temperature_value, "体温"), (heart_rate, heart_rate_value, "心拍数"),
@@ -851,51 +977,6 @@ def create_health_check_record(
         raise HTTPException(400, "心拍数は1から300の範囲で入力してください")
     if respiratory_rate_value is not None and not 1 <= respiratory_rate_value <= 150:
         raise HTTPException(400, "呼吸数は1から150の範囲で入力してください")
-    if checked_at_value is None:
-        records = load_health_check_records(session, child_id)
-        chart_records = build_health_check_chart_records(records, range_key=selected_range)
-        return templates.TemplateResponse(
-            request,
-            "health/check_records.html",
-            {
-                "request": request,
-                "current_user": current_user,
-                "child": child,
-                "records": records,
-                "chart_records": chart_records,
-                "selected_range": selected_range,
-                "height_summary": latest_measurement_summary(chart_records, "height_cm"),
-                "weight_summary": latest_measurement_summary(chart_records, "weight_kg"),
-                "chart_payload_json": json.dumps(
-                    build_measurement_chart_payload(chart_records),
-                    ensure_ascii=False,
-                ),
-                "check_types": list(HealthCheckType),
-                "form_data": _check_form_data(
-                    {
-                        "check_type": check_type,
-                        "checked_at": checked_at,
-                        "height_cm": height_cm,
-                        "weight_kg": weight_kg,
-                        "temperature": temperature,
-                        "heart_rate": heart_rate,
-                        "respiratory_rate": respiratory_rate,
-                        "general_condition": general_condition,
-                        "overall_result": overall_result,
-                        "doctor_name": doctor_name,
-                        "observer_name": observer_name,
-                        "requires_followup": _checked(requires_followup),
-                        "followup_notes": followup_notes,
-                    }
-                ),
-                "editing_record": record,
-                "correction_reason": correction_reason,
-                "notice": "",
-                "form_error": "測定日は YYYY-MM-DD 形式で入力してください。",
-            },
-            status_code=400,
-        )
-
     if height_value is not None and not (30.0 <= height_value <= 200.0):
         raise HTTPException(status_code=400, detail="身長は 30.0cm 以上 200.0cm 以下で入力してください")
     if weight_value is not None and not (1.0 <= weight_value <= 100.0):
@@ -936,8 +1017,13 @@ def create_health_check_record(
                     reason=correction_reason.strip(), actor_user_id=current_user.user_id,
                     actor_name=current_user.name, created_at=now))
     session.commit()
+    overview_query = _health_overview_query(request)
+    redirect_query = f"range={selected_range}&notice={'corrected' if record_id is not None else 'created'}"
+    if overview_query:
+        redirect_query += f"&{overview_query}"
+    anchor = f"#check-record-{record_id}" if record_id is not None else ""
     return RedirectResponse(
-        url=f"/children/{child_id}/health/check-records?range={selected_range}&notice={'corrected' if record_id is not None else 'created'}",
+        url=f"/children/{child_id}/health/check-records?{redirect_query}{anchor}",
         status_code=303,
     )
 

@@ -387,7 +387,8 @@ class ChildProgressPeriodTests(unittest.TestCase):
                 page = change("in_review")
                 self.assertEqual(page.status_code, 200)
                 self.assertIn("確認を頼める管理者がいません。園のアカウント担当者にお知らせください。", page.text)
-                self.assertIn("レビュー依頼</button>", page.text)
+                self.assertIn("レビュー依頼</summary>", page.text)
+                self.assertIn('name="status" value="in_review"', page.text)
                 if state == "rejected":
                     self.assertIn("追記をお願いします", page.text)
                 self.assertEqual(snapshot(), before)

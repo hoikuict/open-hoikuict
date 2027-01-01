@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "plan_docs/documents/_date_change_components.html" import csrf, dates %}
+{% set date_url = '/plans/documents/' ~ document.id ~ '/date-change' %}
+{% set document_url = '/plans/documents/' ~ document.id %}
+{% set kind_labels = {'correction':'間違えた日付の訂正', 'move':'予定を別の日へ移動'} %}
+{% set resolution_labels = {'swap':'2日分を入れ替える', 'relocate':'先にある日案を別の日へ移す', 'withdraw':'先にある日案を取り消して変更する'} %}
+{% set input_names = ['target_date', 'kind', 'resolution', 'relocate_date', 'reason', 'cancel_reason'] %}
+{% set may_need_approval = document.status.value == 'approved' or (target and target.status.value == 'approved') %}
+{% block title %}日付を変更 | {{ document.title }}{% endblock %}
+{% block head %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ static_asset_url('css/daily-plan-date-change.css') }}">
+{% endblock %}
+{% block content %}
+  <div class="date-change-page">
+    <a class="text-link" href="{{ document_url }}">‹ 日案の詳細に戻る</a>
+    <header class="form-header">
+      <div>
+        <p class="eyebrow">日案</p>
+        <h1>{{ ("日付変更の依頼を確認" if preview.requires_approval else "変更前後を確認") if preview else "日付を変更" }}</h1>
+      </div>
+    </header>
+    <div class="date-change-context">
+      <p><strong>{{ document.title }}</strong></p>
+      <p>{{ document.target_date }} ／ {{ document.classroom_label }} ／ {{ document.owner_name }} ／ {{ document.status_label }}</p>
+      {% if may_need_approval %}<p>承認済みの日案の日付変更は、管理者に依頼してください。</p>{% endif %}
+    </div>
+    {% if error %}
+      {% set choosing_resolution = target and error == "変更先にある日案の処理を選択してください" %}
+      <p class="date-change-feedback{% if not choosing_resolution %} date-change-feedback--error{% endif %}" role="{{ 'status' if choosing_resolution else 'alert' }}">{{ error }}</p>
+    {% endif %}
+
+    {% if preview %}
+      <section class="form-panel date-change-confirm" aria-labelledby="date-change-confirm-heading">
+        <h2 id="date-change-confirm-heading">変更前と変更後</h2>
+        <p>{{ kind_labels.get(values.kind, '') }}{% if values.resolution and preview.changes|length > 1 %} ／ {{ resolution_labels.get(values.resolution, '') }}{% endif %}</p>
+        {% if values.reason %}<p class="date-change-reason">変更理由　{{ values.reason }}</p>{% endif %}
+        {% if values.cancel_reason and values.resolution == 'withdraw' %}<p class="date-change-reason">下書きの取消理由　{{ values.cancel_reason }}</p>{% endif %}
+        {{ dates(preview.changes, plan_label="日案と変更後の状態") }}
+        <form method="post" action="{{ date_url }}" class="date-change-form date-change-confirm-form">
+          {{ csrf(request) }}
+          <input type="hidden" name="token" value="{{ preview.token }}">
+          {% for name in input_names %}
+            <input type="hidden" name="{{ name }}" value="{{ values.get(name) or '' }}">
+          {% endfor %}
+          {% if preview.requires_approval %}
+            <p class="field-note">承認されると日付が変わります。日付が変わる日案は、現在の承認状態を引き継ぎます。</p>
+          {% endif %}
+          <div class="form-actions">
+            <button class="button button--primary" type="submit" name="intent" value="{{ 'submit' if preview.requires_approval else 'apply' }}">{{ '管理者に日付変更を依頼' if preview.requires_approval else '変更を確定' }}</button>
+            <a class="button button--ghost" href="{{ document_url }}">取消</a>
+          </div>
+        </form>
+      </section>
+    {% endif %}
+
+    <details class="form-panel date-change-edit"{% if not preview %} open{% endif %}>
+      <summary>{{ "入力に戻る" if preview else "日付変更の入力" }}</summary>
+      <form method="post" action="{{ date_url }}" class="date-change-form">
+        {{ csrf(request) }}
+        <div class="field-grid">
+          <label for="date-change-kind">変更の目的
+            <select id="date-change-kind" name="kind" required>
+              <option value="">選択してください</option>
+              {% for value, label in kind_labels.items() %}
+                <option value="{{ value }}"{% if values.kind == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label for="date-change-target">変更先の日付
+            <input id="date-change-target" name="target_date" type="date" value="{{ values.target_date|default('') }}" required>
+          </label>
+        </div>
+        <label for="date-change-reason">変更理由{{ "（必須）" if may_need_approval else "（任意）" }}
+          <textarea id="date-change-reason" name="reason" maxlength="400" rows="2"{% if document.status.value == 'approved' %} required{% endif %}>{{ values.reason|default('', true) }}</textarea>
+        </label>
+        {% if target %}
+          <section class="date-change-context" aria-labelledby="date-change-collision">
+            <h2 id="date-change-collision">同じクラスの日案があります</h2>
+            <p><strong>{{ target.title }}</strong></p>
+            <p>{{ target.target_date }} ／ {{ target.classroom_label }} ／ {{ target.owner_name }} ／ {{ target.status_label }}</p>
+            {% if target_record_status %}<p>{{ target_record_status }}</p>{% endif %}
+            {% if target_block %}<p>{{ target_block }}</p>{% endif %}
+            <a class="text-link" href="/plans/documents/{{ target.id }}" target="_blank" rel="noopener">先にある日案を開く（別タブ）</a>
+          </section>
+          <fieldset class="date-change-options">
+            <legend>処理を選ぶ</legend>
+            {% for value, label in resolution_labels.items() %}
+              {% set option_error = option_errors.get(value) if option_errors else "" %}
+              <label class="date-change-option">
+                <input type="radio" name="resolution" value="{{ value }}"{% if values.resolution == value and not option_error %} checked{% endif %}{% if option_error %} disabled{% endif %}>
+                <span><strong>{{ label }}</strong>
+                  {% if value == 'swap' %}<small>先にある日案を、変更元の日付へ移します。</small>{% endif %}
+                  {% if value == 'relocate' %}<small>先にある日案を、空いている日へ移します。</small>{% endif %}
+                  {% if value == 'withdraw' %}<small>誤って作成した未提出の下書きが対象です。取り消した日案は履歴に残ります。</small>{% endif %}
+                  {% if option_error %}<small>{{ option_error }}</small>{% endif %}
+                </span>
+              </label>
+              {% if value == 'relocate' and not option_error %}
+                <label for="date-change-relocate" class="date-change-option-detail" data-resolution="{{ value }}">先にある日案の移動先
+                  <input id="date-change-relocate" name="relocate_date" type="date" value="{{ values.relocate_date|default('') }}">
+                </label>
+              {% elif value == 'withdraw' and not option_error %}
+                <label for="date-change-cancel-reason" class="date-change-option-detail" data-resolution="{{ value }}">先にある日案の取消理由（必須）
+                  <textarea id="date-change-cancel-reason" name="cancel_reason" rows="2" maxlength="400">{{ values.cancel_reason|default('') }}</textarea>
+                </label>
+              {% endif %}
+            {% endfor %}
+          </fieldset>
+        {% endif %}
+        <div class="form-actions">
+          <button class="button button--primary" type="submit" name="intent" value="preview">変更内容を確認</button>
+          <a class="button button--ghost" href="{{ document_url }}">取消</a>
+        </div>
+      </form>
+    </details>
+  </div>
+{% endblock %}

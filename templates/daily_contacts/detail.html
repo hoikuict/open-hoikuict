@@ -14,7 +14,7 @@
 
   <nav class="reply-date-nav" aria-label="同じ子どもの日付移動">
     {% if previous_url %}<a href="{{ previous_url }}">← 前日</a>{% endif %}
-    <form method="get"><label>日付 <input type="date" name="date" value="{{ target_date_value }}" required></label><input type="hidden" name="classroom_id" value="{{ selected_classroom_id or '' }}"><input type="hidden" name="sort" value="{{ selected_sort }}"><input type="hidden" name="view" value="{{ selected_view }}"><button>移動</button></form>
+    <form method="get" autocomplete="off"><label>日付 <input type="date" name="date" value="{{ target_date_value }}" required></label><input type="hidden" name="classroom_id" value="{{ selected_classroom_id or '' }}"><input type="hidden" name="sort" value="{{ selected_sort }}"><input type="hidden" name="view" value="{{ selected_view }}"><button>移動</button></form>
     {% if next_url %}<a href="{{ next_url }}">翌日 →</a>{% endif %}<a href="{{ history_url }}">この子の履歴一覧</a>
   </nav>
   {% if error %}<p role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-800">{{ error }}</p>{% endif %}
@@ -24,7 +24,7 @@
 
   <div class="contact-workspace">
   <section class="parent-contact"><h2 class="mb-3 font-bold">家庭からの連絡</h2>
-  {% if emergency and emergency.answer and emergency.answer.mode != 'withdraw' %}{% from 'shared/_emergency_order.html' import summary %}{{ summary(emergency, emergency_day) }}{% endif %}
+  {% include 'shared/_staff_emergency_section.html' %}
   {% if entry %}
   <div class="space-y-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
     <div class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">
@@ -80,7 +80,7 @@
     <div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
       <div>
         <h2 class="text-lg font-semibold text-gray-800">園からの連絡</h2>
-        <p class="text-sm text-gray-500">保護者に伝える当日の様子を入力します。</p>
+        <p class="text-sm text-gray-500">{{ target_date_value }} の様子を入力します。</p>
       </div>
       {% if reply %}
       <div class="flex flex-wrap items-center gap-2 text-sm text-gray-500">
@@ -95,8 +95,7 @@
       {% else %}<span id="reply-state" class="text-sm text-amber-800">未送信（未入力）</span>{% endif %}
     </div>
 
-    <p id="reply-edit-state" class="text-sm text-amber-800" role="status"></p>
-    <p id="reply-save-error" class="text-sm text-rose-800" role="alert"></p>
+    <p id="reply-save-error" class="text-sm text-rose-800" role="alert" tabindex="-1"></p>
     {% if reply and reply.status.value == 'published' %}<p class="text-xs text-slate-600">公開済みの内容は、変更を再び公開するまで保護者に表示されます。</p>{% endif %}
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       {% for field in reply_fields %}
@@ -123,6 +122,7 @@
       <textarea id="reply-message" name="reply_message" rows="4" class="w-full rounded border border-gray-300 px-3 py-2">{{ reply_message_value }}</textarea>
     </div>
 
+    <p id="reply-edit-state" class="text-sm text-amber-800" role="status"></p>
     <div class="flex flex-wrap gap-3">
       <button type="submit" name="action" value="draft" class="rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">下書き保存</button>
       <button type="submit" name="action" value="publish" class="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">保護者に公開</button>
@@ -135,5 +135,5 @@
 </div></div>
 <dialog id="reply-leave-dialog" class="reply-dialog"><h2>入力中の変更があります</h2><p>保存してから移動しますか？</p><p data-dialog-error role="alert"></p><div class="reply-dialog-actions"><button type="button" data-leave="stay">入力を続ける</button><button type="button" data-leave="discard">保存せずに移動</button><button type="button" data-leave="save">下書き保存して移動</button></div></dialog>
 <dialog id="reply-publish-dialog" class="reply-dialog"><h2>この内容を保護者に公開しますか</h2><p>{{ child.full_name }} / {{ target_date_value }}</p><dl id="reply-publish-preview"></dl><p data-dialog-error role="alert"></p><div class="reply-dialog-actions"><button type="button" data-publish="back">修正に戻る</button><button type="button" data-publish="confirm">公開する</button></div></dialog>
-<script src="/static/js/daily-contact-reply.js?v=20260924" defer></script>
+<script src="{{ static_asset_url('js/daily-contact-reply.js') }}" defer></script>
 {% endblock %}

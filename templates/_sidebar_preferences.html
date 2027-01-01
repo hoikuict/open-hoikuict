@@ -1,0 +1,11 @@
+<dialog id="sidebar-editor" class="staff-sidebar-dialog no-print" aria-labelledby="sidebar-editor-title">
+  <div class="sb-editor-frame">
+    <header class="sb-editor-header"><div><span class="sb-small-label">{{ current_staff_name }} の個人設定</span><h2 id="sidebar-editor-title">メニューを編集</h2><p>表示する項目を選び、使いやすい順に並べます。</p></div><button type="button" id="sb-editor-close" aria-label="メニュー編集を閉じる">閉じる</button></header>
+    <div id="sb-editor-error" role="alert" hidden></div>
+    <div id="sb-discard-confirm" role="alert" hidden><strong>保存していない変更があります。</strong><p>変更を破棄して閉じますか？</p><button type="button" id="sb-keep-editing">編集を続ける</button><button type="button" id="sb-discard-editing">破棄して閉じる</button></div>
+    <div class="sb-editor-body"><section class="sb-edit-list-section"><div class="sb-editor-tools"><span id="sb-edit-count"></span><button type="button" id="sb-reset-default">標準に戻す</button></div><p class="sb-fixed-home">ホームは先頭に表示します。</p><ol id="sb-edit-list"></ol></section><section class="sb-preview-section"><details id="sb-preview-details" open><summary>保存後のメニューを確認</summary><div class="sb-preview-caption">編集内容のプレビュー</div><nav id="sb-menu-preview" aria-label="保存後のメニュー"></nav></details></section></div>
+    <footer class="sb-editor-footer"><span id="sb-dirty-label" role="status"></span><div><button type="button" id="sb-cancel-edit">キャンセル</button><button type="button" id="sb-save-edit" class="sb-primary">保存</button></div></footer>
+  </div>
+</dialog>
+<dialog id="sidebar-all-menu" class="staff-sidebar-dialog no-print" aria-labelledby="sidebar-all-menu-title"><header class="sb-editor-header"><div><h2 id="sidebar-all-menu-title">すべてのメニュー</h2><p>非表示にした項目も、ここから開けます。</p></div><button type="button" data-sb-close-all>閉じる</button></header><div id="sb-all-menu-list"></div><footer class="sb-simple-footer"><button type="button" data-sb-close-all>閉じる</button></footer></dialog>
+<div id="sidebar-toast" class="no-print" role="status" aria-live="polite" hidden></div>

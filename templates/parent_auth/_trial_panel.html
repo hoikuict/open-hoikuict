@@ -1,0 +1,36 @@
+{% from 'parent_auth/_trial_forms.html' import cancel with context %}
+{% set endpoint = '/parent-accounts/' ~ trial.account_id ~ '/authentication/trial' %}
+{% set labels = {
+  'issued': '用紙を発行済み', 'filling': '登録内容を入力中', 'pending_review': '園の確認待ち',
+  'approved': 'パスワード設定待ち', 'completed': 'パスワード設定のテスト完了',
+  'cancelled': '今回のテストを取り消しました', 'expired': '用紙または設定リンクの期限切れ・失効',
+  'rejected': '申請を却下しました', 'stale': '台帳の内容が変わりました。新しい用紙を発行してください。'
+} %}
+<section class="practice" id="trial" aria-labelledby="trial-title">
+  <span class="practice-tag">テスト用</span>
+  <h2 id="trial-title">同じメールで個別QR登録を試す</h2>
+  {% if trial.state == 'mismatch' %}
+    <p role="alert">台帳の宛先や登録内容がテスト対象の設定と一致しないため、発行できません。園児・保護者・メールアドレスを確認してください。</p>
+  {% else %}
+  <p>普段のパスワード、ログイン状態、閲覧権限、園児台帳は変わりません。</p>
+  <dl class="practice-pair">
+    <div><dt>対象園児</dt><dd>{{ trial.child_name }}</dd></div>
+    <div><dt>保護者</dt><dd>{{ trial.name }}{% if trial.relationship %}（{{ trial.relationship }}）{% endif %}</dd></div>
+    <div><dt>送信先</dt><dd>{{ trial.email }}</dd></div>
+  </dl>
+  {% if trial.state in labels %}
+    <div class="practice-status" role="status">{{ labels[trial.state] }}</div>
+  {% endif %}
+  <div class="practice-actions">
+    {% if trial.state in ['issued','filling'] %}
+      <a class="practice-action practice-primary" href="{{ endpoint }}">発行したテスト用紙を確認</a>
+    {% elif trial.state == 'pending_review' %}
+      <a class="practice-action practice-primary" href="{{ endpoint }}">テストの提出内容を確認</a>
+    {% elif trial.state in ['ready','completed','cancelled','expired','rejected','stale'] %}
+      <a class="practice-action practice-primary" href="{{ endpoint }}">{{ 'テスト用の個別QRを発行する' if trial.state == 'ready' else 'もう一度テスト用紙を発行する' }}</a>
+    {% endif %}
+    {% if trial.state in ['issued','filling','pending_review','approved'] %}{{ cancel(trial, endpoint) }}{% endif %}
+    <small>通常の閲覧許可 {{ trial.child_count }}人を維持</small>
+  </div>
+  {% endif %}
+</section>

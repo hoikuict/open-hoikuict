@@ -68,7 +68,7 @@
             <td class="px-4 py-4 text-slate-600">{{ row.child.classroom.name if row.child.classroom else '-' }}</td>
             <td class="px-4 py-4 text-slate-600">{{ row.cycle.period_start.strftime('%Y/%m/%d') }}〜{{ row.cycle.period_end.strftime('%Y/%m/%d') }}</td>
             <td class="px-4 py-4">
-              {% if row.document %}<span class="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{{ status_labels.get(row.document.status, row.document.status) }}</span>{% else %}<span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">未作成</span>{% endif %}
+              {% if row.document %}<span class="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{{ record_status_labels.get(row.document.id, status_labels.get(row.document.status, row.document.status)) }}</span>{% else %}<span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">未作成</span>{% endif %}
             </td>
             <td class="px-4 py-4 text-right">
               {% if row.can_edit %}
@@ -89,5 +89,5 @@
   </section>
   <p class="text-xs text-slate-500">対象期間に在籍していた児童を表示しています。退園後も対象期間の児童票を入力できます。クラスと編集権限は現在の登録に基づきます。</p>
 </div>
-<script src="/static/js/child-progress.js" defer></script>
+<script src="{{ static_asset_url('js/child-progress.js') }}" defer></script>
 {% endblock %}

@@ -1,6 +1,10 @@
 (() => {
   const root = document.querySelector('[data-contact-list]');
   if (!root) return;
+  // History can restore an unapplied search over the server-rendered results.
+  const filters = root.querySelector('form');
+  filters.reset();
+  window.addEventListener('pageshow', () => setTimeout(() => filters.reset(), 0));
   const scroller = root.querySelector('.contact-table-scroll');
   const wideButton = document.getElementById('contact-wide');
   const sidebar = document.getElementById('staff-sidebar');

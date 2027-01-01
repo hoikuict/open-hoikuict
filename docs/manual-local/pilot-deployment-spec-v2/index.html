@@ -1,0 +1,842 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TrueNAS・Dockge・Cloudflare サーバー運用試験仕様書 改訂版 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="truenasdockgecloudflare">TrueNAS・Dockge・Cloudflare サーバー運用試験仕様書 改訂版</h1>
+<blockquote>
+<p>文書版: 2.0<br>
+作成日・実装確認日: 2026年9月5日<br>
+バックアップ関連改訂日: 2026年9月14日（バックアップ・復元仕様 文書版1.2に整合）<br>
+確認対象コミット: <code>c759415960d4eae04401cd28c2e3f967868279e4</code><br>
+状態: 改訂案。構成例を含む。TrueNAS実機での受け入れ確認は未実施。<br>
+対象: TrueNAS上のDocker、Dockge、Cloudflare Tunnel / Accessを使う段階A〜Cの運用試験</p>
+</blockquote>
+<div class="admonition note">
+<p class="admonition-title">構成比較は作成時点の記録</p>
+<p>本文の旧Composeとの比較は9月5日時点のものです。現在の配布構成は <code>deploy/truenas/</code>、導入操作は<a href="/manual/truenas-beginner-installation-guide/">TrueNAS導入ガイド</a>、以降の実機更新は<a href="/manual/history/">変更履歴</a>を参照してください。実データ試験の受入条件は引き続き本書で確認します。</p>
+<p>9月14日の改訂はバックアップ・復元条件を更新したものです。最新の実装範囲と実機未確認事項は<a href="/manual/backup-restore-spec/#implementation-status">バックアップ仕様の確認状況</a>を参照し、本書の作成時点のテスト結果を現在の受入結果に読み替えないでください。</p>
+</div>
+<h2 id="1">1. 文書の位置付け</h2>
+<p>この文書は、既存の<a href="/manual/pilot-deployment-spec/">実運用試験構成仕様</a>を上書きせず、現在の実装との照合結果を反映した新しい版である。<a href="/manual/truenas-dockge-cloudflare-pilot-runbook/">旧手順書</a>に分散していた構成例、起動、バックアップ、復元の条件も整理する。</p>
+<p>この版を採用する試験では、旧文書と食い違う構成・手順について本書を適用する。<a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a>の保護対象、保持、暗号化、検査、復元基準、および<a href="/manual/release-checklist/">リリース前チェックリスト</a>の未完了条件は引き続き適用する。本書の作成だけで、実装完了・実機試験合格・実データ利用承認とは扱わない。</p>
+<h3 id="11">1.1 主な修正</h3>
+<table>
+<thead>
+<tr>
+<th>再確認で判明した点</th>
+<th>この版の扱い</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>配布Composeは本番認証・SMTP等が不足し、ホストへ8000番を公開している</td>
+<td>付録Aにproduction必須設定を含む、ホストポート非公開の構成例を収録する</td>
+</tr>
+<tr>
+<td><code>CLOUDFLARED_IMAGE</code>と実際の<code>latest</code>起動が一致しない</td>
+<td>起動imageとバックアップ記録の両方に同じdigest指定を使用する</td>
+</tr>
+<tr>
+<td>添付永続化・バックアップ補助を「未整備」と記載していた</td>
+<td>実装済み機能と、TrueNAS側の未設定・未検証事項を分ける</td>
+</tr>
+<tr>
+<td>停止バックアップと稼働中workerの位置付けが不明瞭</td>
+<td>正式な取得は停止方式。稼働中workerは並行操作を含む検証完了まで補助用途とする</td>
+</tr>
+<tr>
+<td>復元試験の「メール送信なし」の設定が不足している</td>
+<td>productionを維持し、SMTPの接続先変更と通信遮断を組み合わせる</td>
+</tr>
+<tr>
+<td>初期管理者について古い外部認証前提が残っている</td>
+<td>現行のローカル認証CLIと有効化コードによる手順に統一する</td>
+</tr>
+<tr>
+<td>「現在は未コミット変更がある」という固定的な記述</td>
+<td>展開時に対象SHAと作業ツリーを確認する条件へ変更する</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2">2. 目的・試験段階</h2>
+<p>日常業務、個別認証、権限、データ永続化、更新、バックアップ、障害時の代替運用を段階的に検証する。</p>
+<table>
+<thead>
+<tr>
+<th>段階</th>
+<th>利用データ・対象者</th>
+<th>公開条件・完了条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A: 技術試験</td>
+<td>架空データ、管理者と職員2〜5名</td>
+<td>Access個別許可＋アプリ認証。起動、権限、永続化、バックアップ、隔離復元を確認</td>
+</tr>
+<tr>
+<td>B: 業務試験</td>
+<td>架空データ、1クラス相当の職員</td>
+<td>同じ公開制御。2週間以上の業務シナリオと紙・電話への切替を確認</td>
+</tr>
+<tr>
+<td>C: 限定実データ試験</td>
+<td>承認対象の職員・保護者、必要最小限の実データ</td>
+<td>第12章の全条件、移行リハーサル、個人情報取扱承認が必要</td>
+</tr>
+<tr>
+<td>D: 全面本番</td>
+<td>全対象者・実データ</td>
+<td>本書の対象外。別途移行判断を行う</td>
+</tr>
+</tbody>
+</table>
+<p>段階A・Bに実在する園児・家庭・職員の業務データを投入しない。段階Cは<a href="/manual/beta-production-data-migration-spec/">ベータ開始時の本番データ移行仕様</a>の実装・検証を前提とする。</p>
+<h2 id="3">3. 実装と導入準備の現状</h2>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>確認対象コミットでの状態</th>
+<th>サーバー側で必要な作業</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>production設定検査</td>
+<td><code>security_config.py</code>に実装済み。不足設定で起動を拒否する</td>
+<td>第6章の設定とファイル権限を確認する</td>
+</tr>
+<tr>
+<td>職員・保護者のローカル認証</td>
+<td>実装あり</td>
+<td>HTTPS経由でログイン、招待、再設定、権限差を実機確認する</td>
+</tr>
+<tr>
+<td>初期管理者CLI</td>
+<td><code>scripts.auth_user bootstrap-admin</code>が実装済み</td>
+<td>対象DBに対して実行し、本人がパスワードを設定する</td>
+</tr>
+<tr>
+<td>通常起動時の業務デモデータ非投入</td>
+<td><code>initialize_application()</code>と既存テストで確認</td>
+<td>移行後の家庭・園児リンク不変検査は別途実施する</td>
+</tr>
+<tr>
+<td>DB・添付の永続化設定</td>
+<td>配布Composeに<code>/data</code>と<code>/app/storage</code>のmountがある</td>
+<td>TrueNASの専用runtimeへbind mountし、UID/GID・再作成後の保持を確認する</td>
+</tr>
+<tr>
+<td>バックアップ作成・検証</td>
+<td><code>scripts.backup_runtime create / verify</code>が実装済み</td>
+<td>実際のDB・添付量で検査と復元を実施する</td>
+</tr>
+<tr>
+<td>管理画面とworker</td>
+<td>即時依頼、履歴、毎日・毎週scheduleが実装済み</td>
+<td>第9章の利用条件を満たす。画面の成功だけで運用全体の合格としない</td>
+</tr>
+<tr>
+<td>TrueNASのsnapshot・複製・監視</td>
+<td>リポジトリの実装だけでは構成されない</td>
+<td>TrueNAS・複製先で設定し、成功証跡を残す</td>
+</tr>
+<tr>
+<td>復元後の全セッション・トークン失効CLI</td>
+<td>専用CLIは未実装</td>
+<td>段階C前に実装・検証する</td>
+</tr>
+<tr>
+<td>移行パッケージの一括移行</td>
+<td>計画仕様あり。受け入れ完了は未確認</td>
+<td>新規DBへの一括取込、再実行、再起動不変検査を完了する</td>
+</tr>
+</tbody>
+</table>
+<p>確認時、認証・起動・バックアップ関連の既存テスト5ファイル、45件が成功した。対象は<code>test_security_controls.py</code>、<code>test_application_startup.py</code>、<code>test_backup_runtime.py</code>、<code>test_backup_jobs.py</code>、<code>test_backup_schedule.py</code>であり、全機能・Linuxコンテナ・SMTP実送信・TrueNAS復元を保証する結果ではない。</p>
+<h2 id="4">4. 論理構成・通信境界</h2>
+<div class="highlight"><pre><span></span><code>利用端末 -- HTTPS --&gt; Cloudflare Access
+                         |
+                  Cloudflare Tunnel
+                         |
+                  cloudflared container
+                         |
+                  専用networkのHTTP
+                         |
+                    app:8000
+                    /data + /app/storage
+                         |
+                TrueNAS runtime dataset
+
+管理用backup container -- networkなし --&gt; runtime + 別poolのbackup保存先
+検証用backup-worker    -- networkなし --&gt; runtime + 同じbackup保存先
+</code></pre></div>
+<ul>
+<li>ルーターからTrueNASへ80・443・8000番を転送しない。公開用appとcloudflaredにComposeの<code>ports</code>を設定しない。</li>
+<li>公開用の専用Docker networkに参加するのはappとcloudflaredだけとする。バックアップサービスにDocker socketをmountしない。</li>
+<li><code>FORWARDED_ALLOW_IPS</code>は専用networkのCIDRに限定する。<code>*</code>や全アドレス範囲を指定しない。例の<code>172.30.50.0/24</code>はLAN・VPN・他のDocker networkと重複しない場合だけ使う。</li>
+<li>DockgeとTrueNAS管理画面はLAN/VPN等の管理経路に限定し、試験用hostnameに載せない。</li>
+<li>Accessは追加の入口制御とする。職員・保護者はアプリのローカルアカウントでも認証する。Accessの利用者情報をアプリの初期管理者へ外部認証IDとして登録する手順は設けない。</li>
+<li>Access applicationと個別許可policyを公開routeより先に作る。許可外identityの拒否、MFA、session有効期間、Tunnel側のAccess token検証を確認する。</li>
+<li>アプリは承認済みSMTPへ、cloudflaredはCloudflareへ外向き通信できるようにする。必要な宛先・ポートを実環境で記録する。</li>
+<li>HTML、認証済み画面、個人情報を含むresponseをCloudflareでcacheしない。保護者がAccessを利用できない場合の公開方針変更は段階Cの判断事項とする。</li>
+</ul>
+<p>利用端末からCloudflareはHTTPS、cloudflaredからCloudflareはTunnelの暗号化通信、cloudflaredからappは専用network内のHTTPとする。Tunnel区間全体を一律に「HTTPS」とは記載しない。</p>
+<h2 id="5-truenas">5. TrueNAS・保存領域・配置</h2>
+<p>TrueNAS、Docker、Compose、Dockgeのversion、pool状態、NTP/timezone、UPSまたは停電時停止方針を開始前に記録する。CPU・メモリ・同時利用者数・添付総量の実測基準は未確定であるため、段階A・Bで測定し、段階Cの利用規模と容量を確定する。</p>
+<table>
+<thead>
+<tr>
+<th>host上のパス例</th>
+<th>内容</th>
+<th>条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/apps/dockge/stacks/open-hoikuict-pilot</code></td>
+<td>展開用Compose、<code>source/</code>の承認済みcheckout</td>
+<td>Dockge内外で同じabsolute pathとして扱う</td>
+</tr>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/runtime</code></td>
+<td><code>data/</code>、<code>storage/</code></td>
+<td>専用dataset。一般利用者へのSMB/NFS共有は禁止</td>
+</tr>
+<tr>
+<td><code>/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/secrets</code></td>
+<td><code>.env</code>、Tunnel token、password blocklist</td>
+<td>Git外。限定権限、暗号化・別保管方針を定める</td>
+</tr>
+<tr>
+<td><code>/mnt/&lt;backup-pool&gt;/backup/open-hoikuict-pilot/sets</code></td>
+<td>検証済み可搬バックアップ</td>
+<td>runtimeと別pool。さらに別装置・別障害領域へ複製</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code>runtime/
+├── data/
+│   ├── hoikuict.db          # WAL/SHMがある場合も同じdirectoryに保存
+│   ├── facility.sqlite     # WAL/SHMがある場合も同じdirectoryに保存
+│   ├── backup-control/     # worker依頼、履歴、schedule
+│   └── data_transfer_previews/
+└── storage/
+    ├── notice_attachments/
+    └── message_attachments/
+</code></pre></div>
+<p><code>runtime/data</code>を<code>/data</code>、<code>runtime/storage</code>を<code>/app/storage</code>へbind mountする。DBと添付を同じruntime datasetのsnapshotで保全する。SQLiteをSMB/NFS上のDBファイルとして運用しない。</p>
+<p>アプリimageの非rootユーザー<code>appuser</code>の実UID/GIDを調べ、runtimeとbackup出力先への書込みを確認する。Dockerfile内の所有権設定だけではhostのbind mount権限は設定されない。UID/GIDは数値を推測して固定せず、承認imageの実値を記録する。</p>
+<p>stack直下の<code>.env</code>はsecrets datasetの<code>.env</code>を指すsymlinkとして配置できる。その場合、Dockgeとhostの両方から同じリンク先を読めるmountと権限を設定する。CLIを使う場合は<code>docker compose --env-file &lt;secretsの.envへのabsolute-path&gt;</code>でも指定できる。秘密値をshellへ<code>source</code>したり、<code>docker compose config</code>の展開値を記録したりしない。</p>
+<p><code>source/</code>には承認済みcheckoutを置く。DB、添付、秘密値、別の作業ツリーをbuild contextへ含めない。現在の<code>.dockerignore</code>だけであらゆるローカルデータが除外されると仮定せず、専用checkoutの内容を確認する。</p>
+<h2 id="6">6. アプリ設定とイメージ管理</h2>
+<h3 id="61-production">6.1 production必須設定</h3>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>採用値・条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOIKUICT_ENV</code></td>
+<td><code>production</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_ENABLE_MOCK_AUTH</code> / <code>HOIKUICT_ENABLE_MOCK_ROLE_OVERRIDE</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_STAFF_AUTH_MODE</code> / <code>HOIKUICT_PARENT_AUTH_MODE</code></td>
+<td>両方<code>local_password</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SECRET_KEY</code></td>
+<td>32文字以上の固定ランダム値</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</code></td>
+<td>32バイト以上、secretとは別の固定ランダム値</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_COOKIE_SECURE</code> / <code>HOIKUICT_CSRF_ENFORCE</code></td>
+<td>両方<code>1</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_ALLOWED_ORIGINS</code></td>
+<td><code>https://&lt;pilot-hostname&gt;</code>のみ</td>
+</tr>
+<tr>
+<td><code>FORWARDED_ALLOW_IPS</code></td>
+<td>第4章で決めた専用networkのCIDR</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_KIOSK_ACCESS_MODE</code></td>
+<td>初期値<code>disabled</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PUSH_TRANSPORT</code></td>
+<td><code>disabled</code>。現行productionはwebpush/captureを許可しない</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_TRANSPORT</code></td>
+<td><code>smtp</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_REGISTRATION_BASE_URL</code></td>
+<td><code>https://&lt;pilot-hostname&gt;</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_HOST</code> / <code>HOIKUICT_SMTP_PORT</code></td>
+<td>接続確認済みSMTPとport。例は587</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_STARTTLS</code></td>
+<td><code>1</code>。接続先のSTARTTLS・証明書検証を確認する</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_USERNAME</code> / <code>HOIKUICT_SMTP_PASSWORD</code></td>
+<td>SMTP側が要求する場合に設定</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_FROM</code></td>
+<td>使用を承認された送信元</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PASSWORD_BLOCKLIST_PATH</code></td>
+<td>読取専用mountした、空ではない承認済みリスト</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_DATABASE_URL</code></td>
+<td><code>sqlite:////data/hoikuict.db</code></td>
+</tr>
+<tr>
+<td><code>HOIKU_FACILITY_BUNREI_DB_PATH</code></td>
+<td><code>/data/facility.sqlite</code></td>
+</tr>
+<tr>
+<td><code>HOIKU_NURSERY_REF</code></td>
+<td>対象施設の識別値</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PREVIEW_DIR</code> / <code>HOIKUICT_BACKUP_CONTROL_DIR</code></td>
+<td><code>/data/data_transfer_previews</code> / <code>/data/backup-control</code></td>
+</tr>
+</tbody>
+</table>
+<p>Composeの変数展開に使う<code>.env</code>は、自動的にすべての値をcontainerへ渡すファイルではない。付録Aの<code>environment</code>に明示した設定が実際に渡ることを確認する。設定検査の成功に加え、blocklistを実行ユーザーで読み取れること、SMTP接続・送信、公開origin・転送ヘッダーを実機確認する。</p>
+<p>kioskを使う場合だけ<code>token</code>へ変更し、用途の異なる固定ランダム値を<code>HOIKUICT_KIOSK_TOKEN</code>としてappの<code>environment</code>に追加する。端末登録・失効を検証する。秘密値は再起動のたびに生成せず、用途別のローテーション手順とrecovery kitを用意する。</p>
+<h3 id="62">6.2 リリースと記録</h3>
+<ul>
+<li>環境ごとに機能コードを複製せず、共通コードの承認済みSHAを展開する。作業ブランチが必要な場合は<code>codex/</code>配下に作成する。</li>
+<li>展開時に<code>git rev-parse HEAD</code>と<code>git status --short</code>を確認する。未コミットの変更を含むcheckoutを配布しない。</li>
+<li>アプリを承認SHAから一度buildし、<code>open-hoikuict:&lt;full-sha&gt;</code>等の専用tagを付ける。同じtagを別buildに付け替えない。image IDを記録し、切戻し用の旧imageも保管する。</li>
+<li>付録Aはbuild済みimageを使用する。app・backup・backup-workerのimageを揃え、Compose起動時の意図しない再buildを避ける。</li>
+<li>ベースimageや依存パッケージはSHAだけでは完全固定されないため、再build結果が以前と同一とは扱わない。復旧では保管済みimageを優先し、再buildした場合は再検証する。</li>
+<li>cloudflaredはこの改訂版では段階Aから承認済みdigestを使用する。<code>--token-file</code>を使うためversionは2025.4.0以降とし、非rootの実行UID/GIDとtoken読取権限を確認する。Cloudflare公式のrun parameters</li>
+<li>デプロイ記録に実施者・日時、Git full SHA、app image ID、cloudflared digest、実際のComposeファイルのSHA-256を残す。バックアップのmanifestにも同じ値を渡す。</li>
+</ul>
+<h2 id="7">7. 初回構築・認証</h2>
+<ol>
+<li>dataset、権限、管理経路、専用CIDR、SMTP、hostname、Access policyを用意する。token fileはGit外に保存し、cloudflaredだけに必要な読取権限を与える。</li>
+<li>stackの<code>source/</code>へ承認済みSHAを展開する。付録Aを展開用の新しい<code>compose.yaml</code>として保存し、付録Bを参考にGit外の<code>.env</code>を作る。リポジトリの既存Composeをそのまま使用しない。</li>
+<li><code>source/</code>からapp imageをbuildし、実際のimage IDを<code>.env</code>の<code>BACKUP_APP_IMAGE</code>へ設定する。Composeハッシュを<code>BACKUP_COMPOSE_SHA256</code>へ設定する。これらは秘密値ではないが、架空値のまま正式バックアップを取得しない。</li>
+<li>stack directoryで<code>docker compose config --quiet</code>を実行する。設定値の全文を出力せずに構文を確認する。</li>
+<li>初回のruntime snapshotを取得する。<code>docker compose up -d app</code>でappだけを起動し、production検査とhealthを確認する。</li>
+<li><code>docker compose exec app python -m scripts.auth_user bootstrap-admin</code>で初期管理者を作る。CLIは表示名、メール、ログインID、作成理由、実行者、承認者を入力し、一回限りの有効化コードを表示する。</li>
+<li>Access制御を確認済みのTunnelを起動し、管理者が<code>/staff/activate</code>で本人のパスワードを設定する。有効化コードは履歴・作業記録へ保存しない。失効・期限切れ時は既存CLIの<code>activate-staff</code>で対象者を確認して再発行する。</li>
+<li>管理者のログアウト・再ログイン、権限設定、主要画面を確認してから他の試験利用者を招待する。デモseedコマンドを通常のentrypointや初回起動手順に組み込まない。</li>
+<li>添付を含む架空データを用意し、restart、container再作成、同じ版の再展開後に保持されることを確認する。</li>
+<li>第9章のバックアップと第10章の隔離復元に成功し、段階Aの受け入れ結果を記録する。</li>
+</ol>
+<p>旧資料に残る「初期管理者を外部認証識別子へ対応付ける」条件は、本構成ではローカル資格情報の作成・監査・有効化の確認に読み替える。移行の整合性検査や承認記録自体は省略しない。</p>
+<h2 id="8">8. 監視・ログ・容量</h2>
+<p><code>/healthz</code>はプロセスの稼働確認であり、DB読書き・ログイン・SMTPの正常性を検査しない。appのDocker health、restart回数、公開URL、ログイン、代表データ読書きを別々に確認する。cloudflaredは接続状態・ログまたは別途設定するmetricsで監視し、healthcheck未定義のcontainerをDocker上で<code>healthy</code>になるものとして待たない。</p>
+<table>
+<thead>
+<tr>
+<th>対象</th>
+<th>最低限の確認・通知条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>app / Tunnel</td>
+<td>毎日と異常時。起動失敗、再起動増加、connector切断</td>
+</tr>
+<tr>
+<td>公開URL・認証</td>
+<td>毎日。Access許可・拒否、アプリログイン、主要画面</td>
+</tr>
+<tr>
+<td>snapshot</td>
+<td>15分周期。30分以上作成されていなければ警告</td>
+</tr>
+<tr>
+<td>日次バックアップ</td>
+<td>予定終了から2時間以内に成功しなければ重大通知</td>
+</tr>
+<tr>
+<td>off-site複製</td>
+<td>最終成功から26時間超で重大通知</td>
+</tr>
+<tr>
+<td>整合性</td>
+<td>hash・DB・外部キー・添付検査の不合格を重大通知</td>
+</tr>
+<tr>
+<td>容量</td>
+<td>pool使用率80%で警告、90%で重大通知・新規大量importや更新を停止</td>
+</tr>
+<tr>
+<td>復元試験</td>
+<td>月次復元が35日以上未実施で重大通知</td>
+</tr>
+<tr>
+<td>認証監査</td>
+<td>毎日。ログイン失敗、権限変更、退職者・試験離脱者の停止</td>
+</tr>
+</tbody>
+</table>
+<p>ログの閲覧者、保存期間、ローテーションを決める。パスワード、session/action code、Tunnel token、個人情報を通常ログに残さず、Cloudflareのquery string記録・debugログも点検する。バックアップ開始前には出力先に直近の正常setの2倍以上の空き容量があることを確認する。</p>
+<h2 id="9">9. バックアップ運用</h2>
+<h3 id="91">9.1 正式な取得方式</h3>
+<p>段階A〜Cの正式な日次・更新前バックアップは、app・workerとその他のruntime書込み処理を停止した状態を基準にする。管理画面のworkerはSQLiteに<code>BEGIN IMMEDIATE</code>の書込みlockを取得するが、全種類の添付操作・定期実行設定を同じアプリ共通lockで調停する実装ではない。既存テストの成功だけで、稼働中のDB・添付・設定の同時点性を保証したものと扱わない。</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>用途・採用条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>稼働中の15分snapshot</td>
+<td>短い間隔の復旧候補。crash-consistentとして扱い、復元時にDB・添付整合を検査する</td>
+</tr>
+<tr>
+<td>app停止中のruntime全体snapshot</td>
+<td>正式なapplication-consistent復旧点。段階Aから実施する</td>
+</tr>
+<tr>
+<td>停止中runtimeまたはその書込み可能cloneから<code>backup create --quiesced</code></td>
+<td>正式な可搬set。既存SQLite Backup API・manifest・hash・検査を利用する</td>
+</tr>
+<tr>
+<td>管理画面の即時依頼・workerの毎日/毎週schedule</td>
+<td>段階A・Bで補助機能として検証可能。正式な停止バックアップと複製を併用する</td>
+</tr>
+</tbody>
+</table>
+<p>停止なしの方式を正式採用するには、添付作成・削除・失敗時cleanup・DB commitを含む並行操作、大容量時のlock待ち、処理中断・再起動を検証し、欠損しない復元結果を記録する。必要な共通lock等を実装してから、運用方式の変更を記録する。</p>
+<h3 id="92">9.2 停止方式の手順</h3>
+<ol>
+<li>停止を案内し、workerの実行中jobが完了したことを確認する。検証用workerが稼働している場合は停止し、他のCLI更新処理も止める。</li>
+<li>appを停止し、container終了を確認する。runtime全体のsnapshotを取得する。</li>
+<li>可搬setの作成は、appを止めたまま元runtimeから行うか、snapshotの書込み可能cloneを専用backupサービスへmountして行う。主DB・施設文例DB・全添付・設定を同じ復旧時点で保全する。cloneを使う場合はsnapshot取得後にappを再開できる。</li>
+<li>次のCLIで形式2のsetを作成し、表示されたbackup directoryを<code>verify</code>で再検査する。<code>--quiesced</code>は停止・cloneの事実を確認したうえで指定する。旧形式1を利用する場合は、後述の互換性条件に従って追加検査・設定再準備を行う。</li>
+<li>検査済みsetを別poolとoff-siteへ複製し、複製先でもhashと検査結果を確認する。</li>
+<li>停止方式でまだ再開していなければappを起動し、ログインと代表画面を確認する。失敗した場合も、整合性と稼働元を確認して再開判断を記録する。</li>
+</ol>
+<p>以下は元runtimeを使うCLIの形である。<code>&lt;...&gt;</code>は実測・記録値へ置き換える。snapshot cloneを使う際は、元runtimeを参照しない専用Composeで実行する。</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--output-root<span class="w"> </span>/backup<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--git-sha<span class="w"> </span>&lt;approved-full-sha&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--app-image<span class="w"> </span>sha256:&lt;actual-app-image-id&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--compose-sha256<span class="w"> </span>&lt;actual-compose-sha256&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--cloudflared-image<span class="w"> </span>cloudflare/cloudflared@sha256:&lt;approved-digest&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--recovery-kit-ref<span class="w"> </span>&lt;approved-kit-record-id&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--actor-ref<span class="w"> </span>&lt;operation-record-id&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--baseline-ref<span class="w"> </span>&lt;initial-count-review-id&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--quiesced
+
+docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>backup<span class="w"> </span>verify<span class="w"> </span>/backup/&lt;backup-directory&gt;<span class="w"> </span>--json
+</code></pre></div>
+<p>形式2の<code>COMPLETE</code>は全添付・写真・必須schema・設定・主要件数比較を含む<a href="/manual/backup-restore-spec/#local-verification">ローカル検査</a>の合格を示す。形式1には不足があるため、<a href="/manual/backup-restore-spec/#legacy-format">追加検査・設定再準備</a>を実施する。保護者分離や本人の再ログインは隔離復元で確認する。実装・検証コマンドの詳細は<a href="/manual/backup-verification-guide/">バックアップ検証手順</a>を参照する。</p>
+<p><a href="/manual/backup-restore-spec/#verification-stages">取得・検査・別系統保存・復元試験の4段階</a>を同じbackup IDで別々に記録する。途中失敗の<code>.partial</code>やwarningを見落として成功扱いしない。複製失敗時は検査済みsetを保持して通知し、公開済みのmanifestや<code>COMPLETE</code>を書き換えない。</p>
+<h3 id="93">9.3 保存・復旧目標</h3>
+<table>
+<thead>
+<tr>
+<th>障害</th>
+<th>RPO</th>
+<th>RTO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>container停止・再作成</td>
+<td>0分を目標</td>
+<td>30分</td>
+</tr>
+<tr>
+<td>誤更新・誤削除・更新失敗</td>
+<td>15分以内</td>
+<td>2時間以内</td>
+</tr>
+<tr>
+<td>source dataset破損</td>
+<td>24時間以内</td>
+<td>4時間以内</td>
+</tr>
+<tr>
+<td>TrueNAS・pool喪失、管理者侵害</td>
+<td>24時間以内</td>
+<td>24時間以内</td>
+</tr>
+</tbody>
+</table>
+<p>15分snapshotの保持は48時間、日次の正常copyは35日、月次は13か月、更新前copyは最低35日かつ次の正常更新と復元確認まで保持する。15分のRPOは、該当snapshotの整合検査に合格して復元できることを前提とする。目標を満たせない場合は復元試験の結果から取得方式・頻度を見直す。</p>
+<p>稼働runtime、別pool、別装置・別障害領域の暗号化off-siteの3系統を確保する。同一poolのsnapshotを独立copyに数えない。秘密値・復号鍵は通常setへ同梱せず、暗号化したrecovery kitとして別保管する。通常のapp/Dockge資格情報だけでoff-siteを削除できないようにする。</p>
+<p>新しい正常copy、off-site複製、復元試験期限、保全指示を確認してから世代削除する。workerのscheduleは可搬setの作成のみであり、snapshot・複製・世代削除・通知を自動化する機能ではない。段階C前に正式な停止方式の日次処理とそれらの運用を設定する。</p>
+<h3 id="94">9.4 管理画面の検証</h3>
+<p>付録Aではworkerを<code>backup-ui-trial</code> profileに置き、通常起動の対象から外す。段階A・Bで検証するときに<code>docker compose --profile backup-ui-trial up -d backup-worker</code>で起動する。<code>/settings/backups</code>で稼働状態、依頼、成功/失敗、検証結果、実保存先の同じbackup IDを確認する。</p>
+<p>初期scheduleは無効・毎日02:00 JSTであり、正式な停止方式の日次取得の標準02:10とは別の設定である。毎日/毎週の指定と同一日のcatch-upは実装済みだが、過去日・過去週は持ち越さない。同じ予定枠は失敗履歴があっても自動再登録されないため、原因を確認してから再実行を依頼する。画面の「成功」は現行のローカル検査の通過を示す。</p>
+<p>検証終了時はscheduleを無効化してworkerを停止する。後日同じruntimeでworkerを起動すると保存済みscheduleが使われるため、再開前にも設定を確認する。復元時は<a href="/manual/backup-restore-spec/#schedule-recovery">設定の保存・復元条件</a>に従い、元の有効状態にかかわらず無効にしてから担当者が再開する。</p>
+<h2 id="10">10. 隔離復元とメール誤送信の防止</h2>
+<h3 id="restore-isolation">10.1 復元環境の具体条件</h3>
+<p>復元は稼働datasetの直接rollbackから始めず、別名のstackと隔離datasetで行う。公開用Composeの追加overrideだけで済ませず、cloudflaredとbackup-workerを含まない独立した復元用Composeを作る。runtime、backup-control、秘密値の参照先が稼働系と分離されていることを確認する。</p>
+<p><code>HOIKUICT_PARENT_MAIL_TRANSPORT=disabled</code>や<code>capture</code>へ変えると、現行productionの設定検査で起動が拒否される。次の設定と通信制御で、productionを維持したまま外部メール送信を遮断する。</p>
+<table>
+<thead>
+<tr>
+<th>復元環境の項目</th>
+<th>値・構成</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOIKUICT_ENV</code></td>
+<td><code>production</code></td>
+</tr>
+<tr>
+<td>staff/parent認証、Secure Cookie、CSRF、blocklist</td>
+<td>第6章の条件を維持する</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_TRANSPORT</code></td>
+<td><code>smtp</code>を維持する</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_HOST</code> / <code>HOIKUICT_SMTP_PORT</code></td>
+<td><code>127.0.0.1</code> / <code>9</code>。復元app内にこのportのlistenerがないことを事前確認する</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_STARTTLS</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_SMTP_USERNAME</code> / <code>HOIKUICT_SMTP_PASSWORD</code></td>
+<td>空。稼働系のSMTP資格情報をmount・注入しない</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_MAIL_FROM</code></td>
+<td><code>restore-test@example.invalid</code></td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PARENT_REGISTRATION_BASE_URL</code> / <code>HOIKUICT_ALLOWED_ORIGINS</code></td>
+<td>管理経路だけで解決する復元用HTTPS origin。例は<code>https://restore-hoiku.example.invalid</code></td>
+</tr>
+<tr>
+<td><code>FORWARDED_ALLOW_IPS</code></td>
+<td>復元環境のHTTPS reverse proxy専用CIDR</td>
+</tr>
+<tr>
+<td><code>HOIKUICT_PUSH_TRANSPORT</code> / kiosk</td>
+<td><code>disabled</code></td>
+</tr>
+<tr>
+<td>DB・添付・設定</td>
+<td>同じbackup IDから復元した隔離datasetのみ。scheduleは無効、旧job・heartbeatは実行制御へ戻さない。形式1の設定不足は第9.2節の条件で補う</td>
+</tr>
+<tr>
+<td>network</td>
+<td>appと管理用HTTPS reverse proxyだけの<code>internal: true</code>の専用bridge。別の外向きnetworkを接続しない</td>
+</tr>
+<tr>
+<td>ブラウザーの接続</td>
+<td>reverse proxyのHTTPSを管理用IPにだけbindし、host firewallで許可管理端末/VPNのみに制限。appのportは公開しない</td>
+</tr>
+</tbody>
+</table>
+<p>管理端末へ復元用hostnameの名前解決と信頼できるTLS証明書を設定する。reverse proxyは<code>Host</code>、<code>X-Forwarded-Proto</code>、<code>X-Forwarded-For</code>を適切に渡し、Secure Cookie・CSRFを無効化せずにログインを試験する。実際のIP、CIDR、証明書・秘密鍵のmount、proxy imageのdigestは実機準備時に記録する。</p>
+<p>復元appから外部SMTPへの到達ができないこと、実際のSMTP設定が上記のループバックを指していること、Cloudflare routeがないことを確認してから起動する。内部networkの指定だけを過信せず、hostの経路・firewallと組み合わせて遮断を確認する。最初のファイル・DB検査だけを行う補助containerは<code>network_mode: none</code>で実行できる。</p>
+<p>この方式は配送処理そのものを停止する実装ではなく、配送先へ接続させない構成である。復元appの起動後、保留中メールの配送失敗・再試行等で隔離DBが変化する可能性がある。送信エラーは想定内として記録し、試験前の復元copyを保持する。試験で変化したDBをそのまま稼働系へ切り替えない。起動検査はSMTPへの接続成功を要求しないが、復元先での実機確認は必要である。</p>
+<h3 id="102">10.2 復元・切替の順序</h3>
+<ol>
+<li>障害時刻、最後の正常時点、復旧候補のbackup ID、許容損失を記録する。現行runtimeを変更前snapshotで保全する。</li>
+<li>形式・<code>COMPLETE</code>・hash・manifest・追加検査の証跡を確認し、同じIDのDB・全添付・設定を隔離datasetへ復元する。scheduleを無効にし、旧job・heartbeatを実行制御から隔離する。形式1の設定不足は第9.2節の条件で補う。snapshotからはruntime全体を復元し、稼働中DB本体だけを抜き出して上書きしない。</li>
+<li>対応するGit SHAと保管済みimageを用意し、第10.1節の通信遮断を確認する。</li>
+<li><a href="/manual/backup-restore-spec/#local-verification">バックアップ仕様のローカル検査</a>を行い、文書確認依頼を含む全添付、現在・変更申請・履歴の写真、園児の性別、管理者ログイン、保護者の家庭分離を確認する。対象版にない機能は根拠付きの「該当なし」として記録する。RPO/RTOの実績を記録する。</li>
+<li>切替用datasetは検査済みの同じbackupから<code>prepare-restore</code>で新たに準備する。旧session・初期有効化・再設定・招待等のtokenが失効した処理結果を確認する。</li>
+<li><code>prepare-restore</code>は9月14日に実装した。段階C前に、実機の隔離環境で失効済みtokenの拒否と本人の再ログインを確認する。secretの変更だけで全認証記録が失効すると仮定せず、DB手編集で代用しない。</li>
+<li>復旧時点へ戻った送信待ちメール・招待・Pushが切替後に再配送されないよう、切替前の保留キュー点検・取消方法を確定して検証する。この整理を復元試験中の接続失敗だけに任せない。</li>
+<li>app・workerとその他の書込み処理を停止してruntimeを切り替え、対応するimageで起動する。health、件数、認証、権限を再確認してからTunnelを再接続する。</li>
+<li>利用者へ復旧時点と再入力対象を案内する。保存先・時刻・保持・通知先を確認してバックアップを明示的に再開し、検証dataset・証跡の保持と削除を記録する。</li>
+</ol>
+<p>月1回以上の標準復元、3か月ごとのoff-site災害復旧・復号鍵確認、およびschema変更前の切戻し試験を実施する。</p>
+<h2 id="11_1">11. 更新・障害・撤去</h2>
+<p>更新は新SHAの自動テストと架空データ試験、停止時間・DB変更・戻し方の確認、正式バックアップと複製の確認後に行う。新imageへの切替時はappと使用中のworkerの版を揃え、manifestへ渡すSHA・image ID・Composeハッシュを更新する。schema変更後に古いimageだけへ戻さず、旧imageと更新直前のDB・添付を対で戻す。</p>
+<table>
+<thead>
+<tr>
+<th>事象</th>
+<th>初動・代替運用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>app停止</td>
+<td>restart回数と直前ログを保全し、紙の登降園簿・電話へ切替</td>
+</tr>
+<tr>
+<td>Tunnel / Cloudflare障害</td>
+<td>公開portを臨時追加せず、承認済み園内経路または紙・電話を使用</td>
+</tr>
+<tr>
+<td>pool・hardware異常</td>
+<td>書込みを止め、pool状態を確認。隔離復元で調査</td>
+</tr>
+<tr>
+<td>誤更新・誤削除</td>
+<td>対象・操作者・時刻を記録し、追加更新を止める</td>
+</tr>
+<tr>
+<td>漏えい・資格情報侵害の疑い</td>
+<td>必要範囲のAccess・アカウントを停止し、ログ保全と責任者への連絡</td>
+</tr>
+<tr>
+<td>秘密値漏えい</td>
+<td>用途ごとにrotateし、connector・sessionへの影響を確認</td>
+</tr>
+</tbody>
+</table>
+<p>終了時はAccess/Tunnel route、stackを停止し、監査記録を保全する。runtime、snapshot、複製先、検証copy、recovery kitの保持・削除期限を決め、Tunnel token等を失効する。stackの削除だけでDBやバックアップが削除されたとは扱わない。</p>
+<h2 id="12">12. 受け入れ条件と残作業</h2>
+<h3 id="121-a">12.1 段階A開始</h3>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 対象full SHA、app image ID、cloudflared digest、Composeハッシュを記録した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 付録Aを展開用構成へ反映し、production設定検査と実行ユーザーの権限確認に成功した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> ホストの8000番が閉じ、管理画面が非公開で、許可外identityをAccessが拒否する</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 初期管理者の有効化・ログアウト・再ログイン、Secure Cookie・CSRFを確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 異なる外部端末のclient IPが誤って集約されず、ログインthrottleが機能する</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> DB・添付がrestartとcontainer再作成後に保持される</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> runtime snapshot、別系統への複製、停止バックアップ、メール・Pushを遮断した隔離復元に成功し、4段階の結果を記録した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 写真・性別・全添付・設定を復元し、写真/添付欠損・必須schema不足を拒否する検査と、形式1の不足への対応を確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 架空データのみの利用、紙・電話への切替、試験責任者・緊急連絡先を参加者と確認した</li>
+</ul>
+<h3 id="122-c">12.2 段階C開始</h3>
+<p>1項目でも未完了なら実データ投入を開始しない。</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 段階A・Bを完了し、2週間以上の架空データ業務試験の重大問題を解消した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> リリース前チェックリストの該当項目を満たした</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 空DBへの移行パッケージの事前検証、一括確定、再実行、再起動後の家庭・園児リンク不変検査に成功した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 初期管理者・職員のローカル認証、業務権限、直接URLを含む他家庭・未紐付け園児の拒否を確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 実機でSMTP、保護者招待、password resetを確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 正式な日次取得、別pool/off-site複製、保持・世代削除、失敗通知を構成した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> runtime・複製先・recovery kitの保存時暗号化、鍵の別保管、複製先での照合と復号を確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 全セッション・token失効CLIと復元後の保留メール・Push処理を実装・検証した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 対応imageとDB・全添付・写真・設定の切戻し、schedule無効化と旧jobの再投入防止、月次復元、off-siteとrecovery kitからの復旧に成功し、実RPO/RTOを記録した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> CPU・メモリ・利用者数・添付量の測定から、利用規模・空き容量・停止時間を確定した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> 個人情報の利用目的・保存期間・削除・漏えい時連絡、保護者説明、公開方針を確認した</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> サポート時間、更新・停止・切戻し判断者、Cloudflare/TrueNAS障害時の責任範囲を決めた</li>
+</ul>
+<h2 id="a-compose">付録A. 改訂した公開試験用Compose例</h2>
+<p>これは本書に収録した展開用の例であり、リポジトリの<code>deploy/dockge/compose.yaml</code>を変更したものではない。build済みapp imageと必要なファイルを用意してから、新しいstackの<code>compose.yaml</code>として保存する。<code>pull_policy: never</code>はapp imageがhostにあることを前提とする。</p>
+<div class="highlight"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">app</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_IMAGE:?required}</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">never</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">TZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Asia/Tokyo</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENV</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">production</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKU_NURSERY_REF</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKU_NURSERY_REF:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENABLE_MOCK_AUTH</span><span class="p">:</span><span class="w"> </span><span class="s">"0"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENABLE_MOCK_ROLE_OVERRIDE</span><span class="p">:</span><span class="w"> </span><span class="s">"0"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_STAFF_AUTH_MODE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local_password</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_AUTH_MODE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local_password</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SECRET_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SECRET_KEY:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_LOGIN_THROTTLE_HMAC_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_LOGIN_THROTTLE_HMAC_KEY:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_COOKIE_SECURE</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_CSRF_ENFORCE</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ALLOWED_ORIGINS</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://${PILOT_HOSTNAME:?required}</span>
+<span class="w">      </span><span class="nt">FORWARDED_ALLOW_IPS</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${PILOT_NETWORK_CIDR:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_KIOSK_ACCESS_MODE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">disabled</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PUSH_TRANSPORT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">disabled</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_MAIL_TRANSPORT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">smtp</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_REGISTRATION_BASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://${PILOT_HOSTNAME:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_HOST</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_HOST:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_PORT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_PORT:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_STARTTLS</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_USERNAME</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_USERNAME:-}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_SMTP_PASSWORD</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_SMTP_PASSWORD:-}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PARENT_MAIL_FROM</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKUICT_PARENT_MAIL_FROM:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PASSWORD_BLOCKLIST_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/password-blocklist.txt</span>
+<span class="w">      </span><span class="nt">HOIKUICT_PREVIEW_DIR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/data_transfer_previews</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_CONTROL_DIR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/backup-control</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/data:/data</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/storage:/app/storage</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_SECRETS_PATH:?required}/password-blocklist.txt:/run/secrets/password-blocklist.txt:ro</span>
+<span class="w">    </span><span class="nt">expose</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"8000"</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">networks</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">pilot_network</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">healthcheck</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"CMD"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"python"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"-c"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"import</span><span class="nv"> </span><span class="s">urllib.request;</span><span class="nv"> </span><span class="s">urllib.request.urlopen('http://127.0.0.1:8000/healthz',</span><span class="nv"> </span><span class="s">timeout=3).read()"</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30s</span>
+<span class="w">      </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5s</span>
+<span class="w">      </span><span class="nt">retries</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+
+<span class="w">  </span><span class="nt">cloudflared</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${CLOUDFLARED_IMAGE:?required}</span>
+<span class="w">    </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="s">"65532:65532"</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tunnel run --token-file /run/secrets/tunnel-token</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_SECRETS_PATH:?required}/tunnel-token:/run/secrets/tunnel-token:ro</span>
+<span class="w">    </span><span class="nt">networks</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">pilot_network</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">app</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">service_healthy</span>
+
+<span class="w">  </span><span class="nt">backup</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_IMAGE:?required}</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">never</span>
+<span class="w">    </span><span class="nt">profiles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">operations</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="s">"no"</span>
+<span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">TZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Asia/Tokyo</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENV</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">production</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKU_NURSERY_REF</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKU_NURSERY_REF:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_STORAGE_ROOT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/app/storage</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/data:/data</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/storage:/app/storage</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_SET_PATH:?required}:/backup</span>
+<span class="w">    </span><span class="nt">entrypoint</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"python"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"-m"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"scripts.backup_runtime"</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"--help"</span><span class="p p-Indicator">]</span>
+
+<span class="w">  </span><span class="nt">backup-worker</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_IMAGE:?required}</span>
+<span class="w">    </span><span class="nt">pull_policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">never</span>
+<span class="w">    </span><span class="nt">profiles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">backup-ui-trial</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
+<span class="w">    </span><span class="nt">read_only</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">tmpfs</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">/tmp</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">TZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Asia/Tokyo</span>
+<span class="w">      </span><span class="nt">HOIKUICT_ENV</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">production</span>
+<span class="w">      </span><span class="nt">HOIKUICT_DATABASE_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sqlite:////data/hoikuict.db</span>
+<span class="w">      </span><span class="nt">HOIKU_FACILITY_BUNREI_DB_PATH</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/facility.sqlite</span>
+<span class="w">      </span><span class="nt">HOIKU_NURSERY_REF</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HOIKU_NURSERY_REF:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_STORAGE_ROOT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/app/storage</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_CONTROL_DIR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/data/backup-control</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_OUTPUT_ROOT</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/backup</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_GIT_SHA</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_GIT_SHA:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_APP_IMAGE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_APP_IMAGE:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_COMPOSE_SHA256</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_COMPOSE_SHA256:?required}</span>
+<span class="w">      </span><span class="nt">HOIKUICT_BACKUP_CLOUDFLARED_IMAGE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${CLOUDFLARED_IMAGE:?required}</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/data:/data</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${APP_RUNTIME_PATH:?required}/storage:/app/storage</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${BACKUP_SET_PATH:?required}:/backup</span>
+<span class="w">    </span><span class="nt">entrypoint</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"python"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"-m"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"scripts.backup_worker"</span><span class="p p-Indicator">]</span>
+
+<span class="nt">networks</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">pilot_network</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">ipam</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">config</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">subnet</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${PILOT_NETWORK_CIDR:?required}</span>
+</code></pre></div>
+<p>cloudflaredの<code>65532:65532</code>は旧手順の値を明示したものであり、承認digestの実行userと一致することを確認する。tokenはそのuserが読める必要がある。secret用directoryの探索権限、blocklistのappuserによる読取りも別々に確認する。</p>
+<h2 id="b-env">付録B. 展開用<code>.env</code>の例</h2>
+<p>すべての<code>&lt;...&gt;</code>を実環境の値へ置き換える。秘密値をGit・チャット・ログに記録しない。<code>APP_IMAGE</code>はbuild済みtag、<code>BACKUP_APP_IMAGE</code>はそのimageの実際のIDを指定し、役割を分ける。</p>
+<div class="highlight"><pre><span></span><code>COMPOSE_PROJECT_NAME=open-hoikuict-pilot
+APP_IMAGE=open-hoikuict:&lt;approved-full-sha&gt;
+APP_RUNTIME_PATH=/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/runtime
+APP_SECRETS_PATH=/mnt/&lt;pool&gt;/apps/open-hoikuict-pilot/secrets
+BACKUP_SET_PATH=/mnt/&lt;backup-pool&gt;/backup/open-hoikuict-pilot/sets
+BACKUP_GIT_SHA=&lt;approved-full-sha&gt;
+BACKUP_APP_IMAGE=sha256:&lt;actual-app-image-id&gt;
+BACKUP_COMPOSE_SHA256=&lt;actual-compose-sha256&gt;
+CLOUDFLARED_IMAGE=cloudflare/cloudflared@sha256:&lt;approved-digest&gt;
+PILOT_NETWORK_CIDR=172.30.50.0/24
+PILOT_HOSTNAME=pilot-hoiku.example.jp
+HOIKU_NURSERY_REF=&lt;facility-reference&gt;
+HOIKUICT_SECRET_KEY=&lt;random-fixed-value-1&gt;
+HOIKUICT_LOGIN_THROTTLE_HMAC_KEY=&lt;random-fixed-value-2&gt;
+HOIKUICT_SMTP_HOST=&lt;approved-smtp-host&gt;
+HOIKUICT_SMTP_PORT=587
+HOIKUICT_SMTP_USERNAME=&lt;smtp-user-if-required&gt;
+HOIKUICT_SMTP_PASSWORD=&lt;smtp-password-if-required&gt;
+HOIKUICT_PARENT_MAIL_FROM=&lt;approved-from-address&gt;
+</code></pre></div>
+<p>値に<code>$</code>等を含める場合はComposeの<code>.env</code>の引用・展開規則に従って保存し、意図した値が渡ることを秘密値を表示せずに検証する。<code>.env</code>に書かれたdigestを記録へ転記するだけでなく、起動したcloudflaredが同じimageを使っていることを確認する。</p>
+<h2 id="c">付録C. 検証範囲と関連資料</h2>
+<p>2026年9月5日に、この文書から構成例を抽出し、次を確認した。既存文書・配布Compose・アプリコードは変更していない。</p>
+<table>
+<thead>
+<tr>
+<th>検証</th>
+<th>結果・範囲</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Compose構文</td>
+<td>全profileを対象に<code>docker compose config --quiet</code>が成功。架空設定を使用し、containerは起動していない</td>
+</tr>
+<tr>
+<td>production必須設定</td>
+<td>公開試験用と復元用の両方について、架空設定・一時blocklistを使った<code>validate_runtime_security()</code>が成功</td>
+</tr>
+<tr>
+<td>構成間の対応</td>
+<td><code>.env</code>の変数、app/backupのimage共有、cloudflaredの起動・記録値の共有、network・mountの境界を照合済み</td>
+</tr>
+<tr>
+<td>文書</td>
+<td>コードブロックの対応、文書内の相対リンク13件の参照先を確認済み</td>
+</tr>
+</tbody>
+</table>
+<p>値の検査に使う架空設定やblocklistは実運用には使用しない。実際のimage取得・build、container起動、権限、Tunnel、SMTP、負荷、snapshot・複製・復元は第12章で確認する。</p>
+<ul>
+<li><a href="/manual/pilot-deployment-spec/">旧構成仕様</a></li>
+<li><a href="/manual/truenas-dockge-cloudflare-pilot-runbook/">旧試験手順書</a></li>
+<li><a href="/manual/backup-restore-spec/">バックアップ・復元仕様</a></li>
+<li><a href="/manual/beta-production-data-migration-spec/">本番データ移行仕様</a></li>
+<li><a href="/manual/local-authentication-spec/">ローカル認証仕様</a>・<a href="/manual/parent-local-authentication-spec/">保護者認証仕様</a></li>
+<li><a href="/manual/environment-profiles/">環境分離方針</a></li>
+<li><a href="/manual/release-checklist/">リリース前チェックリスト</a></li>
+<li>Cloudflare Tunnel run parameters</li>
+<li>Docker build context / dockerignore</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

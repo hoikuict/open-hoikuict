@@ -2,6 +2,8 @@
 {% block title %}お知らせ確認 | open-hoikuict{% endblock %}
 
 {% block head %}
+<link rel="stylesheet" href="{{ static_asset_url('css/notice-targets.css') }}">
+<script src="{{ static_asset_url('js/notice-targets.js') }}" defer></script>
 <style>
   .notice-rich-body h2 { margin: 1.25rem 0 .5rem; font-size: 1.5rem; font-weight: 700; }
   .notice-rich-body h3 { margin: 1rem 0 .4rem; font-size: 1.25rem; font-weight: 700; }
@@ -24,7 +26,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="mx-auto max-w-5xl space-y-5">
+<div id="notice-preview" class="mx-auto max-w-5xl space-y-5" data-notice-revision="{{ notice_revision }}">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
       <p class="text-sm font-medium text-indigo-600">保護者画面プレビュー</p>
@@ -41,13 +43,22 @@
     <a href="/notices/" class="rounded border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50">一覧へ戻る</a>
   </div>
 
+  <div id="notice-saved-target" class="notice-target-summary {{ 'is-all' if target_summary.kind == 'all' else '' }} {{ 'is-invalid' if not target_summary.valid else '' }}" aria-live="polite">
+    <p>保存されている配信対象</p>
+    <strong>{{ target_summary.label }}</strong>
+    <p data-target-description>{{ target_summary.description }}</p>
+    {% if target_summary.legacy %}<p>保存済みのお知らせです。作成時に意図した対象か、申請・承認前に確認してください。</p>{% endif %}
+    {% if not target_summary.valid %}<p>既存の公開範囲を変更したものではありません。申請・承認の前に、下書きで対象を修正してください。</p>{% endif %}
+  </div>
+
   {% if notice.status.value == 'draft' and current_user.can_edit %}
   <section class="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
     <h2 class="font-semibold text-indigo-900">下書きの確認</h2>
-    <p class="mt-1 text-sm text-indigo-700">本文・添付・配信日時を確認し、問題がなければ管理者へ承認申請してください。</p>
+    <p class="mt-1 text-sm text-indigo-700">配信対象・本文・添付・公開日時を確認し、問題がなければ管理者へ承認申請してください。</p>
     <div class="mt-3 flex flex-wrap gap-2">
       <a href="/notices/{{ notice.id }}/edit" class="rounded border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700">下書きを編集</a>
       <form method="post" action="/notices/{{ notice.id }}/submit">
+        <input type="hidden" name="expected_revision" value="{{ notice_revision }}">
         <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">承認申請する</button>
       </form>
     </div>
@@ -56,6 +67,7 @@
     {% if current_user.is_admin %}
     <section class="grid gap-4 rounded-xl border border-amber-200 bg-amber-50 p-4 lg:grid-cols-2">
       <form method="post" action="/notices/{{ notice.id }}/approve" class="space-y-3">
+        <input type="hidden" name="expected_revision" value="{{ notice_revision }}">
         <div>
           <h2 class="font-semibold text-emerald-900">承認して公開</h2>
           <p class="text-sm text-emerald-700">公開開始日時が未来の場合、その日時までは保護者に表示されません。</p>
@@ -64,6 +76,7 @@
         <button type="submit" class="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">承認して公開</button>
       </form>
       <form method="post" action="/notices/{{ notice.id }}/reject" class="space-y-3">
+        <input type="hidden" name="expected_revision" value="{{ notice_revision }}">
         <div>
           <h2 class="font-semibold text-rose-900">下書きへ差戻し</h2>
           <p class="text-sm text-rose-700">修正してほしい内容を入力してください。</p>
@@ -77,6 +90,7 @@
       <h2 class="font-semibold text-amber-900">管理者の承認待ちです</h2>
       <p class="mt-1 text-sm text-amber-700">内容を修正する場合は申請を取り消して下書きへ戻してください。</p>
       <form method="post" action="/notices/{{ notice.id }}/cancel-submission" class="mt-3">
+        <input type="hidden" name="expected_revision" value="{{ notice_revision }}">
         <button type="submit" class="rounded border border-amber-400 bg-white px-4 py-2 text-sm font-medium text-amber-800">申請を取り消す</button>
       </form>
     </section>
@@ -86,6 +100,7 @@
     <h2 class="font-semibold text-gray-800">公開内容を修正する場合</h2>
     <p class="mt-1 text-sm text-gray-600">公開を停止して下書きに戻した後、修正・再申請してください。</p>
     <form method="post" action="/notices/{{ notice.id }}/unpublish" class="mt-3 flex flex-wrap gap-2">
+      <input type="hidden" name="expected_revision" value="{{ notice_revision }}">
       <input name="reason" type="text" placeholder="公開停止理由（任意）" class="min-w-64 flex-1 rounded border border-gray-300 bg-white px-3 py-2 text-sm">
       <button type="submit" class="rounded border border-gray-400 bg-white px-4 py-2 text-sm font-medium text-gray-700">公開を停止して下書きへ</button>
     </form>

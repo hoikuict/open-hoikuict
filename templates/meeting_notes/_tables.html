@@ -8,6 +8,13 @@
   </div>
   <div id="meeting-table-selection" hidden>
     <p id="meeting-table-position"></p>
+    <div class="meeting-column-width-controls" aria-label="選択列の幅">
+      <strong id="meeting-column-width-label">列の幅</strong>
+      <div><button type="button" id="meeting-column-narrow">狭く</button>
+        <button type="button" id="meeting-column-widen">広く</button>
+        <button type="button" id="meeting-columns-even">均等幅に戻す</button></div>
+      <p>縦線をドラッグして調整 · Escで取消</p>
+    </div>
     <div class="meeting-table-actions">
       <button type="button" data-table-action="row-before">上に行を追加</button>
       <button type="button" data-table-action="row-after">下に行を追加</button>

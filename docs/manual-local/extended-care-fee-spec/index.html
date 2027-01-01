@@ -1,0 +1,710 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>延長保育料金自動計算仕様 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="_1">延長保育料金自動計算仕様</h1>
+<ul>
+<li>現況再確認: 2026-09-13</li>
+<li>実装状況: 初期実装済み</li>
+</ul>
+<p><code>ExtendedCareFeeRule</code>、<code>ExtendedCareCharge</code>、<code>extended_care_fee_service.py</code>、<code>routers/extended_care_fees.py</code>により、日別自動計算、再計算、確定・調整・対象外、月次表示、CSV、料金ルール設定を提供する。請求への月次転送は<a href="/manual/extended-care-billing-transfer-spec/">延長保育料金・請求転送仕様</a>を参照する。</p>
+<p>保護者の事由、保育標準時間／保育短時間、区分別の朝夕延長料金への拡張は、一部実装済みの<a href="/manual/care-need-certification-spec/">保育認定・保育必要量・延長保育料金連携仕様</a>を参照する。本書の単一区分計算は後方互換のためレガシー仕様として残す。</p>
+<h2 id="_2">目的</h2>
+<p>降園打刻時刻をもとに、延長保育の利用時間と料金を自動計算できるようにする。</p>
+<p>初期実装では、請求確定や外部会計連携までは扱わず、日別の自動計算、職員による確認・調整、月次集計の確認までを対象にする。園ごとの細かい料金規程は差が大きいため、まずは一般的な「開始時刻、猶予時間、丸め単位、単価」で表現できる範囲に絞る。</p>
+<h2 id="_3">基本方針</h2>
+<ul>
+<li>実際の降園打刻時刻を計算の主データとする。</li>
+<li>登園打刻がなく、降園打刻だけがある記録は計算対象にできる。</li>
+<li>降園打刻がない記録は未計算として扱う。</li>
+<li>料金ルールは日付に対して有効なものを 1 つ選ぶ。</li>
+<li>自動計算結果は職員が手動調整できる。</li>
+<li>手動調整した記録は、自動再計算で勝手に上書きしない。</li>
+<li>初期実装では兄弟割引、月額上限、月極固定料金、複数時間帯単価、給食費・補食費との合算は対象外とする。</li>
+</ul>
+<h2 id="_4">用語</h2>
+<table>
+<thead>
+<tr>
+<th>用語</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>降園打刻時刻</td>
+<td><code>AttendanceRecord.check_out_at</code> に記録された実際の降園時刻</td>
+</tr>
+<tr>
+<td>延長開始時刻</td>
+<td>料金計算を開始する時刻。例: <code>18:00</code></td>
+</tr>
+<tr>
+<td>猶予時間</td>
+<td>延長開始時刻を少し過ぎても請求しない時間。例: 5 分</td>
+</tr>
+<tr>
+<td>課金開始時刻</td>
+<td>延長開始時刻に猶予時間を加えた時刻</td>
+</tr>
+<tr>
+<td>丸め単位</td>
+<td>課金対象分数を切り上げる単位。例: 15 分</td>
+</tr>
+<tr>
+<td>単価</td>
+<td>丸め単位 1 回あたりの金額</td>
+</tr>
+<tr>
+<td>自動計算額</td>
+<td>ルールと降園打刻から算出した金額</td>
+</tr>
+<tr>
+<td>調整額</td>
+<td>職員が手動で加算または減算した金額</td>
+</tr>
+<tr>
+<td>確定額</td>
+<td>自動計算額に調整額を加味した表示上の金額</td>
+</tr>
+<tr>
+<td>月次集計額</td>
+<td>日別延長保育料金の確定額を園児ごとに1か月分合計した金額。月極固定料金とは異なる</td>
+</tr>
+<tr>
+<td>月極固定料金</td>
+<td>利用実績によらず、契約期間中の園児へ毎月一定額を請求する料金方式</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_5">対象範囲</h2>
+<h3 id="_6">初期実装対象</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>方針</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>日別計算</td>
+<td>降園打刻時刻から延長分数と料金を計算する</td>
+</tr>
+<tr>
+<td>月次集計</td>
+<td>園児ごと、月ごとの延長回数、延長分数、金額を表示する</td>
+</tr>
+<tr>
+<td>職員確認</td>
+<td>自動計算結果を確認済みにできる</td>
+</tr>
+<tr>
+<td>手動調整</td>
+<td>金額、理由、調整者を記録する</td>
+</tr>
+<tr>
+<td>CSV 出力</td>
+<td>月次集計を CSV で出力する</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_7">初期実装対象外</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>請求書発行</td>
+<td>請求全体の仕様と連動するため別段階にする</td>
+</tr>
+<tr>
+<td>決済連携</td>
+<td>外部サービス連携と監査要件が重い</td>
+</tr>
+<tr>
+<td>兄弟割引</td>
+<td>園ごとのルール差が大きい</td>
+</tr>
+<tr>
+<td>月額上限</td>
+<td>上限到達時の按分や表示仕様が必要</td>
+</tr>
+<tr>
+<td>月極固定料金の自動算定</td>
+<td>施設ごとに契約条件、適用日数、日割り、スポット料金との関係が大きく異なる</td>
+</tr>
+<tr>
+<td>時間帯別単価</td>
+<td>まずは単一単価で検証する</td>
+</tr>
+<tr>
+<td>補食費・夕食費</td>
+<td>延長保育料とは別の費目として扱う可能性がある</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_8">月極延長料金に関する製品方針</h2>
+<h3 id="_9">方針決定</h3>
+<p>月極固定料金の契約管理および自動算定は、現時点では実装しない。</p>
+<p>自治体・施設によって、月極の成立条件、月額、年齢・所得・多子による区分、朝夕の時間帯、日割り、利用実績の要否、スポット料金との併用、月額上限、補食費等の扱いが異なる。これらを延長保育料金機能に直接組み込むと、施設固有の例外を多数持つ料金エンジンとなり、誤請求と保守負担が大きくなるためである。</p>
+<p>本機能が自動計算するのは、降園打刻を根拠とする日別の時間従量料金に限定する。月次画面および請求転送で表示する「月額」は、日別確定額の月次集計額であり、月極固定料金を意味しない。</p>
+<h3 id="_10">代替運用</h3>
+<p>月極固定料金を採用する施設は、請求入力で園児ごとに手動明細を登録する。</p>
+<ul>
+<li>明細名は「月極延長保育料」等、施設が識別できる名称とする。</li>
+<li>自動転送される従量料金と区別するため、<code>monthly_childcare</code> の自動転送費目を使用せず、手動請求用の別費目として登録する。</li>
+<li>月極とスポット従量料金を併用する場合、施設の規程に従って職員が請求内容を確認する。</li>
+<li>金額変更、免除、日割り、月途中の開始・終了は手動請求側で調整する。</li>
+<li>運用方法は施設設定または施設内マニュアルに明記する。</li>
+</ul>
+<h3 id="_11">将来の再検討</h3>
+<p>月極延長保育専用の複雑な自動算定より先に、給食費、バス代、教材費等にも利用できる汎用的な「定額請求の繰り返し設定」を検討する。</p>
+<p>次のいずれかを満たした場合に、自動化の仕様化を再検討する。</p>
+<ul>
+<li>複数施設から共通する月極料金方式の要望が確認された。</li>
+<li>手動入力件数が多く、転記負担または誤請求が継続的に発生している。</li>
+<li>契約期間、日割り、減免、スポット併用の共通ルールを安全に定義できる。</li>
+</ul>
+<p>再検討時も、施設ごとの任意数式を持つ方式ではなく、料金プランを登録し園児へ適用する方式を基本とする。</p>
+<h2 id="_12">計算ルール</h2>
+<h3 id="_13">標準ルール</h3>
+<p>初期値の例は以下とする。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>初期値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>延長開始時刻</td>
+<td><code>18:00</code></td>
+</tr>
+<tr>
+<td>猶予時間</td>
+<td>5 分</td>
+</tr>
+<tr>
+<td>丸め単位</td>
+<td>15 分</td>
+</tr>
+<tr>
+<td>単価</td>
+<td>100 円</td>
+</tr>
+<tr>
+<td>日別上限</td>
+<td>なし</td>
+</tr>
+</tbody>
+</table>
+<p>この初期値はデモ用であり、実運用では施設の規程に合わせて変更する。</p>
+<h3 id="_14">計算式</h3>
+<p>降園打刻時刻が課金開始時刻以前の場合、延長料金は 0 円とする。</p>
+<div class="highlight"><pre><span></span><code>課金開始時刻 = 延長開始時刻 + 猶予時間
+超過分数 = 降園打刻時刻 - 課金開始時刻
+課金単位数 = ceil(超過分数 / 丸め単位)
+自動計算額 = 課金単位数 * 単価
+確定額 = 自動計算額 + 調整額
+</code></pre></div>
+<p>例:</p>
+<table>
+<thead>
+<tr>
+<th>延長開始</th>
+<th>猶予</th>
+<th>降園打刻</th>
+<th>丸め単位</th>
+<th>単価</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18:00</td>
+<td>5 分</td>
+<td>18:04</td>
+<td>15 分</td>
+<td>100 円</td>
+<td>0 円</td>
+</tr>
+<tr>
+<td>18:00</td>
+<td>5 分</td>
+<td>18:06</td>
+<td>15 分</td>
+<td>100 円</td>
+<td>100 円</td>
+</tr>
+<tr>
+<td>18:00</td>
+<td>5 分</td>
+<td>18:20</td>
+<td>15 分</td>
+<td>100 円</td>
+<td>100 円</td>
+</tr>
+<tr>
+<td>18:00</td>
+<td>5 分</td>
+<td>18:21</td>
+<td>15 分</td>
+<td>100 円</td>
+<td>200 円</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_15">日付をまたぐ場合</h3>
+<p>初期実装では、降園打刻が対象日の翌日 <code>03:00</code> までに入っている場合は対象日の延長保育として扱う。それ以降の時刻は異常値として警告を表示する。</p>
+<h3 id="_16">欠席・未登園の場合</h3>
+<p>降園打刻がない場合は計算対象外とする。欠席扱いの園児に降園打刻がある場合は、料金計算は行うが確認画面に警告を表示する。</p>
+<h3 id="_17">予定降園時刻との関係</h3>
+<p><code>planned_pickup_time</code> は確認用として表示する。初期実装の料金計算では、予定降園時刻ではなく実際の降園打刻時刻を使う。</p>
+<h2 id="_18">データモデル案</h2>
+<h3 id="_19">延長保育料金ルール</h3>
+<p><code>extended_care_fee_rules</code></p>
+<table>
+<thead>
+<tr>
+<th>カラム</th>
+<th>型</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>主キー</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>ルール名</td>
+</tr>
+<tr>
+<td><code>effective_from</code></td>
+<td>date</td>
+<td>適用開始日</td>
+</tr>
+<tr>
+<td><code>effective_to</code></td>
+<td>date, nullable</td>
+<td>適用終了日</td>
+</tr>
+<tr>
+<td><code>start_time</code></td>
+<td>string</td>
+<td>延長開始時刻。<code>HH:MM</code></td>
+</tr>
+<tr>
+<td><code>grace_minutes</code></td>
+<td>integer</td>
+<td>猶予時間</td>
+</tr>
+<tr>
+<td><code>rounding_minutes</code></td>
+<td>integer</td>
+<td>丸め単位</td>
+</tr>
+<tr>
+<td><code>unit_price</code></td>
+<td>integer</td>
+<td>丸め単位あたりの金額</td>
+</tr>
+<tr>
+<td><code>daily_cap_amount</code></td>
+<td>integer, nullable</td>
+<td>日別上限額</td>
+</tr>
+<tr>
+<td><code>is_active</code></td>
+<td>boolean</td>
+<td>有効フラグ</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+<td>作成日時</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>datetime</td>
+<td>更新日時</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_20">日別延長保育料金</h3>
+<p><code>extended_care_charges</code></p>
+<table>
+<thead>
+<tr>
+<th>カラム</th>
+<th>型</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer</td>
+<td>主キー</td>
+</tr>
+<tr>
+<td><code>attendance_record_id</code></td>
+<td>integer</td>
+<td>出欠記録 ID</td>
+</tr>
+<tr>
+<td><code>child_id</code></td>
+<td>integer</td>
+<td>園児 ID</td>
+</tr>
+<tr>
+<td><code>target_date</code></td>
+<td>date</td>
+<td>対象日</td>
+</tr>
+<tr>
+<td><code>rule_id</code></td>
+<td>integer</td>
+<td>適用した料金ルール ID</td>
+</tr>
+<tr>
+<td><code>charge_start_at</code></td>
+<td>datetime</td>
+<td>課金開始日時</td>
+</tr>
+<tr>
+<td><code>actual_check_out_at</code></td>
+<td>datetime, nullable</td>
+<td>計算に使用した降園打刻</td>
+</tr>
+<tr>
+<td><code>extended_minutes</code></td>
+<td>integer</td>
+<td>延長分数</td>
+</tr>
+<tr>
+<td><code>billable_units</code></td>
+<td>integer</td>
+<td>課金単位数</td>
+</tr>
+<tr>
+<td><code>auto_amount</code></td>
+<td>integer</td>
+<td>自動計算額</td>
+</tr>
+<tr>
+<td><code>adjustment_amount</code></td>
+<td>integer</td>
+<td>手動調整額</td>
+</tr>
+<tr>
+<td><code>final_amount</code></td>
+<td>integer</td>
+<td>確定額</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td><code>draft</code> / <code>confirmed</code> / <code>manual_adjusted</code> / <code>excluded</code></td>
+</tr>
+<tr>
+<td><code>adjustment_reason</code></td>
+<td>string, nullable</td>
+<td>調整理由</td>
+</tr>
+<tr>
+<td><code>confirmed_by</code></td>
+<td>string, nullable</td>
+<td>確認者</td>
+</tr>
+<tr>
+<td><code>confirmed_at</code></td>
+<td>datetime, nullable</td>
+<td>確認日時</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>datetime</td>
+<td>作成日時</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>datetime</td>
+<td>更新日時</td>
+</tr>
+</tbody>
+</table>
+<p><code>attendance_record_id</code> は一意にする。同じ出欠記録に対して延長料金レコードを複数作らない。</p>
+<h2 id="_21">再計算ルール</h2>
+<p>以下の操作では自動再計算する。</p>
+<ul>
+<li>降園打刻が新規登録されたとき</li>
+<li>降園打刻が修正されたとき</li>
+<li>料金ルールが変更され、対象期間の再計算を職員が実行したとき</li>
+</ul>
+<p>以下の記録は自動再計算で上書きしない。</p>
+<ul>
+<li><code>manual_adjusted</code></li>
+<li><code>confirmed</code></li>
+<li><code>excluded</code></li>
+</ul>
+<p>ただし、職員が明示的に「確認済みも含めて再計算」を選んだ場合は、再計算対象にできる。この操作は履歴に残す。</p>
+<p>請求転送済みの料金は、確認済みも含める指定でも再計算しない。先に請求転送側の解除・ロック条件を確認する。</p>
+<p>理由付きの誤打刻取消では、未確定料金を削除し、次の降園打刻で再計算する。確認済み・調整済み・対象外・請求転送済みの料金がある打刻は取消を拒否する。通常の再計算と別の操作であり、元の打刻と料金のスナップショットを監査へ残す。<a href="/manual/spec-improvements-2026-09-11/">打刻取消の仕様</a>を参照する。</p>
+<h2 id="_22">画面仕様</h2>
+<h3 id="_23">日別出欠一覧</h3>
+<p>既存の出欠一覧に以下を追加する。</p>
+<table>
+<thead>
+<tr>
+<th>表示項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>延長分数</td>
+<td>自動計算された延長分数</td>
+</tr>
+<tr>
+<td>延長料金</td>
+<td>自動計算額または確定額</td>
+</tr>
+<tr>
+<td>状態</td>
+<td>未計算、0 円、要確認、確認済み、調整済み</td>
+</tr>
+</tbody>
+</table>
+<p>降園済みで延長料金が発生している行は、職員が見落とさないように強調表示する。</p>
+<h3 id="_24">延長保育料金画面</h3>
+<p>月次確認画面は<code>/extended-care-fees/</code>で提供する。</p>
+<p>表示する機能:</p>
+<ul>
+<li>対象月の選択</li>
+<li>クラス絞り込み</li>
+<li>園児名検索</li>
+<li>未確認のみ表示</li>
+<li>園児ごとの月次合計</li>
+<li>日別明細の展開</li>
+<li>確認済みにする操作</li>
+<li>手動調整</li>
+<li>CSV 出力</li>
+</ul>
+<h3 id="_25">料金ルール設定画面</h3>
+<p>料金ルール設定画面は<code>/extended-care-fees/settings</code>で提供する。</p>
+<p>設定できる項目:</p>
+<ul>
+<li>ルール名</li>
+<li>適用開始日</li>
+<li>適用終了日</li>
+<li>延長開始時刻</li>
+<li>猶予時間</li>
+<li>丸め単位</li>
+<li>単価</li>
+<li>日別上限額</li>
+<li>有効フラグ</li>
+</ul>
+<p>既存期間と重複する有効ルールは登録できない。</p>
+<h2 id="csv">CSV 出力</h2>
+<p>月次集計 CSV は以下の列を持つ。</p>
+<table>
+<thead>
+<tr>
+<th>列名</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>対象月</td>
+<td><code>YYYY-MM</code></td>
+</tr>
+<tr>
+<td>園児ID</td>
+<td>園児 ID</td>
+</tr>
+<tr>
+<td>園児名</td>
+<td>園児氏名</td>
+</tr>
+<tr>
+<td>園児名カナ</td>
+<td>園児氏名カナ</td>
+</tr>
+<tr>
+<td>クラス</td>
+<td>クラス名</td>
+</tr>
+<tr>
+<td>延長回数</td>
+<td>料金が 1 円以上発生した日数</td>
+</tr>
+<tr>
+<td>延長分数合計</td>
+<td>課金対象の延長分数合計</td>
+</tr>
+<tr>
+<td>自動計算額合計</td>
+<td>自動計算額の合計</td>
+</tr>
+<tr>
+<td>調整額合計</td>
+<td>調整額の合計</td>
+</tr>
+<tr>
+<td>確定額合計</td>
+<td>確定額の合計</td>
+</tr>
+<tr>
+<td>未確認件数</td>
+<td>未確認の日別明細数</td>
+</tr>
+</tbody>
+</table>
+<p>ファイル名:</p>
+<div class="highlight"><pre><span></span><code>extended-care-fees-{YYYY-MM}.csv
+</code></pre></div>
+<h2 id="_26">権限</h2>
+<ul>
+<li>閲覧は職員ログイン済みユーザーのみ可能とする。</li>
+<li>料金確認、調整、再計算、CSV 出力は編集可能な職員のみ可能とする。</li>
+<li>閲覧専用職員は料金画面を見られるが、調整や確定はできない。</li>
+<li>保護者画面への表示は初期実装では行わない。</li>
+</ul>
+<h2 id="_27">バリデーション</h2>
+<h3 id="_28">料金ルール</h3>
+<ul>
+<li>延長開始時刻は <code>HH:MM</code> 形式であること。</li>
+<li>猶予時間は 0 以上 120 以下の整数であること。</li>
+<li>丸め単位は 1 以上 120 以下の整数であること。</li>
+<li>単価は 0 以上の整数であること。</li>
+<li>日別上限額は空欄または 0 以上の整数であること。</li>
+<li>適用終了日は適用開始日以降であること。</li>
+<li>有効なルール同士の適用期間が重複しないこと。</li>
+</ul>
+<h3 id="_29">日別料金</h3>
+<ul>
+<li>降園打刻がない場合は <code>draft</code> の延長料金を作らない。</li>
+<li>調整額を入力する場合は調整理由を必須とする。</li>
+<li>確定額は 0 円未満にしない。</li>
+<li>対象日の有効ルールがない場合は未計算として警告する。</li>
+</ul>
+<h2 id="api">API・ルーティング</h2>
+<table>
+<thead>
+<tr>
+<th>メソッド</th>
+<th>パス</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/extended-care-fees/</code></td>
+<td>月次集計画面</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/extended-care-fees/export.csv</code></td>
+<td>月次集計 CSV 出力</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/recalculate</code></td>
+<td>対象期間を再計算</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/{charge_id}/confirm</code></td>
+<td>日別料金を確認済みにする</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/{charge_id}/adjust</code></td>
+<td>手動調整する</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/{charge_id}/exclude</code></td>
+<td>請求対象外にする</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/extended-care-fees/settings</code></td>
+<td>料金ルール設定画面</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/settings</code></td>
+<td>料金ルールを作成</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/extended-care-fees/settings/{rule_id}</code></td>
+<td>料金ルールを更新</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_30">実装メモ</h2>
+<ul>
+<li>計算ロジックはルータ内ではなく <code>extended_care_fee_service.py</code> に分離する。</li>
+<li>時刻計算では <code>datetime</code> と <code>time</code> を直接扱い、文字列比較で判定しない。</li>
+<li>既存の <code>AttendanceRecord.check_out_at</code> 更新後に、対象レコードだけ再計算する。</li>
+<li>月次画面は <code>extended_care_charges</code> を集計し、未計算の出欠記録があれば警告として表示する。</li>
+<li>migration は既存方針に合わせて加算型で用意する。ただし本番化前には Alembic 等の正式な migration 方針を決める。</li>
+</ul>
+<h2 id="_31">受け入れ条件</h2>
+<ul>
+<li>延長開始時刻、猶予時間、丸め単位、単価を設定できる。</li>
+<li>降園打刻時刻が課金開始時刻以前の場合、延長料金が 0 円になる。</li>
+<li>降園打刻時刻が課金開始時刻を超える場合、丸め単位で切り上げた金額が表示される。</li>
+<li>降園打刻時に対象日の延長料金が自動計算される。</li>
+<li>降園打刻を修正すると、未確認の延長料金が再計算される。</li>
+<li>手動調整した延長料金は通常の自動再計算で上書きされない。</li>
+<li>月次画面で園児ごとの延長回数、延長分数、金額を確認できる。</li>
+<li>未確認の延長料金だけを絞り込める。</li>
+<li>月次集計を CSV 出力できる。</li>
+<li>閲覧専用職員は料金の確認・調整・再計算を実行できない。</li>
+</ul>
+<h2 id="_32">将来拡張</h2>
+<ul>
+<li>保護者画面で延長保育料金の見込み額を表示する。</li>
+<li>請求書発行機能と連携する。詳細は <a href="/manual/extended-care-billing-transfer-spec/">延長保育料金・請求転送仕様</a> を参照する。</li>
+<li>兄弟割引、月額上限、時間帯別単価に対応する。</li>
+<li>補食費や夕食費を別費目として同時集計する。</li>
+<li>料金変更履歴と再計算履歴を監査ログとして表示する。</li>
+<li>会計ソフト向け CSV を出力する。</li>
+<li>給食費、バス代、教材費、月極延長保育料等に共通利用できる定額請求の繰り返し設定を検討する。</li>
+</ul>
+<p>2026-12-06に<a href="/manual-guide-preview/extended-care-20261206/">設定・月次確認の画面付き5手順</a>を公開対象へ整備しました。確認操作後に集計欄全体を更新する修正は<a href="/manual/spec-decisions/#sd-100">SD-100</a>、マニュアルの了承・公開は<a href="/manual/spec-decisions/#sd-099">SD-099</a>を参照。配備・公開後の結果は同記録へ追記します。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>

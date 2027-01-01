@@ -1,0 +1,578 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>画面・URL一覧 | マニュアル</title><link rel="stylesheet" href="/manual/manual.css"></head><body><header><strong>マニュアル</strong><a href="/manual/manual-index/">業務別の目次</a><a href="/manual-guide-preview/">スクショマニュアル</a><a href="/">業務画面へ</a></header><main><article class="md-content__inner md-typeset">
+
+
+
+
+
+
+
+
+<h1 id="url">画面・URL一覧</h1>
+<p>UI調整とデバッグで迷子にならないための、現時点の主要画面遷移メモです。
+API、CSV出力、WebSocket、HTMXの部分更新は、画面確認に関係するものだけ載せています。</p>
+<ul>
+<li>最終照合日: 2026-09-13</li>
+<li>照合元: <code>main.py</code>に登録されたFastAPIルート</li>
+<li>モックログインは <code>HOIKUICT_ENABLE_MOCK_AUTH=1</code> と各認証モードが <code>mock</code> の場合に登録。<code>local_password</code> の入口は各モードが有効な場合に登録される。</li>
+<li>一覧は主要画面と操作入口を示す。POSTの確認・確定画面はフォームから進み、直接GETで開くページとは区別する。</li>
+</ul>
+<h2 id="_1">共通</h2>
+<table>
+<thead>
+<tr>
+<th>入口</th>
+<th>主な遷移</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/</code></td>
+<td>未ログイン時はログイン案内、ログイン後は職員ホームを表示</td>
+</tr>
+<tr>
+<td><code>/staff/portal</code></td>
+<td>ログイン後の職員ホームへの別名。未ログイン時は職員ログインへ</td>
+</tr>
+<tr>
+<td><code>/staff/attention</code></td>
+<td>ログイン中職員の要確認事項一覧</td>
+</tr>
+<tr>
+<td><code>/staff/login</code></td>
+<td>local_passwordではID・パスワード、モックでは職員選択。成功後に <code>redirect</code> 指定先へ</td>
+</tr>
+<tr>
+<td><code>POST /staff/logout</code></td>
+<td>職員セッションを終了し、ログイン画面へ</td>
+</tr>
+<tr>
+<td><code>/switch-role?redirect=...</code></td>
+<td>モック専用。<code>/staff/login?redirect=...</code> へ</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_2">ローカル認証・登録</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>入口</th>
+<th>主な遷移・条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>職員初期設定</td>
+<td><code>/staff/activate</code></td>
+<td>コード確認、ログインID確認、本人のパスワード設定</td>
+</tr>
+<tr>
+<td>職員再設定</td>
+<td><code>/staff/reset-password</code></td>
+<td>管理者が発行したコードから本人が設定</td>
+</tr>
+<tr>
+<td>管理者メール復旧</td>
+<td><code>/staff/forgot-password</code></td>
+<td>メール案内から <code>/staff/recover-password</code> へ</td>
+</tr>
+<tr>
+<td>職員認証管理</td>
+<td><code>/staff/users/{user_id}/authentication</code></td>
+<td>初期設定・再設定コードの発行</td>
+</tr>
+<tr>
+<td>保護者共通QR管理</td>
+<td><code>/parent-accounts/registration-qr</code></td>
+<td>受付開始・停止、案内印刷、QR画像</td>
+</tr>
+<tr>
+<td>共通QRの申請</td>
+<td><code>/parent-portal/register/apply</code></td>
+<td>メール確認、初回入力、園の承認</td>
+</tr>
+<tr>
+<td>保護者初回入力の招待</td>
+<td><code>/parent-accounts/enrollment/new</code></td>
+<td>子どもの名前とメールから招待</td>
+</tr>
+<tr>
+<td>招待の確認</td>
+<td><code>/parent-portal/register/invite</code></td>
+<td>コード確認後 <code>/parent-portal/register/identity</code>、提出後 <code>/parent-portal/register/status</code></td>
+</tr>
+<tr>
+<td>保護者認証管理</td>
+<td><code>/parent-accounts/{account_id}/authentication</code></td>
+<td>招待・再送、登録申請の承認・却下、コード発行、ログインID変更、停止</td>
+</tr>
+<tr>
+<td>承認後の設定</td>
+<td><code>/parent-portal/register/complete</code></td>
+<td>メールのリンク・コードからパスワード設定</td>
+</tr>
+<tr>
+<td>保護者初期設定・再設定コード</td>
+<td><code>/parent-portal/activate</code>、<code>/parent-portal/reset</code></td>
+<td>コード確認後、本人がパスワードを設定</td>
+</tr>
+<tr>
+<td>保護者パスワード変更</td>
+<td><code>/parent-portal/account/password</code></td>
+<td>ログイン中の本人が変更</td>
+</tr>
+</tbody>
+</table>
+<p>操作の選び方は<a href="/manual/accounts/">アカウントガイド</a>を参照。</p>
+<h2 id="_3">職員側</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>入口</th>
+<th>主な遷移</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>職員ホーム</td>
+<td><code>/</code>、<code>/staff/portal</code></td>
+<td>当日予定、担当クラス出席、要確認 <code>/staff/attention</code>、職員ルームの保護者連絡タイムライン</td>
+</tr>
+<tr>
+<td>職員管理</td>
+<td><code>/staff/users</code></td>
+<td>新規 <code>/staff/users/new</code>、編集 <code>/staff/users/{user_id}/edit</code>、担当クラス <code>/staff/users/{user_id}/classrooms</code></td>
+</tr>
+<tr>
+<td>職員権限設定</td>
+<td><code>/staff/permissions</code></td>
+<td>基本ロール、園児台帳管理、請求口座情報管理の更新</td>
+</tr>
+<tr>
+<td>園児一覧</td>
+<td><code>/children/</code></td>
+<td>一般職員は詳細 <code>/children/{child_id}</code> を開く。園児台帳管理権限がある場合は新規 <code>/children/new</code>、編集 <code>/children/{child_id}/edit</code>、兄弟追加 <code>/children/new?sibling_id={child_id}</code> も表示。<a href="/manual/spec-decisions/#sd-028">一般職員向けマニュアルの確認状況</a></td>
+</tr>
+<tr>
+<td>園児詳細</td>
+<td><code>/children/{child_id}</code></td>
+<td>編集、変更履歴、健康サマリー、子どもの記録、児童票</td>
+</tr>
+<tr>
+<td>子どもの記録</td>
+<td><code>/children/{child_id}/records</code></td>
+<td>新規記録、訂正、無効化、児童票の根拠参照</td>
+</tr>
+<tr>
+<td>児童票</td>
+<td><code>/children/{child_id}/progress-records</code></td>
+<td>新規 <code>/children/{child_id}/progress-records/new</code>、作成後は計画文書詳細へ</td>
+</tr>
+<tr>
+<td>児童票進捗</td>
+<td><code>/child-records/progress</code></td>
+<td>年齢区分・作成状況で絞り込み、園児別児童票へ</td>
+</tr>
+<tr>
+<td>児童記録設定</td>
+<td><code>/settings/child-records</code></td>
+<td>記録項目、年齢別頻度、閲覧範囲を版として保存</td>
+</tr>
+<tr>
+<td>家庭管理</td>
+<td><code>/families/</code></td>
+<td>新規 <code>/families/new</code>、編集 <code>/families/{family_id}/edit</code>、この家族に園児追加 <code>/children/new?family_id={family_id}</code></td>
+</tr>
+<tr>
+<td>クラス管理</td>
+<td><code>/classrooms/</code></td>
+<td>新規 <code>/classrooms/new</code>、編集 <code>/classrooms/{classroom_id}/edit</code></td>
+</tr>
+<tr>
+<td>健康管理</td>
+<td><code>/health</code></td>
+<td>健康サマリー <code>/children/{child_id}/health</code>、健診記録 <code>/children/{child_id}/health/check-records</code></td>
+</tr>
+<tr>
+<td>健康サマリー</td>
+<td><code>/children/{child_id}/health</code></td>
+<td>健康プロフィール、アレルギー管理、健診記録、園児詳細</td>
+</tr>
+<tr>
+<td>健康プロフィール</td>
+<td><code>/children/{child_id}/health/profile</code></td>
+<td>保存後、同画面へ</td>
+</tr>
+<tr>
+<td>アレルギー管理</td>
+<td><code>/children/{child_id}/health/allergies</code></td>
+<td>新規、編集 <code>?edit={allergy_id}</code>、無効化、再有効化</td>
+</tr>
+<tr>
+<td>健診記録</td>
+<td><code>/children/{child_id}/health/check-records</code></td>
+<td>新規記録後、同画面へ</td>
+</tr>
+<tr>
+<td>出欠一覧</td>
+<td><code>/attendance/</code></td>
+<td>日付・クラス・期間絞り込み、登園、降園、CSV/Excel出力、延長料金表示切替</td>
+</tr>
+<tr>
+<td>お迎え予定の変更</td>
+<td><code>/attendance/{child_id}/pickup?date=...</code></td>
+<td>予定時刻・予定者の変更と履歴</td>
+</tr>
+<tr>
+<td>誤打刻の取消</td>
+<td><code>/attendance/{child_id}/correction?date=...</code></td>
+<td>降園のみ／登降園・予定の取消、理由と履歴、確定料金等の保護</td>
+</tr>
+<tr>
+<td>出欠確認</td>
+<td><code>/attendance-checks/</code></td>
+<td>日付・クラス絞り込み、園児ごとの確認更新</td>
+</tr>
+<tr>
+<td>日次連絡</td>
+<td><code>/daily-contacts/</code></td>
+<td>園児別詳細 <code>/daily-contacts/{child_id}</code></td>
+</tr>
+<tr>
+<td>延長保育料金</td>
+<td><code>/extended-care-fees/</code></td>
+<td>再計算、確定、調整、対象外、CSV出力、料金ルール、請求転送 <code>/extended-care-fees/billing-transfer</code></td>
+</tr>
+<tr>
+<td>延長保育料金・請求転送</td>
+<td><code>/extended-care-fees/billing-transfer</code></td>
+<td>プレビュー、転送・再転送、転送解除、手入力競合の解消</td>
+</tr>
+<tr>
+<td>延長保育料金ルール</td>
+<td><code>/extended-care-fees/settings</code></td>
+<td>ルール追加、既存ルール更新後、同画面へ</td>
+</tr>
+<tr>
+<td>請求入力</td>
+<td><code>/billing/</code></td>
+<td>入力サイクル作成、園児別入力 <code>/billing/cycles/{cycle_id}/child-charges</code>、全銀データ作成、入金デモ反映</td>
+</tr>
+<tr>
+<td>請求口座情報</td>
+<td><code>/billing/accounts</code></td>
+<td>権限のある職員だけが家族口座情報を表示・編集</td>
+</tr>
+<tr>
+<td>園児別請求一覧</td>
+<td><code>/billing/cycles/{cycle_id}/child-charges</code></td>
+<td>園児別詳細 <code>/billing/cycles/{cycle_id}/child-charges/{child_id}</code>、一括保存</td>
+</tr>
+<tr>
+<td>園児別請求詳細</td>
+<td><code>/billing/cycles/{cycle_id}/child-charges/{child_id}</code></td>
+<td>請求項目保存、請求プロフィール保存</td>
+</tr>
+<tr>
+<td>保護者キオスク</td>
+<td><code>/guardian</code></td>
+<td>クラス・園児選択、登園、迎え予定確認、降園確認</td>
+</tr>
+<tr>
+<td>キオスクの設定案内</td>
+<td><code>/guardian/setup</code></td>
+<td>端末登録の案内、管理者の設定確認</td>
+</tr>
+<tr>
+<td>キオスク端末有効化</td>
+<td><code>/guardian/activate</code></td>
+<td>tokenモードの端末登録</td>
+</tr>
+<tr>
+<td>専用キオスク</td>
+<td><code>/guardian/terminal</code></td>
+<td>共用端末向けの表示、応答監視</td>
+</tr>
+<tr>
+<td>端末監視設定</td>
+<td><code>/settings/guardian-terminals</code></td>
+<td>管理者による端末名・監視時間・有効無効の設定</td>
+</tr>
+<tr>
+<td>迎え予定確認</td>
+<td><code>POST /guardian/child/{child_id}/pickup</code></td>
+<td>確定後、キオスクへ</td>
+</tr>
+<tr>
+<td>降園確認</td>
+<td><code>POST /guardian/child/{child_id}/check-out</code></td>
+<td>確定後、キオスクへ</td>
+</tr>
+<tr>
+<td>お知らせ管理</td>
+<td><code>/notices/</code></td>
+<td>新規 <code>/notices/new</code>、編集 <code>/notices/{notice_id}/edit</code></td>
+</tr>
+<tr>
+<td>アンケート管理</td>
+<td><code>/surveys/</code></td>
+<td>新規 <code>/surveys/new</code>、詳細 <code>/surveys/{survey_id}</code>、編集 <code>/surveys/{survey_id}/edit</code>、回答CSV</td>
+</tr>
+<tr>
+<td>保護者アカウント</td>
+<td><code>/parent-accounts/</code></td>
+<td>新規 <code>/parent-accounts/new</code>、編集 <code>/parent-accounts/{account_id}/edit</code>、認証管理、共通QR、初回入力の招待。保護者として確認 <code>/parent-portal/mock-login/{account_id}</code> はモック環境のみ</td>
+</tr>
+<tr>
+<td>プロフィール変更申請</td>
+<td><code>/child-change-requests</code></td>
+<td>詳細 <code>/child-change-requests/{request_id}</code>、承認、却下</td>
+</tr>
+<tr>
+<td>データ入出力</td>
+<td><code>/data-transfers/</code></td>
+<td>職員・クラス・家庭・園児・保護者・リンクのテンプレート、出力、事前検証・確定、認可施設帳票</td>
+</tr>
+<tr>
+<td>カレンダー</td>
+<td><code>/calendar</code></td>
+<td>表示切替 <code>/calendar/view</code>、予定作成 <code>/events/new</code>、予定詳細 <code>/events/{event_id}</code>、予定編集 <code>/events/{event_id}/edit</code>、検索 <code>/search/events</code></td>
+</tr>
+<tr>
+<td>カレンダー設定</td>
+<td><code>/calendar</code></td>
+<td>カレンダー作成、更新、アーカイブ、復元、削除、共有、表示切替</td>
+</tr>
+<tr>
+<td>職員ルーム</td>
+<td><code>/staff-rooms/</code></td>
+<td>メッセージ投稿、タイムライン更新、スレッド <code>/staff-rooms/threads/{parent_message_id}</code>、添付 <code>/staff-rooms/attachments/{attachment_id}</code></td>
+</tr>
+<tr>
+<td>議事録</td>
+<td><code>/meeting-notes/</code></td>
+<td>新規作成後 <code>/meeting-notes/{note_id}</code>、詳細から一覧へ</td>
+</tr>
+<tr>
+<td>職員アンケート</td>
+<td><code>/staff-surveys/</code></td>
+<td>回答画面 <code>/staff-surveys/{survey_id}</code>、保存後一覧へ</td>
+</tr>
+<tr>
+<td>園内記録</td>
+<td><code>/records/</code></td>
+<td>新規、詳細、編集、公開範囲、関連リンク、レビュー、廃止</td>
+</tr>
+<tr>
+<td>ハイライト</td>
+<td><code>/highlights/</code></td>
+<td>コメント、園内記録への昇格、アーカイブ</td>
+</tr>
+<tr>
+<td>年度継続記録</td>
+<td><code>/event-series/</code></td>
+<td>一覧、新規、詳細、年度別メンバー追加</td>
+</tr>
+</tbody>
+</table>
+<p>| 文書の確認依頼 | <code>/document-reviews/</code> | 本文・添付の提出、詳細 <code>/document-reviews/{review_id}</code>、管理者の判定 |
+| バックアップ管理 | <code>/settings/backups</code> | 管理者の即時実行依頼、毎日・毎週の予定、履歴・結果 |</p>
+<h2 id="_4">保護者側</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>入口</th>
+<th>主な遷移</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>保護者ログイン</td>
+<td><code>/parent-portal/login</code></td>
+<td>ログイン後 <code>/parent-portal/</code></td>
+</tr>
+<tr>
+<td>保護者ホーム</td>
+<td><code>/parent-portal/</code></td>
+<td>日付切替、日次連絡、履歴、お知らせ、アンケート、プロフィール、子ども情報変更申請</td>
+</tr>
+<tr>
+<td>保護者プロフィール</td>
+<td><code>/parent-portal/profile</code></td>
+<td>保存後、同画面へ</td>
+</tr>
+<tr>
+<td>子ども情報変更申請選択</td>
+<td><code>/parent-portal/children/profile</code></td>
+<td>対象児選択 <code>/parent-portal/children/{child_id}/profile</code></td>
+</tr>
+<tr>
+<td>子ども情報変更申請</td>
+<td><code>/parent-portal/children/{child_id}/profile</code></td>
+<td>申請後、ホームまたは同画面へ</td>
+</tr>
+<tr>
+<td>日次連絡入力</td>
+<td><code>/parent-portal/children/{child_id}/contact</code></td>
+<td>保存後、ホームへ</td>
+</tr>
+<tr>
+<td>日次連絡履歴</td>
+<td><code>/parent-portal/history</code></td>
+<td>過去連絡の編集 <code>/parent-portal/children/{child_id}/contact?date=...</code></td>
+</tr>
+<tr>
+<td>保護者向けお知らせ</td>
+<td><code>/parent-portal/notices</code></td>
+<td>詳細 <code>/parent-portal/notices/{notice_id}</code></td>
+</tr>
+<tr>
+<td>保護者向けアンケート</td>
+<td><code>/parent-portal/surveys</code></td>
+<td>回答 <code>/parent-portal/surveys/{survey_id}</code>、対象児選択付き回答 <code>?child_id={child_id}</code></td>
+</tr>
+<tr>
+<td>通知設定</td>
+<td><code>/parent-portal/push-settings</code></td>
+<td>端末登録、プッシュ・メール受信設定、本人端末へのテスト通知</td>
+</tr>
+<tr>
+<td>保護者ログアウト</td>
+<td><code>POST /parent-portal/logout</code></td>
+<td>現在端末の購読を無効化し、<code>/parent-portal/login</code> へ</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_5">指導計画</h2>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>入口</th>
+<th>主な遷移</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>指導計画ホーム</td>
+<td><code>/plans/</code></td>
+<td>年案、月案、週案、日案、文例選択、自作文例追加、文書一覧</td>
+</tr>
+<tr>
+<td>年案作成</td>
+<td><code>/plans/annual-plans/new</code></td>
+<td>保存後 <code>/plans/documents/{document_id}</code></td>
+</tr>
+<tr>
+<td>月案作成</td>
+<td><code>/plans/monthly-plans/new</code></td>
+<td>保存後 <code>/plans/documents/{document_id}</code></td>
+</tr>
+<tr>
+<td>週案作成</td>
+<td><code>/plans/weekly-plans/new</code></td>
+<td>保存後 <code>/plans/documents/{document_id}</code></td>
+</tr>
+<tr>
+<td>日案作成</td>
+<td><code>/plans/daily-plans/new</code></td>
+<td>保存後 <code>/plans/documents/{document_id}</code></td>
+</tr>
+<tr>
+<td>日案カレンダー</td>
+<td><code>/plans/daily-plans/</code></td>
+<td>日別の作成状況・活動を確認し、日案作成または詳細へ</td>
+</tr>
+<tr>
+<td>文書一覧</td>
+<td><code>/plans/documents/</code></td>
+<td>詳細 <code>/plans/documents/{document_id}</code></td>
+</tr>
+<tr>
+<td>文書詳細</td>
+<td><code>/plans/documents/{document_id}</code></td>
+<td>編集、ステータス更新、日案の振り返り、承認後の実施変更・確認・訂正</td>
+</tr>
+<tr>
+<td>文書編集</td>
+<td><code>/plans/documents/{document_id}/edit</code></td>
+<td>保存後、詳細へ</td>
+</tr>
+<tr>
+<td>月案文例選択</td>
+<td><code>/plans/bunrei/monthly</code></td>
+<td>文例から作成後 <code>/plans/documents/{document_id}/edit</code></td>
+</tr>
+<tr>
+<td>年案文例選択</td>
+<td><code>/plans/bunrei/annual</code></td>
+<td>文例から作成後 <code>/plans/documents/{document_id}/edit</code></td>
+</tr>
+<tr>
+<td>自作文例追加</td>
+<td><code>/plans/bunrei/facility/new</code></td>
+<td>追加後、文例選択画面へ</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_6">出力・補助</h2>
+<table>
+<thead>
+<tr>
+<th>種類</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>出欠CSV/Excel</td>
+<td><code>/attendance/export.csv</code>、<code>/attendance/export.xlsx</code></td>
+</tr>
+<tr>
+<td>延長保育料金CSV</td>
+<td><code>/extended-care-fees/export.csv</code></td>
+</tr>
+<tr>
+<td>アンケート回答CSV</td>
+<td><code>/surveys/{survey_id}/answers.csv</code></td>
+</tr>
+<tr>
+<td>全銀データ</td>
+<td><code>/billing/zengin/exports/{export_id}/download</code></td>
+</tr>
+<tr>
+<td>データ入出力テンプレート</td>
+<td><code>/data-transfers/templates/{file_name}</code></td>
+</tr>
+<tr>
+<td>データエクスポート</td>
+<td><code>/data-transfers/export/{file_name}</code></td>
+</tr>
+<tr>
+<td>認可施設帳票出力</td>
+<td><code>POST /data-transfers/ninka/export</code></td>
+</tr>
+<tr>
+<td>ヘルスチェック</td>
+<td><code>/healthz</code></td>
+</tr>
+</tbody>
+</table>
+<p>2026-11-01更新：児童票の一覧・作成状況・入力画面で対象月を選択できる。下書き/差し戻し票は同じ入力画面で再編集する。<a href="/manual/deployment-child-progress-periods-2026-11-01/">対象期間選択の操作</a>、<a href="/manual/spec-decisions/#sd-007">SD-007</a>を参照。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+              </article>
+            </main></body></html>
