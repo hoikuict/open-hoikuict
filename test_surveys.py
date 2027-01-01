@@ -304,8 +304,9 @@ class SurveyFeatureTests(unittest.TestCase):
         self.assertIn("未回答", unanswered_list_response.text)
 
     def test_staff_survey_answer_detail_displays_staff_name(self):
+        # A separate viewer keeps the sidebar's signed-in ID distinct from the respondent's ID.
         with Session(self.engine) as session:
-            session.add(SurveyResultViewer(survey_id=self.staff_survey_id, user_id=self.staff_user_id, granted_by="管理者"))
+            session.add(SurveyResultViewer(survey_id=self.staff_survey_id, user_id=self.late_staff_user_id, granted_by="管理者"))
             session.commit()
         self._login_staff(self.staff_user_id)
         response = self.client.post(
@@ -315,6 +316,7 @@ class SurveyFeatureTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 303)
 
+        self._login_staff(self.late_staff_user_id)
         detail_response = self.client.get(f"/surveys/{self.staff_survey_id}")
         self.assertEqual(detail_response.status_code, 200)
         self.assertIn("職員: 佐藤先生", detail_response.text)
