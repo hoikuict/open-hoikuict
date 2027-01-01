@@ -16,7 +16,7 @@ argon2-cffi==25.1.0
 pywebpush==2.3.0
 cryptography>=46
 qrcode==8.2
-mkdocs>=1.6,<2
+mkdocs>=1.6.1,<2
 mkdocs-material
 pymdown-extensions
 # Security floors for transitive dependencies used by HTTP clients.
